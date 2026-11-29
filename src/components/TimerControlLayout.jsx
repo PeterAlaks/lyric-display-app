@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AppWindowMac,
   CalendarClock,
+  CloudDownload,
   MonitorUp,
   Pause,
   PencilLine,
@@ -59,6 +60,7 @@ const TimerControlLayout = ({
   handleOpenTimeDisplay,
   handleOpenDisplaySettings,
   handleOpenScheduleCreator,
+  handleOpenScheduleSource,
   handleClearSchedule,
   handleTimingAlertsChange,
   mode,
@@ -163,6 +165,13 @@ const TimerControlLayout = ({
                 <AppWindowMac className="h-4 w-4" />
               </Button>
             </Tooltip>
+            {handleOpenScheduleSource && (
+              <Tooltip content="Schedule source" side="bottom">
+                <Button type="button" variant="ghost" size="icon" className={headerIconButtonClass} onClick={handleOpenScheduleSource} aria-label="Schedule source">
+                  <CloudDownload className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+            )}
             <Tooltip content="Timer display settings" side="bottom">
               <Button type="button" variant="ghost" size="icon" className={headerIconButtonClass} onClick={handleOpenDisplaySettings} aria-label="Timer display settings">
                 <Settings2 className="h-4 w-4" />

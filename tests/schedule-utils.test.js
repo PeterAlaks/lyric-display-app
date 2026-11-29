@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildScheduleTimeline,
+  decodeScheduleLink,
   calculateScheduleItemStartTimes,
   calculateScheduleProjection,
   formatScheduleDurationSummary,
   inferSchedulePosition,
   normalizeScheduleDocument,
+  normalizeScheduleSourceUrl,
   parseScheduleDocument,
   parseScheduleText,
+  requestScheduleSource,
   resolveActualScheduleStart,
   resolveScheduleOccurrence,
+  scheduleContentKey,
   serializeScheduleDocument,
+  withOperatorScheduleSettings,
 } from '../shared/scheduleUtils.js';
 
 test('schedule parser handles the supplied mixed timed and manual service format', () => {
@@ -352,4 +357,101 @@ test('schedule duration summaries keep fractional minutes instead of rounding th
   assert.equal(formatScheduleDurationSummary(120 * 60_000), '2h');
   assert.equal(formatScheduleDurationSummary(0), '0m');
   assert.equal(formatScheduleDurationSummary(null), '0m');
+});
+
+const encodeLinkData = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+const linkedSchedule = {
+  format: 'lyricdisplay-schedule',
+  version: 1,
+  title: 'Celebration Service – Ọpẹ́',
+  eventDate: '2026-11-29',
+  eventStartTime: '07:00',
+  items: [
+    { id: 's1-opening-prayer', label: 'Opening Prayer', durationMinutes: 1, timed: true, notes: 'Pst. Onoja Solomon', plannedStartTime: '07:00' },
+    { id: 's1-the-word', label: 'The Word', durationMinutes: null, timed: false, notes: '', plannedStartTime: '' },
+  ],
+};
+
+test('schedule links decode the schedule and report which settings the sender chose', () => {
+  const imported = decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData(linkedSchedule)}`);
+  assert.equal(imported.schedule.title, 'Celebration Service – Ọpẹ́');
+  assert.equal(imported.schedule.eventStartTime, '07:00');
+  assert.equal(imported.schedule.items[0].durationMs, 60_000);
+  assert.equal(imported.schedule.items[1].timed, false);
+  assert.deepEqual(imported.settings, []);
+
+  const withSettings = decodeScheduleLink(`lyricdisplay-dev://import-schedule?data=${encodeLinkData({ ...linkedSchedule, autoStartNext: false, indicator: { enabled: false } })}`);
+  assert.deepEqual(withSettings.settings.sort(), ['autoStartNext', 'indicator']);
+});
+
+test('schedule links reject missing, malformed, oversized, and foreign payloads', () => {
+  assert.throws(() => decodeScheduleLink('lyricdisplay://import-schedule'), /does not contain a schedule/);
+  assert.throws(() => decodeScheduleLink('lyricdisplay://import-schedule?data=***'), /could not be read/);
+  assert.throws(() => decodeScheduleLink(`lyricdisplay://import-schedule?data=${'A'.repeat(40_000)}`), /too large/);
+  assert.throws(
+    () => decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData({ format: 'other', items: [{ label: 'x' }] })}`),
+    /not a LyricDisplay schedule/
+  );
+  assert.throws(() => decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData({ ...linkedSchedule, items: [] })}`), /any items/);
+});
+
+test('imported schedules keep the operator automation settings the sender left out', () => {
+  const current = normalizeScheduleDocument({
+    title: 'Last week',
+    idealEndTime: '10:30',
+    autoStartNext: false,
+    showGlobalClockDuringPause: true,
+    indicator: { enabled: true, durationSeconds: 30, label: 'Up next in' },
+    items: [{ label: 'Old item', durationMinutes: 5 }],
+  });
+  const imported = decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData(linkedSchedule)}`);
+  const merged = withOperatorScheduleSettings(imported.schedule, current, imported.settings);
+  assert.equal(merged.title, 'Celebration Service – Ọpẹ́');
+  assert.equal(merged.items.length, 2);
+  assert.equal(merged.autoStartNext, false);
+  assert.equal(merged.showGlobalClockDuringPause, true);
+  assert.deepEqual(merged.indicator, { enabled: true, durationSeconds: 30, label: 'Up next in' });
+  // The ideal end belongs to the old service, not to the operator.
+  assert.equal(merged.idealEndTime, '');
+
+  const chosen = decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData({ ...linkedSchedule, autoStartNext: true })}`);
+  assert.equal(withOperatorScheduleSettings(chosen.schedule, current, chosen.settings).autoStartNext, true);
+});
+
+test('schedule content keys change with the running order, not with automation settings', () => {
+  const base = normalizeScheduleDocument(linkedSchedule);
+  assert.equal(scheduleContentKey(base), scheduleContentKey({ ...base, autoStartNext: false, updatedAt: 'later' }));
+  assert.notEqual(scheduleContentKey(base), scheduleContentKey({ ...base, items: base.items.slice(0, 1) }));
+  assert.notEqual(scheduleContentKey(base), scheduleContentKey({ ...base, eventStartTime: '09:00' }));
+});
+
+test('schedule sources must be https, or http on this computer', () => {
+  assert.equal(normalizeScheduleSourceUrl(' https://example.org/api/schedule '), 'https://example.org/api/schedule');
+  assert.equal(normalizeScheduleSourceUrl('http://localhost:3000/api/schedule'), 'http://localhost:3000/api/schedule');
+  assert.throws(() => normalizeScheduleSourceUrl('http://example.org/api'), /https/);
+  assert.throws(() => normalizeScheduleSourceUrl('https://user:secret@example.org/api'), /sign-in details/);
+  assert.throws(() => normalizeScheduleSourceUrl('file:///C:/schedule.ldsch'), /https/);
+  assert.throws(() => normalizeScheduleSourceUrl(''), /address/);
+});
+
+test('schedule source requests send the token and classify each response', async () => {
+  const calls = [];
+  const respond = (status, body = '') => async (url, options) => {
+    calls.push({ url, options });
+    return new Response(status === 204 ? null : body, { status });
+  };
+  const url = 'https://example.org/api/lyricdisplay/schedule';
+
+  const found = await requestScheduleSource({ url, token: 'vc_secret', fetchImpl: respond(200, JSON.stringify(linkedSchedule)) });
+  assert.equal(found.status, 'ok');
+  assert.equal(found.schedule.items.length, 2);
+  assert.deepEqual(found.settings, []);
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer vc_secret');
+  assert.equal(calls[0].options.redirect, 'error');
+
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(204) })).status, 'none');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(401) })).status, 'unauthorized');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(404) })).status, 'error');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(200, '{"format":"lyricdisplay-schedule","items":[]}') })).status, 'error');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: async () => { throw new TypeError('fetch failed'); } })).status, 'offline');
 });

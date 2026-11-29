@@ -292,7 +292,7 @@ const openRegularOutputWindow = async (outputKey) => {
   return { success: true, route, reused: false };
 };
 
-const openTimerControlWindow = async () => {
+export const openTimerControlWindow = async () => {
   const { createWindow } = await import('../windows.js');
   const windows = BrowserWindow.getAllWindows();
 

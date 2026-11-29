@@ -208,8 +208,13 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
         clearBackoffWarning();
 
+        // StrictMode cleanup, forceReconnect, or a retry can supersede this attempt while it awaits.
+        // A stale attempt must not open a socket: it would finish the initial sync, then be torn
+        // down or orphaned by the current attempt, rejecting operator commands in between.
+        const attempt = connectionManager.startConnectionAttempt(clientId.current);
+        const isStaleAttempt = () => !connectionManager.isCurrentAttempt(clientId.current, attempt);
+
         try {
-            connectionManager.startConnectionAttempt(clientId.current);
             const attemptStartedAt = getStartupClock();
             startupTimingsRef.current = { attemptStartedAt };
             setAuthStatus('authenticating');
@@ -217,6 +222,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
             const clientType = getClientType();
             const token = await ensureValidToken(clientType);
+            if (isStaleAttempt()) return;
             const tokenResolvedAt = getStartupClock();
             startupTimingsRef.current.tokenMs = tokenResolvedAt - attemptStartedAt;
 
@@ -226,6 +232,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
             const socketUrl = resolveBackendOrigin();
             await cleanupSocket();
+            if (isStaleAttempt()) return;
             const socketStartedAt = getStartupClock();
             startupTimingsRef.current.socketStartedAt = socketStartedAt;
 
@@ -381,6 +388,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
                 });
             }
         } catch (error) {
+            if (isStaleAttempt()) return;
             logError(`Control socket connection failed:`, error);
             connectionManager.recordConnectionFailure(clientId.current, error);
             setAuthStatus('failed');

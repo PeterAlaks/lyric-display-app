@@ -135,6 +135,7 @@ Passive display routes skip the global modal/toast providers. Output, stage, tim
 | [`main/windowSecurity.js`](../main/windowSecurity.js) | Route-to-preload-role policy |
 | [`main/singleInstance.js`](../main/singleInstance.js) | Single-instance lock and second-launch dispatch |
 | [`main/fileHandler.js`](../main/fileHandler.js) | OS file association and pending-open handling |
+| [`main/scheduleImport.js`](../main/scheduleImport.js) | Schedule links (`lyricdisplay://import-schedule`) and the schedule source (address, stored token, fetch) |
 | [`main/lyricFiles.js`](../main/lyricFiles.js) | Canonical path validation, extraction, recent-file updates, and write grants for local lyric files |
 | [`main/fileNavigator.js`](../main/fileNavigator.js) | Persistent indexed roots, filesystem watching, search records, previews, and safe browse/open resolution |
 | [`main/menuBridge.js`](../main/menuBridge.js) | Native menu construction and renderer menu events |
@@ -465,6 +466,7 @@ Desktop credentials cross from backend child to Electron over process IPC and ar
 | Change output count/IDs | `shared/outputRegistry.js` | routes, output store, server state/handlers, display IPC, NDI registration, contracts/tests |
 | Change stage display | `pages/Stage.jsx`, `StageSettingsPanel.jsx` | stage slice, stage handlers, timer/messages, templates |
 | Change timer behavior | `TimerControlModule.jsx`, `shared/timerAuthority.js` | timer slice/utils, stage handlers/scheduler, Stage/TimeDisplay, timer tests |
+| Change the schedule format or imports | `shared/scheduleUtils.js` | `docs/LDSCH_FORMAT.md`, `tests/schedule-utils.test.js`, `ScheduleCreatorWizard.jsx`, `main/scheduleImport.js`, `src/hooks/useScheduleImports.js` |
 | Change setlists | `SetlistModal.jsx`, setlist hooks | shared limits, server handler/validation, main `.ldset` storage/export, tests |
 | Add an online lyrics provider | `main/lyricsProviders/providers/` | provider index/reliability/search, IPC lyrics handler, search modal, provider tests/logos |
 | Change background/user media | output settings/media modal | server routes/media services, URL resolver/rendering, auth permissions, media tests |

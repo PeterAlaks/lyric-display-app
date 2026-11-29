@@ -200,9 +200,11 @@ const useSocket = (role = 'output', options = {}) => {
 
     clearBackoffWarning();
 
-    try {
-      connectionManager.startConnectionAttempt(clientId);
+    // A superseded attempt (StrictMode cleanup, forced reconnect, retry) must not open a socket.
+    const attempt = connectionManager.startConnectionAttempt(clientId);
+    const isStaleAttempt = () => !connectionManager.isCurrentAttempt(clientId, attempt);
 
+    try {
       setAuthStatus('authenticating');
       setConnectionStatus('connecting');
 
@@ -215,6 +217,7 @@ const useSocket = (role = 'output', options = {}) => {
         logError('Token acquisition failed:', tokenError);
         throw tokenError;
       }
+      if (isStaleAttempt()) return;
 
       if (!token) {
         throw new Error('Authentication token was not provided');
@@ -224,6 +227,7 @@ const useSocket = (role = 'output', options = {}) => {
       logDebug(`Connecting socket to: ${socketUrl} (${clientId})`);
 
       await cleanupSocket();
+      if (isStaleAttempt()) return;
 
       const settings = getAdvancedSettings();
       const socketOptions = {
@@ -297,6 +301,7 @@ const useSocket = (role = 'output', options = {}) => {
       }
 
     } catch (error) {
+      if (isStaleAttempt()) return;
       logError(`Socket connection failed (${clientId}):`, error);
       connectionManager.recordConnectionFailure(clientId, error);
       setAuthStatus('failed');

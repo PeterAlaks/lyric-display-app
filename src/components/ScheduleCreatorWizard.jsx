@@ -122,10 +122,11 @@ const SortableScheduleItem = ({ id, disabled, children }) => {
   });
 };
 
-const ScheduleCreatorWizard = ({ initialSchedule, isEditing = false, darkMode = false, onApply, onClose }) => {
+const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = false, darkMode = false, onApply, onClose }) => {
   const { showModal } = useModal();
   const { showToast } = useToast();
-  const [step, setStep] = React.useState(0);
+  // A schedule sent from another app opens straight on Review.
+  const [step, setStep] = React.useState(() => Math.min(Math.max(0, Number(initialStep) || 0), STEPS.length - 1));
   const [draft, setDraft] = React.useState(() => normalizeScheduleDocument(initialSchedule));
   const [importMethod, setImportMethod] = React.useState(() => (isEditing ? '' : 'ldsch'));
   const [pasteText, setPasteText] = React.useState('');

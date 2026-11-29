@@ -409,6 +409,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getPrimary: () => ipcRenderer.invoke('display:get-primary'),
     getById: (displayId) => ipcRenderer.invoke('display:get-by-id', { displayId }),
   },
+  scheduleImport: {
+    take: () => ipcRenderer.invoke('schedule-import:take'),
+    onPending: (callback) => {
+      const channel = 'schedule-import:pending';
+      const handler = () => callback?.();
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
+    getSource: () => ipcRenderer.invoke('schedule-source:get'),
+    setSource: (payload) => ipcRenderer.invoke('schedule-source:set', payload),
+    clearSource: () => ipcRenderer.invoke('schedule-source:clear'),
+    checkSource: (payload) => ipcRenderer.invoke('schedule-source:check', payload),
+  },
   setlist: {
     save: (setlistData, defaultName) => ipcRenderer.invoke('setlist:save', { setlistData, defaultName }),
     load: () => ipcRenderer.invoke('setlist:load'),

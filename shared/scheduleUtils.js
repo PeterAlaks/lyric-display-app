@@ -250,6 +250,126 @@ export function serializeScheduleDocument(raw) {
   return `${JSON.stringify(schedule, null, 2)}\n`;
 }
 
+/**
+ * Schedules sent from another app: `lyricdisplay://import-schedule?data=…`
+ * links and schedule sources (a URL that returns today's .ldsch document).
+ * Neither ever replaces the operator's schedule without asking.
+ */
+export const SCHEDULE_IMPORT_ACTION = 'import-schedule';
+const MAX_SCHEDULE_LINK_DATA_LENGTH = 24_000;
+const MAX_SCHEDULE_SOURCE_BYTES = 1024 * 1024;
+const OPERATOR_SCHEDULE_SETTINGS = [
+  'autoStartNext',
+  'showGlobalTimeDuringManualItems',
+  'showGlobalClockDuringPause',
+  'notificationsEnabled',
+  'indicator',
+];
+
+/** A received .ldsch document, with the automation settings its sender chose (the rest are the operator's). */
+export function readScheduleImport(raw) {
+  const schedule = parseScheduleDocument(raw);
+  const source = isPlainObject(raw) ? raw : JSON.parse(String(raw).replace(/^﻿/, ''));
+  return { schedule, settings: OPERATOR_SCHEDULE_SETTINGS.filter((key) => Object.hasOwn(source, key)) };
+}
+
+export function decodeScheduleLink(protocolUrl) {
+  let data = null;
+  try {
+    data = new URL(String(protocolUrl || '')).searchParams.get('data');
+  } catch {
+    data = null;
+  }
+  if (!data) throw new Error('This link does not contain a schedule');
+  if (data.length > MAX_SCHEDULE_LINK_DATA_LENGTH) throw new Error('The linked schedule is too large');
+
+  let text;
+  try {
+    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(data)) throw new Error('Invalid base64url');
+    const base64 = data.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+    JSON.parse(text);
+  } catch {
+    throw new Error('The linked schedule could not be read');
+  }
+  return readScheduleImport(text);
+}
+
+/**
+ * The imported running order with the operator's current automation
+ * settings wherever the sender left them out. The ideal end time belongs to
+ * a particular service, so it is never carried over from the old schedule.
+ */
+export function withOperatorScheduleSettings(imported, current, providedSettings = []) {
+  const next = normalizeScheduleDocument(imported);
+  const operator = normalizeScheduleDocument(current);
+  const merged = { ...next };
+  OPERATOR_SCHEDULE_SETTINGS.forEach((key) => {
+    if (!providedSettings.includes(key)) merged[key] = operator[key];
+  });
+  return normalizeScheduleDocument(merged);
+}
+
+/** Identifies a running order (title, start, items), ignoring automation settings and timestamps. */
+export function scheduleContentKey(raw) {
+  const schedule = normalizeScheduleDocument(raw);
+  return JSON.stringify([
+    schedule.title,
+    schedule.eventDate,
+    schedule.eventStartTime,
+    schedule.items.map((item) => [item.id, item.label, item.durationMs, item.timed, item.notes, item.plannedStartTime]),
+  ]);
+}
+
+const LOCAL_SOURCE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export function normalizeScheduleSourceUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) throw new Error('Enter the schedule source address');
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error('Enter a full address, starting with https://');
+  }
+  const local = url.protocol === 'http:' && LOCAL_SOURCE_HOSTS.has(url.hostname);
+  if (url.protocol !== 'https:' && !local) throw new Error('The schedule source must use https://');
+  if (url.username || url.password) throw new Error('Put sign-in details in the access token, not the address');
+  return url.toString();
+}
+
+/**
+ * Asks a schedule source for its current schedule. Statuses: ok (with the
+ * schedule), none (204: nothing scheduled), unauthorized, offline, error.
+ */
+export async function requestScheduleSource({ url, token = '', fetchImpl = globalThis.fetch, timeoutMs = 15_000 } = {}) {
+  const target = normalizeScheduleSourceUrl(url);
+  let response;
+  try {
+    response = await fetchImpl(target, {
+      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return { status: 'offline', message: 'Could not reach the schedule source' };
+  }
+  if (response.status === 204) return { status: 'none' };
+  if (response.status === 401 || response.status === 403) {
+    return { status: 'unauthorized', message: 'The schedule source did not accept the access token' };
+  }
+  if (!response.ok) return { status: 'error', message: `The schedule source answered ${response.status}` };
+
+  try {
+    const text = await response.text();
+    if (text.length > MAX_SCHEDULE_SOURCE_BYTES) throw new Error('The schedule is too large');
+    return { status: 'ok', ...readScheduleImport(text) };
+  } catch (error) {
+    return { status: 'error', message: error?.message || 'The schedule source sent an unreadable schedule' };
+  }
+}
+
 const DURATION_TOKEN = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)\b/gi;
 const CLOCK_TOKEN_SOURCE = '(\\d{1,2}:\\d{2}(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?))?|\\d{1,2}\\s*(?:a\\.?m\\.?|p\\.?m\\.?))';
 const TIME_RANGE = new RegExp(`${CLOCK_TOKEN_SOURCE}\\s*(?:-|–|—|to)\\s*${CLOCK_TOKEN_SOURCE}`, 'i');

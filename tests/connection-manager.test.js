@@ -36,3 +36,25 @@ test('connection attempts continue in bounded cycles after the configured attemp
     Date.now = originalNow;
   }
 });
+
+test('cleanup and newer attempts invalidate in-flight connection attempts', () => {
+  const manager = new ConnectionManager();
+  const clientId = 'control-strict-mode-test';
+
+  // React StrictMode: mount starts an attempt, cleanup runs, remount starts another.
+  const firstAttempt = manager.startConnectionAttempt(clientId);
+  assert.equal(manager.isCurrentAttempt(clientId, firstAttempt), true);
+
+  manager.cleanup(clientId);
+  assert.equal(manager.isCurrentAttempt(clientId, firstAttempt), false);
+
+  const secondAttempt = manager.startConnectionAttempt(clientId);
+  assert.notEqual(secondAttempt, firstAttempt);
+  assert.equal(manager.isCurrentAttempt(clientId, firstAttempt), false);
+  assert.equal(manager.isCurrentAttempt(clientId, secondAttempt), true);
+
+  manager.recordConnectionFailure(clientId, new Error('offline'));
+  const retryAttempt = manager.startConnectionAttempt(clientId);
+  assert.equal(manager.isCurrentAttempt(clientId, secondAttempt), false);
+  assert.equal(manager.isCurrentAttempt(clientId, retryAttempt), true);
+});

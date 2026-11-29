@@ -61,6 +61,7 @@ const ObsDockInfoModal = preloadableLazy(() => import('../ObsDockInfoModal'));
 const TelemetryConsentModal = preloadableLazy(() => import('../TelemetryConsentModal'));
 const ScheduleCreatorWizard = preloadableLazy(() => import('../ScheduleCreatorWizard'));
 const ScheduleStartReconciliationWizard = preloadableLazy(() => import('../ScheduleStartReconciliationWizard'));
+const ScheduleSourceModal = preloadableLazy(() => import('../ScheduleSourceModal'));
 const TimerDisplaySettingsModal = preloadableLazy(() => import('../TimerDisplaySettingsModal'));
 const NetworkAddressChangedModal = preloadableLazy(() => import('../NetworkAddressChangedModal'));
 const AppAnnouncementModal = preloadableLazy(() => import('../AppAnnouncementModal'));
@@ -94,6 +95,7 @@ const MODAL_BODIES = {
   TelemetryConsent: TelemetryConsentModal,
   ScheduleCreator: ScheduleCreatorWizard,
   ScheduleStartReconciliation: ScheduleStartReconciliationWizard,
+  ScheduleSource: ScheduleSourceModal,
   TimerDisplaySettings: TimerDisplaySettingsModal,
   NetworkAddressChanged: NetworkAddressChangedModal,
   AppAnnouncement: AppAnnouncementModal,
@@ -862,9 +864,17 @@ export function ModalProvider({ children, isDark = false }) {
                       {modal.component === 'ScheduleCreator' && (
                         <ScheduleCreatorWizard
                           initialSchedule={modal.initialSchedule}
+                          initialStep={modal.initialStep}
                           isEditing={modal.isEditingSchedule}
                           darkMode={isDark}
                           onApply={modal.onApplySchedule}
+                          onClose={(result) => closeModal(modal.id, result)}
+                        />
+                      )}
+                      {modal.component === 'ScheduleSource' && (
+                        <ScheduleSourceModal
+                          darkMode={isDark}
+                          onSaved={modal.onSourceSaved}
                           onClose={(result) => closeModal(modal.id, result)}
                         />
                       )}

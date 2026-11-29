@@ -1,9 +1,10 @@
 import React from 'react';
-import { CalendarClock, Settings2 } from 'lucide-react';
+import { CalendarClock, CloudDownload, Settings2 } from 'lucide-react';
 import { useControlSocket } from '../context/ControlSocketProvider';
 import useModal from '../hooks/useModal';
 import useSharedTimer from '../hooks/useSharedTimer';
 import useToast from '../hooks/useToast';
+import useScheduleImports from '../hooks/useScheduleImports';
 import {
   DEFAULT_TIMER_CONTROL_SETTINGS,
   DEFAULT_TIMER_DISPLAY,
@@ -239,6 +240,12 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
             <span className="block truncate text-sm font-semibold text-white/85">
               {nextScheduleItem?.label || (scheduleItems.length > 0 ? 'End of schedule' : 'No schedule loaded')}
             </span>
+            {/* Who leads it, or other operator notes (e.g. sent from a church dashboard); never projected. */}
+            {nextScheduleItem?.notes && (
+              <span className="mt-0.5 block truncate text-[11px] text-white/65" title={nextScheduleItem.notes}>
+                {nextScheduleItem.notes}
+              </span>
+            )}
             {nextScheduleItem && (
               <span className="mt-0.5 block text-[10px] text-white/45">
                 Item {nextScheduleIndex + 1} of {scheduleItems.length}
@@ -1136,11 +1143,12 @@ const TimerControlModule = () => {
     });
   }, [commitTimerState, liveControlReady, setTimerControlSettings, showToast]);
 
-  const handleOpenScheduleCreator = React.useCallback(() => {
-    const isEditingSchedule = scheduleItems.length > 0;
+  const openScheduleCreator = React.useCallback(({ initialSchedule = null, initialStep = 0 } = {}) => {
+    const reviewing = Boolean(initialSchedule);
+    const isEditingSchedule = reviewing || scheduleItems.length > 0;
     showModal({
-      title: isEditingSchedule ? 'Edit Schedule' : 'Schedule Creator',
-      headerDescription: isEditingSchedule ? 'Update this timer schedule.' : 'Create a timer schedule.',
+      title: reviewing ? 'Review Schedule' : (isEditingSchedule ? 'Edit Schedule' : 'Schedule Creator'),
+      headerDescription: reviewing ? 'Check the schedule, then apply it.' : (isEditingSchedule ? 'Update this timer schedule.' : 'Create a timer schedule.'),
       icon: <CalendarClock className="h-5 w-5" />,
       variant: 'info',
       size: 'lg',
@@ -1148,11 +1156,35 @@ const TimerControlModule = () => {
       component: 'ScheduleCreator',
       customLayout: true,
       actions: [],
-      initialSchedule: editableSchedule,
+      initialSchedule: initialSchedule || editableSchedule,
+      initialStep,
       isEditingSchedule,
       onApplySchedule: handleApplySchedule,
     });
   }, [editableSchedule, handleApplySchedule, scheduleItems.length, showModal]);
+
+  const handleOpenScheduleCreator = React.useCallback(() => openScheduleCreator(), [openScheduleCreator]);
+
+  const { checkScheduleSource } = useScheduleImports({
+    currentSchedule: editableSchedule,
+    scheduleRunning: activeTimerUsesSets,
+    applySchedule: handleApplySchedule,
+    openScheduleCreator,
+  });
+
+  const handleOpenScheduleSource = React.useCallback(() => {
+    showModal({
+      title: 'Schedule Source',
+      headerDescription: 'Load today’s schedule from another app.',
+      icon: <CloudDownload className="h-5 w-5" />,
+      variant: 'info',
+      size: 'sm',
+      component: 'ScheduleSource',
+      customLayout: true,
+      actions: [],
+      onSourceSaved: (source) => { if (source) void checkScheduleSource(); },
+    });
+  }, [checkScheduleSource, showModal]);
 
   const theme = {
     columnBorderClass: darkMode ? 'border-gray-800' : 'border-gray-200/80',
@@ -1198,6 +1230,7 @@ const TimerControlModule = () => {
       handleOpenTimeDisplay={handleOpenTimeDisplay}
       handleOpenDisplaySettings={handleOpenDisplaySettings}
       handleOpenScheduleCreator={handleOpenScheduleCreator}
+      handleOpenScheduleSource={handleOpenScheduleSource}
       handleClearSchedule={handleClearSchedule}
       handleTimingAlertsChange={handleTimingAlertsChange}
       mode={mode}

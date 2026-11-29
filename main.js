@@ -33,6 +33,8 @@ import {
   stopNetworkAddressMonitor,
   updateNetworkOutputPresence,
 } from './main/networkAddressMonitor.js';
+import { receiveScheduleLink } from './main/scheduleImport.js';
+import { SCHEDULE_IMPORT_ACTION } from './shared/scheduleUtils.js';
 
 const APP_PROTOCOL = 'lyricdisplay';
 const DEV_APP_PROTOCOL = 'lyricdisplay-dev';
@@ -334,6 +336,20 @@ const handleProtocolLaunch = (protocolUrl) => {
     }
     if (!isHeadlessMode) {
       confirmHeadlessRelaunchFromProtocol();
+    }
+    return true;
+  }
+
+  if (action === SCHEDULE_IMPORT_ACTION) {
+    // A schedule sent from another app (e.g. a church dashboard). Timer Control asks before loading it.
+    if (isHeadlessMode) {
+      console.warn('[Main] Schedule links open in the desktop app, not in headless mode');
+      return true;
+    }
+    if (app.isReady()) {
+      void receiveScheduleLink(protocolUrl);
+    } else {
+      app.once('ready', () => { void receiveScheduleLink(protocolUrl); });
     }
     return true;
   }
