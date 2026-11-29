@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button';
 import { Tooltip } from '../components/ui/tooltip';
 import useToast from '../hooks/useToast';
 import useModal from '../hooks/useModal';
+import useHasActiveProjection from '../hooks/useHasActiveProjection';
 import { parseLrc } from '../utils/asyncLyricsParser';
 import { createDefaultOutputSettings } from '../context/lyricsStore/outputSlice.js';
 import {
@@ -195,6 +196,7 @@ export default function LyricVideoStudio() {
   const location = useLocation();
   const { showToast } = useToast();
   const { showModal } = useModal();
+  const hasActiveProjection = useHasActiveProjection();
   const persistedStateRef = useRef(readLyricVideoStudioState());
   const audioRef = useRef(null);
   const rafRef = useRef(null);
@@ -1261,7 +1263,7 @@ export default function LyricVideoStudio() {
         <div className="flex items-center gap-2">
           <Tooltip content="Project live studio preview" side="bottom">
             <Button type="button" variant="ghost" size="icon" onClick={handleOpenProjectOutput} aria-label="Project Lyric Video Studio" className="text-gray-500 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-blue-500/10 dark:hover:text-blue-300">
-              <MonitorUp className="h-4 w-4" />
+              <MonitorUp className={`h-4 w-4 ${hasActiveProjection ? 'text-emerald-500' : ''}`} />
             </Button>
           </Tooltip>
           <Tooltip content="Open live studio preview window" side="bottom">

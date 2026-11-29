@@ -1,7 +1,7 @@
 import React from 'react';
 import useModal from './useModal';
 import useToast from './useToast';
-import { scheduleContentKey, withOperatorScheduleSettings } from '../../shared/scheduleUtils.js';
+import { scheduleContentKey, scheduleSourceHost, withOperatorScheduleSettings } from '../../shared/scheduleUtils.js';
 
 const SOURCE_CHECK_MS = 5 * 60_000;
 const FOCUS_CHECK_MIN_GAP_MS = 60_000;
@@ -14,6 +14,11 @@ const REVIEW_STEP = 3;
  * loaded without the operator choosing Load or Review; a declined schedule is
  * not offered again until it changes. While a schedule runs, a different
  * service waits until it ends, but changes to the running one are offered.
+ *
+ * `checkScheduleSource({ manual: true })` is the Schedule source window's
+ * Check now: it offers the schedule even if it was declined (or a different
+ * service is running), and says so when there is nothing to offer.
+ * `sourceStatus` is the saved source and its latest check, for the header icon.
  */
 export default function useScheduleImports({ currentSchedule, scheduleRunning, applySchedule, openScheduleCreator }) {
   const { showModal } = useModal();
@@ -25,12 +30,20 @@ export default function useScheduleImports({ currentSchedule, scheduleRunning, a
   const prompting = React.useRef(false);
   const declined = React.useRef(new Set());
   const lastSourceCheck = React.useRef(0);
+  // A refused token is said once, not every five minutes; it is said again after it works.
+  const warnedRefused = React.useRef(false);
+  const [sourceStatus, setSourceStatus] = React.useState({ url: '', lastCheck: null });
 
-  const offer = React.useCallback(async ({ schedule, settings, origin }) => {
+  const refreshSourceStatus = React.useCallback(async () => {
+    const source = await api?.getSource?.().catch(() => null);
+    setSourceStatus({ url: source?.url || '', lastCheck: source?.lastCheck || null });
+  }, [api]);
+
+  const offer = React.useCallback(async ({ schedule, settings, origin, from = '' }) => {
     const { currentSchedule: current, scheduleRunning: running } = latest.current;
     const updating = running && normalizeTitle(current?.title) === normalizeTitle(schedule.title);
     const count = schedule.items.length;
-    const summary = `${schedule.title} · ${count} ${count === 1 ? 'item' : 'items'}`;
+    const summary = [schedule.title, `${count} ${count === 1 ? 'item' : 'items'}`, from ? `from ${from}` : ''].filter(Boolean).join(' · ');
     const result = await showModal({
       title: updating ? 'Schedule updated' : (origin === 'source' ? 'Today’s schedule is ready' : 'Load this schedule?'),
       description: running
@@ -72,31 +85,49 @@ export default function useScheduleImports({ currentSchedule, scheduleRunning, a
     void takeLink();
   }, [api, offer, showToast]);
 
-  const checkSource = React.useCallback(async () => {
+  const checkSource = React.useCallback(async ({ manual = false } = {}) => {
     if (!api?.checkSource || prompting.current) return;
     lastSourceCheck.current = Date.now();
     const result = await api.checkSource().catch(() => null);
-    if (result?.status !== 'ok' || prompting.current) return;
+    if (!result || result.status === 'unconfigured') return;
+    setSourceStatus((current) => ({ ...current, lastCheck: result.lastCheck || current.lastCheck }));
+    const tell = (toast) => { if (manual) showToast(toast); };
+
+    if (result.status === 'unauthorized') {
+      if (manual || !warnedRefused.current) {
+        showToast({ title: 'Schedule source refused the access token', message: 'Open Schedule source (the cloud icon) to update it.', variant: 'error', duration: 8000 });
+      }
+      warnedRefused.current = true;
+      return;
+    }
+    if (result.status === 'ok' || result.status === 'none') warnedRefused.current = false;
+    if (result.status === 'none') return tell({ title: 'Nothing published for today yet', variant: 'info' });
+    if (result.status !== 'ok') return tell({ title: 'Could not check the schedule source', message: result.message, variant: 'error' });
+    if (prompting.current) return;
 
     const key = scheduleContentKey(result.schedule);
     const { currentSchedule: current, scheduleRunning: running } = latest.current;
-    if (key === scheduleContentKey(current) || declined.current.has(key)) return;
-    if (running && normalizeTitle(current?.title) !== normalizeTitle(result.schedule.title)) return;
+    if (key === scheduleContentKey(current)) return tell({ title: 'Already loaded', message: result.schedule.title, variant: 'success' });
+    if (!manual && declined.current.has(key)) return;
+    if (!manual && running && normalizeTitle(current?.title) !== normalizeTitle(result.schedule.title)) return;
 
     prompting.current = true;
     try {
-      const choice = await offer({ ...result, origin: 'source' });
-      if (choice !== 'load') declined.current.add(key);
+      const source = await api.getSource?.().catch(() => null);
+      const choice = await offer({ ...result, origin: 'source', from: scheduleSourceHost(source?.url) });
+      if (choice === 'load') declined.current.delete(key);
+      else declined.current.add(key);
     } finally {
       prompting.current = false;
     }
-  }, [api, offer]);
+  }, [api, offer, showToast]);
 
   // Subscribed once: the timers must not restart while Timer Control re-renders every second.
   const handlers = React.useRef({ takeLink, checkSource });
   handlers.current = { takeLink, checkSource };
   React.useEffect(() => {
     if (!api) return undefined;
+    void refreshSourceStatus();
     const takeLinkNow = () => { void handlers.current.takeLink(); };
     const checkSourceNow = () => { void handlers.current.checkSource(); };
     takeLinkNow();
@@ -113,9 +144,9 @@ export default function useScheduleImports({ currentSchedule, scheduleRunning, a
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [api]);
+  }, [api, refreshSourceStatus]);
 
-  return { checkScheduleSource: checkSource };
+  return { checkScheduleSource: checkSource, sourceStatus, refreshSourceStatus };
 }
 
 const normalizeTitle = (title) => String(title || '').trim().toLowerCase();

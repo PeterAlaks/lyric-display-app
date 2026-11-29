@@ -1165,7 +1165,7 @@ const TimerControlModule = () => {
 
   const handleOpenScheduleCreator = React.useCallback(() => openScheduleCreator(), [openScheduleCreator]);
 
-  const { checkScheduleSource } = useScheduleImports({
+  const { checkScheduleSource, sourceStatus, refreshSourceStatus } = useScheduleImports({
     currentSchedule: editableSchedule,
     scheduleRunning: activeTimerUsesSets,
     applySchedule: handleApplySchedule,
@@ -1182,9 +1182,23 @@ const TimerControlModule = () => {
       component: 'ScheduleSource',
       customLayout: true,
       actions: [],
-      onSourceSaved: (source) => { if (source) void checkScheduleSource(); },
+      onSourceSaved: ({ reachable } = {}) => {
+        if (!reachable) {
+          showToast({ title: 'Schedule source saved', message: 'It couldn’t be reached just now. Timer Control will keep trying.', variant: 'warning', duration: 8000 });
+          void refreshSourceStatus();
+          return;
+        }
+        showToast({ title: 'Schedule source saved', variant: 'success' });
+        // Checked straight away, so the operator sees the outcome: today's schedule, "Already loaded" or "Nothing published".
+        void refreshSourceStatus().then(() => checkScheduleSource({ manual: true }));
+      },
+      onSourceRemoved: () => {
+        showToast({ title: 'Schedule source removed', variant: 'info' });
+        void refreshSourceStatus();
+      },
+      onSourceCheckNow: () => { void checkScheduleSource({ manual: true }); },
     });
-  }, [checkScheduleSource, showModal]);
+  }, [checkScheduleSource, refreshSourceStatus, showModal, showToast]);
 
   const theme = {
     columnBorderClass: darkMode ? 'border-gray-800' : 'border-gray-200/80',
@@ -1231,6 +1245,7 @@ const TimerControlModule = () => {
       handleOpenDisplaySettings={handleOpenDisplaySettings}
       handleOpenScheduleCreator={handleOpenScheduleCreator}
       handleOpenScheduleSource={handleOpenScheduleSource}
+      scheduleSourceStatus={sourceStatus}
       handleClearSchedule={handleClearSchedule}
       handleTimingAlertsChange={handleTimingAlertsChange}
       mode={mode}

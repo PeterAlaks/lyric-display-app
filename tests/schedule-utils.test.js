@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildScheduleTimeline,
   decodeScheduleLink,
+  describeScheduleSourceCheck,
   calculateScheduleItemStartTimes,
   calculateScheduleProjection,
   formatScheduleDurationSummary,
@@ -15,6 +16,7 @@ import {
   resolveActualScheduleStart,
   resolveScheduleOccurrence,
   scheduleContentKey,
+  scheduleSourceHost,
   serializeScheduleDocument,
   withOperatorScheduleSettings,
 } from '../shared/scheduleUtils.js';
@@ -454,4 +456,25 @@ test('schedule source requests send the token and classify each response', async
   assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(404) })).status, 'error');
   assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(200, '{"format":"lyricdisplay-schedule","items":[]}') })).status, 'error');
   assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: async () => { throw new TypeError('fetch failed'); } })).status, 'offline');
+});
+
+test('schedule source checks read as one status line, with problems marked for attention', () => {
+  const at = new Date(2026, 10, 29, 8, 42).getTime();
+  const time = () => '8:42 AM';
+  assert.deepEqual(describeScheduleSourceCheck(null, time), { tone: 'idle', text: 'Not checked yet' });
+  assert.deepEqual(
+    describeScheduleSourceCheck({ at, status: 'ok', title: 'Celebration Service – First Service', itemCount: 12 }, time),
+    { tone: 'ok', text: 'Last checked 8:42 AM · Celebration Service – First Service (12 items)' }
+  );
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'ok', title: 'Vigil', itemCount: 1 }, time).text, 'Last checked 8:42 AM · Vigil (1 item)');
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'none' }, time), { tone: 'ok', text: 'Last checked 8:42 AM · nothing published for today' });
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'unauthorized' }, time), { tone: 'error', text: 'Last checked 8:42 AM · the access token was refused' });
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'offline' }, time), { tone: 'warn', text: 'Last checked 8:42 AM · couldn’t reach it' });
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'error', message: 'The schedule source answered 500' }, time), { tone: 'warn', text: 'Last checked 8:42 AM · The schedule source answered 500' });
+});
+
+test('schedule source hosts name where an offered schedule came from', () => {
+  assert.equal(scheduleSourceHost('https://victorycityyenagoa.org/api/lyricdisplay/schedule'), 'victorycityyenagoa.org');
+  assert.equal(scheduleSourceHost('http://localhost:3000/api/schedule'), 'localhost:3000');
+  assert.equal(scheduleSourceHost('not a url'), '');
 });

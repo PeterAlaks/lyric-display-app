@@ -875,6 +875,8 @@ export function ModalProvider({ children, isDark = false }) {
                         <ScheduleSourceModal
                           darkMode={isDark}
                           onSaved={modal.onSourceSaved}
+                          onRemoved={modal.onSourceRemoved}
+                          onCheckNow={modal.onSourceCheckNow}
                           onClose={(result) => closeModal(modal.id, result)}
                         />
                       )}

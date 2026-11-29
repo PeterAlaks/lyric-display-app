@@ -400,6 +400,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   display: {
     getProjectionState: () => ipcRenderer.invoke('display:get-projection-state'),
+    onProjectionStateChanged: (callback) => {
+      const channel = 'display:projection-state-changed';
+      const handler = (_event, payload) => callback?.(payload);
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
     projectOutput: (payload) => ipcRenderer.invoke('display:project-output', payload),
     stopProjection: (payload) => ipcRenderer.invoke('display:stop-projection', payload),
     openOutputWindow: (outputKey) => ipcRenderer.invoke('display:open-output-window', { outputKey }),

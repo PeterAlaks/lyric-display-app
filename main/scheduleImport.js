@@ -15,6 +15,16 @@ const SOURCE_CREDENTIAL_ID = 'schedule-source';
 const PENDING_CHANNEL = 'schedule-import:pending';
 
 let pendingImport = null;
+// The latest check of the saved source (not tests of unsaved details), for the status line and the header icon.
+let lastSourceCheck = null;
+
+const summarizeCheck = (result) => ({
+  at: Date.now(),
+  status: result.status,
+  title: result.schedule?.title || '',
+  itemCount: result.schedule?.items?.length || 0,
+  message: result.message || '',
+});
 
 const broadcastPending = () => {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -70,7 +80,7 @@ export function registerScheduleImportHandlers() {
   ipcMain.handle('schedule-source:get', async (event) => {
     trusted(event, 'schedule-source:get');
     const source = await readSource();
-    return { url: source?.url || '', hasToken: Boolean(source?.token) };
+    return { url: source?.url || '', hasToken: Boolean(source?.token), lastCheck: source ? lastSourceCheck : null };
   });
 
   ipcMain.handle('schedule-source:set', async (event, { url, token } = {}) => {
@@ -81,6 +91,7 @@ export function registerScheduleImportHandlers() {
       // A blank token keeps the saved one for the same address.
       const nextToken = String(token || '').trim() || (previous?.url === normalizedUrl ? previous.token : '');
       await setProviderKey(SOURCE_CREDENTIAL_ID, JSON.stringify({ url: normalizedUrl, token: nextToken }));
+      lastSourceCheck = null;
       return { success: true, url: normalizedUrl, hasToken: Boolean(nextToken) };
     } catch (error) {
       return { success: false, error: error?.message || 'The schedule source could not be saved' };
@@ -90,6 +101,7 @@ export function registerScheduleImportHandlers() {
   ipcMain.handle('schedule-source:clear', async (event) => {
     trusted(event, 'schedule-source:clear');
     await deleteProviderKey(SOURCE_CREDENTIAL_ID);
+    lastSourceCheck = null;
     return { success: true };
   });
 
@@ -99,14 +111,17 @@ export function registerScheduleImportHandlers() {
     // Testing unsaved details uses them; a blank token falls back to the saved one.
     const target = url || saved?.url;
     if (!target) return { status: 'unconfigured' };
+    let result;
     try {
-      return await requestScheduleSource({
+      result = await requestScheduleSource({
         url: target,
         token: String(token || '').trim() || (saved && (!url || saved.url === normalizeScheduleSourceUrl(url)) ? saved.token : ''),
         fetchImpl: (input, init) => net.fetch(input, init),
       });
     } catch (error) {
-      return { status: 'error', message: error?.message || 'The schedule source could not be checked' };
+      result = { status: 'error', message: error?.message || 'The schedule source could not be checked' };
     }
+    if (!url) lastSourceCheck = summarizeCheck(result);
+    return { ...result, lastCheck: url ? null : lastSourceCheck };
   });
 }

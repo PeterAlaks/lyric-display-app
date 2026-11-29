@@ -2,6 +2,7 @@ import React from 'react';
 import { Globe, ListMusic, MonitorUp, Moon, Settings, Sun, Timer, View } from 'lucide-react';
 import { Tooltip } from '@/components/ui/tooltip';
 import AuthStatusIndicator from '../AuthStatusIndicator';
+import useHasActiveProjection from '../../hooks/useHasActiveProjection';
 
 export default function ControlPanelHeaderActions({
   authStatus,
@@ -20,6 +21,8 @@ export default function ControlPanelHeaderActions({
   showModal,
   themeMode,
 }) {
+  const hasActiveProjection = useHasActiveProjection();
+
   return (
     <div className="mb-6">
       <div className="grid grid-cols-8 gap-2 w-full">
@@ -88,14 +91,14 @@ export default function ControlPanelHeaderActions({
           </button>
         </Tooltip>
 
-        <Tooltip content="Project an output to this monitor or an external display" side="bottom">
+        <Tooltip content={hasActiveProjection ? 'Projection active - manage projected outputs' : 'Project an output to this monitor or an external display'} side="bottom">
           <button
             data-tour="project-output"
-            aria-label="Project to display"
+            aria-label={hasActiveProjection ? 'Project to display (projection active)' : 'Project to display'}
             className={iconButtonClass(false)}
             onClick={handleOpenProjectOutput}
           >
-            <MonitorUp className="h-4 w-4" />
+            <MonitorUp className={`h-4 w-4 ${hasActiveProjection ? 'text-emerald-500' : ''}`} />
           </button>
         </Tooltip>
 

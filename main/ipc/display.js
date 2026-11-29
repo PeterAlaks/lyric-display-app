@@ -168,6 +168,39 @@ const waitForWindowLoad = async (win) => {
   });
 };
 
+const PROJECTION_STATE_CHANGED_CHANNEL = 'display:projection-state-changed';
+let projectionBroadcastTimer = null;
+
+const broadcastProjectionState = () => {
+  projectionBroadcastTimer = null;
+  let projections;
+  try {
+    projections = collectProjectionState();
+  } catch (error) {
+    console.warn('[IPC] Failed to collect projection state for broadcast:', error);
+    return;
+  }
+
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) continue;
+    try {
+      win.webContents.send(PROJECTION_STATE_CHANGED_CHANNEL, { projections });
+    } catch { }
+  }
+};
+
+// Coalesces bursts (e.g. displacing one projection with another) into one update.
+const scheduleProjectionStateBroadcast = () => {
+  if (projectionBroadcastTimer) return;
+  projectionBroadcastTimer = setTimeout(broadcastProjectionState, 50);
+};
+
+const attachProjectionCloseBroadcast = (win) => {
+  if (!win || win.isDestroyed() || win.__projectionCloseBroadcastAttached) return;
+  win.__projectionCloseBroadcastAttached = true;
+  win.once('closed', scheduleProjectionStateBroadcast);
+};
+
 const applyProjectionWindowBehavior = (win, { keyboardFocusable = false, coverShell = false } = {}) => {
   if (!win || win.isDestroyed()) return;
 
@@ -187,6 +220,7 @@ const applyProjectionWindowBehavior = (win, { keyboardFocusable = false, coverSh
   try { win.setFullScreenable(true); } catch { }
   try { win.setResizable(false); } catch { }
   attachProjectionEscapeHandler(win);
+  attachProjectionCloseBroadcast(win);
 };
 
 const focusProjectionForEscape = (win) => {
@@ -470,6 +504,8 @@ export function registerDisplayHandlers({ getMainWindow }) {
           }, 100);
         }
       }
+
+      scheduleProjectionStateBroadcast();
 
       const currentDisplay = displayManager.getWindowDisplay(projectionWindow);
       return {

@@ -5,6 +5,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Tooltip } from '@/components/ui/tooltip';
 import useLyricsStore from '../context/LyricsStore';
 import useModal from '../hooks/useModal';
+import useHasActiveProjection from '../hooks/useHasActiveProjection';
 import { formatOutputLabel, OUTPUT_PREVIEW_RESOLUTIONS as RESOLUTION_OPTIONS } from '../utils/outputLabels';
 import { OutputFrame } from '../pages/OutputPage';
 import { StageOutputFrame } from '../pages/Stage';
@@ -13,6 +14,7 @@ import { TimeOutputFrame } from '../pages/TimeDisplay';
 const PreviewOutputsModal = ({ darkMode }) => {
   const [customPickerOpen, setCustomPickerOpen] = useState(false);
   const { showModal } = useModal();
+  const hasActiveProjection = useHasActiveProjection();
 
   const customOutputIds = useLyricsStore((state) => state.customOutputIds || []);
   const previewCustomOutputId = useLyricsStore((state) => state.previewCustomOutputId);
@@ -230,7 +232,7 @@ const PreviewOutputsModal = ({ darkMode }) => {
               }`}
               aria-label="Project Preview"
             >
-              <MonitorUp className="h-3.5 w-3.5" />
+              <MonitorUp className={`h-3.5 w-3.5 ${hasActiveProjection ? 'text-emerald-500' : ''}`} />
             </button>
           </Tooltip>
         </div>

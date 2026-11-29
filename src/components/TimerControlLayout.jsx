@@ -24,10 +24,12 @@ import { ColorPicker } from '@/components/ui/color-picker';
 import { PaintPicker } from '@/components/ui/paint-picker';
 import { TimePicker } from '@/components/ui/time-picker';
 import FontSelect from './FontSelect';
-import { isTimedScheduleItem } from '../../shared/scheduleUtils.js';
+import useHasActiveProjection from '../hooks/useHasActiveProjection';
+import { describeScheduleSourceCheck, isTimedScheduleItem } from '../../shared/scheduleUtils.js';
 import { getEmphasisToggleStateClassName } from '../utils/emphasisToggleStyles.js';
 
 const QUICK_MINUTES = [1, 3, 5, 10, 15, 30];
+const SOURCE_ICON_TONES = { ok: 'text-emerald-500', warn: 'text-amber-500', error: 'text-rose-500' };
 
 const formatScheduleClock = (timestamp) => new Intl.DateTimeFormat(undefined, {
   hour: 'numeric',
@@ -61,6 +63,7 @@ const TimerControlLayout = ({
   handleOpenDisplaySettings,
   handleOpenScheduleCreator,
   handleOpenScheduleSource,
+  scheduleSourceStatus,
   handleClearSchedule,
   handleTimingAlertsChange,
   mode,
@@ -87,6 +90,11 @@ const TimerControlLayout = ({
   applyTimerDisplaySettings,
   applyTimerLabel,
 }) => {
+  const hasActiveProjection = useHasActiveProjection();
+  // The saved schedule source's latest check, for the header icon (none when no source is saved).
+  const sourceStatus = scheduleSourceStatus?.url
+    ? describeScheduleSourceCheck(scheduleSourceStatus.lastCheck, (at) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(at)))
+    : null;
   const {
     columnBorderClass,
     dividerClass,
@@ -157,7 +165,7 @@ const TimerControlLayout = ({
           <div className="flex items-center justify-end gap-1">
             <Tooltip content="Project time display to this monitor or an external display" side="bottom">
               <Button type="button" variant="ghost" size="icon" className={headerIconButtonClass} onClick={handleOpenProjectOutput} aria-label="Project Time Display">
-                <MonitorUp className="h-4 w-4" />
+                <MonitorUp className={`h-4 w-4 ${hasActiveProjection ? 'text-emerald-500' : ''}`} />
               </Button>
             </Tooltip>
             <Tooltip content="Open time display window" side="bottom">
@@ -166,9 +174,10 @@ const TimerControlLayout = ({
               </Button>
             </Tooltip>
             {handleOpenScheduleSource && (
-              <Tooltip content="Schedule source" side="bottom">
-                <Button type="button" variant="ghost" size="icon" className={headerIconButtonClass} onClick={handleOpenScheduleSource} aria-label="Schedule source">
-                  <CloudDownload className="h-4 w-4" />
+              <Tooltip content={sourceStatus ? `Schedule source · ${sourceStatus.text}` : 'Schedule source'} side="bottom">
+                <Button type="button" variant="ghost" size="icon" className={headerIconButtonClass} onClick={handleOpenScheduleSource} aria-label={sourceStatus ? `Schedule source: ${sourceStatus.text}` : 'Schedule source'}>
+                  {/* Coloured like the auth and projection icons: green when working, amber when it can't be reached, rose when the token is refused. */}
+                  <CloudDownload className={`h-4 w-4 ${SOURCE_ICON_TONES[sourceStatus?.tone] || ''}`} />
                 </Button>
               </Tooltip>
             )}

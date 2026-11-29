@@ -933,3 +933,31 @@ export function calculateScheduleProjection({
     status: varianceMs === null ? 'unconfigured' : (varianceMs > 0 ? 'behind' : 'on-track'),
   };
 }
+
+/** "victorycityyenagoa.org": where a schedule source's schedules come from, for the operator. */
+export function scheduleSourceHost(url) {
+  try {
+    return new URL(String(url || '')).host;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The latest check of the saved schedule source as one status line, and
+ * whether it needs attention (`warn`: unreachable or failing; `error`: the token
+ * was refused, which only a new token fixes). `formatTime` turns the check's time
+ * into the operator's clock format.
+ */
+export function describeScheduleSourceCheck(check, formatTime) {
+  if (!check) return { tone: 'idle', text: 'Not checked yet' };
+  const when = `Last checked ${formatTime(check.at)}`;
+  if (check.status === 'ok') {
+    const count = Number(check.itemCount) || 0;
+    return { tone: 'ok', text: `${when} · ${check.title} (${count} ${count === 1 ? 'item' : 'items'})` };
+  }
+  if (check.status === 'none') return { tone: 'ok', text: `${when} · nothing published for today` };
+  if (check.status === 'unauthorized') return { tone: 'error', text: `${when} · the access token was refused` };
+  if (check.status === 'offline') return { tone: 'warn', text: `${when} · couldn’t reach it` };
+  return { tone: 'warn', text: `${when} · ${check.message || 'it could not be checked'}` };
+}

@@ -74,7 +74,11 @@ lyricdisplay://import-schedule?data=<base64url of the UTF-8 JSON document>
 
 A schedule source is an HTTPS address that returns the current schedule. Set it in Timer Control → **Schedule source** (the cloud icon), with an access token if the source needs one. The token is kept in the system credential store and never shown again. Plain `http://` is accepted only for `localhost`.
 
-Timer Control asks the source three seconds after it opens, every five minutes, and when its window regains focus (at most once a minute).
+Timer Control asks the source three seconds after it opens, every five minutes, and when its window regains focus (at most once a minute). It only asks while Timer Control is open.
+
+**Save** checks the address and token first: a refused token or an error is shown in the window and nothing is saved. When the source simply can't be reached (no internet), the details are saved and Timer Control keeps trying. After saving, a toast confirms it and the source is checked straight away, so the operator sees the outcome: the schedule offered, "Already loaded", or "Nothing published for today yet".
+
+Once saved, the window shows the latest check ("Last checked 8:42 AM · Celebration Service – First Service (12 items)") and offers **Check now**, which fetches and offers the schedule even if it was declined with Not now, and **Remove**. Editing the address or pasting a new token brings back **Test** and **Save**. The cloud icon is coloured by the latest check, like the auth and projection icons: green when it worked, amber when the source couldn't be reached or answered with an error, rose when the token was refused. A refused token also raises one toast (not one every five minutes) until it works again; other failures stay quiet apart from the icon.
 
 ```http
 GET <address>
@@ -89,4 +93,4 @@ Authorization: Bearer <token>
 | `401` / `403` | The token was refused. |
 | Anything else | An error, shown by **Test** in the Schedule source window. |
 
-Redirects are refused, and a response larger than 1 MB is rejected. When the source's schedule differs from the loaded one (compared by title, date, start time and items; not settings or timestamps), Timer Control offers it with **Load**, **Review** or **Not now**. "Not now" hides that version until the source changes it. While a schedule runs, only a schedule with the same title (an update to the running service) is offered; a different service waits until the run ends.
+Redirects are refused, and a response larger than 1 MB is rejected. When the source's schedule differs from the loaded one (compared by title, date, start time and items; not settings or timestamps), Timer Control offers it with **Load**, **Review** or **Not now**, naming the source's host ("from example.org"). "Not now" hides that version until the source changes it. While a schedule runs, only a schedule with the same title (an update to the running service) is offered; a different service waits until the run ends.
