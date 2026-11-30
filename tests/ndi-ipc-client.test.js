@@ -80,3 +80,38 @@ test('NDI IPC client resolves ack responses as success', async () => {
     server.close();
   }
 });
+
+test('NDI IPC client reports and recovers a dropped persistent connection', async () => {
+  const sockets = [];
+  const server = net.createServer((socket) => sockets.push(socket));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const waitFor = async (predicate) => {
+    for (let i = 0; i < 100 && !predicate(); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(predicate(), true);
+  };
+
+  try {
+    const { port } = server.address();
+    const client = createNdiIpcClient({
+      getIpcConfig: () => ({ host: '127.0.0.1', port }),
+      getNextSeq: () => 1,
+    });
+
+    assert.equal(client.isPersistentConnected(), false);
+    client.connectPersistentSocket();
+    await waitFor(() => client.isPersistentConnected());
+
+    sockets[0].destroy();
+    await waitFor(() => !client.isPersistentConnected());
+
+    client.connectPersistentSocket();
+    await waitFor(() => client.isPersistentConnected());
+    assert.equal(sockets.length, 2);
+    client.destroyPersistentSocket();
+  } finally {
+    sockets.forEach((socket) => socket.destroy());
+    server.close();
+  }
+});

@@ -477,6 +477,11 @@ async function requestStats() {
 function startStatsLoop() {
   if (statsInterval) clearInterval(statsInterval);
   statsInterval = setInterval(() => {
+    // Re-establish the persistent channel if it dropped, instead of opening a
+    // new TCP connection for every poll.
+    if (companionReady && !ipcClient.isPersistentConnected()) {
+      connectPersistentSocket();
+    }
     requestStats().catch((err) => {
       console.warn('[NDI] Telemetry poll failed:', err?.message || err);
     });
@@ -812,6 +817,11 @@ function setOutputSetting(outputKey, key, value) {
   if (!Object.prototype.hasOwnProperty.call(normalized, key)) {
     return { success: false, error: 'Invalid setting key' };
   }
+  if (normalized[key] === current[key]) {
+    // No-op changes must not reach the companion: older companions rebuild the
+    // NDI source on every enable_output, which receivers see as a source swap.
+    return { success: true, unchanged: true };
+  }
 
   ndiStore.set(`outputs.${safeOutputKey}.${key}`, normalized[key]);
   if (companionProcess) {
@@ -965,6 +975,11 @@ export function registerNdiIpcHandlers() {
       customWidth: width,
       customHeight: height,
     });
+    if (current.resolution === normalized.resolution
+      && current.customWidth === normalized.customWidth
+      && current.customHeight === normalized.customHeight) {
+      return { success: true, unchanged: true };
+    }
     ndiStore.set(`outputs.${safeOutputKey}.resolution`, normalized.resolution);
     ndiStore.set(`outputs.${safeOutputKey}.customWidth`, normalized.customWidth);
     ndiStore.set(`outputs.${safeOutputKey}.customHeight`, normalized.customHeight);

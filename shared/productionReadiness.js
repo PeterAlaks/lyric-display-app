@@ -123,6 +123,106 @@ export const evaluateProjectionReadiness = ({ projection, storeState = {} } = {}
   };
 };
 
+const NDI_WARNING_LABELS = {
+  render_cadence_low: 'Animation is rendering below the target frame rate',
+  send_cadence_low: 'NDI is sending below the target frame rate',
+  frames_stale: 'Frames stopped reaching NDI',
+  page_not_loaded: 'Output page did not load',
+  sender_not_ready: 'NDI sender is not ready',
+  render_size_mismatch: 'Rendered size differs from the configured resolution',
+  worker_starting: 'Output renderer is starting',
+  worker_restarting: 'Output renderer is restarting',
+  worker_unresponsive: 'Output renderer stopped reporting',
+  worker_failed: 'Output renderer failed repeatedly',
+  ndi_backend_unavailable: 'NDI runtime is unavailable',
+};
+
+// Flags that mean the route still sends frames but quality is reduced.
+const NDI_DEGRADED_CODES = new Set([
+  'render_cadence_low',
+  'send_cadence_low',
+  'render_size_mismatch',
+  'worker_restarting',
+  'worker_unresponsive',
+]);
+
+/**
+ * Split a companion warning flag (`output1:render_cadence_low` or a global
+ * `ndi_backend_unavailable`) into its output and an operator-facing label.
+ */
+export const describeNdiWarning = (flag) => {
+  const text = String(flag || '');
+  const separator = text.indexOf(':');
+  const outputId = separator > 0 ? text.slice(0, separator) : null;
+  const code = separator > 0 ? text.slice(separator + 1) : text;
+  return {
+    outputId,
+    code,
+    label: NDI_WARNING_LABELS[code] || code.replace(/_/g, ' '),
+  };
+};
+
+const getNdiWarningFlags = (telemetry) => {
+  const flags = telemetry?.health?.warning_flags ?? telemetry?.stats?.health?.warning_flags;
+  return Array.isArray(flags) ? flags : [];
+};
+
+/**
+ * Health of one NDI route from companion telemetry.
+ * Frames are fresh when either a paint or a send happened recently: the
+ * companion re-sends the last frame while a slide is static, so paints alone
+ * stop on held content.
+ *
+ * @returns {{ status: 'live'|'degraded'|'down'|'unknown', reason: string }}
+ */
+export const getNdiOutputHealth = ({ outputId, telemetry, now = Date.now() } = {}) => {
+  const telemetryAge = Number.isFinite(telemetry?.updatedAt) ? now - telemetry.updatedAt : Infinity;
+  if (telemetryAge < 0 || telemetryAge > NDI_TELEMETRY_FRESH_MS) {
+    return { status: 'unknown', reason: 'NDI health telemetry is stale' };
+  }
+
+  const stats = telemetry?.stats?.perOutput?.[outputId];
+  if (!stats) {
+    return { status: 'down', reason: 'Not reported by the NDI companion' };
+  }
+
+  const outputFlags = getNdiWarningFlags(telemetry)
+    .map(describeNdiWarning)
+    .filter((warning) => warning.outputId === outputId);
+  const workerState = stats.process?.state;
+  if (workerState && workerState !== 'running') {
+    const code = `worker_${workerState}`;
+    return {
+      status: workerState === 'failed' ? 'down' : 'degraded',
+      reason: NDI_WARNING_LABELS[code] || `Output renderer is ${workerState}`,
+    };
+  }
+  if (!stats.senderReady) {
+    return { status: 'down', reason: NDI_WARNING_LABELS.sender_not_ready };
+  }
+  if (!stats.pageLoaded) {
+    return {
+      status: 'down',
+      reason: stats.loadError
+        ? `${NDI_WARNING_LABELS.page_not_loaded} (${stats.loadError})`
+        : NDI_WARNING_LABELS.page_not_loaded,
+    };
+  }
+
+  const frameTimestamps = [stats.lastSendTs, stats.lastPaintTs].filter((value) => Number.isFinite(value) && value > 0);
+  const lastFrameTs = frameTimestamps.length > 0 ? Math.max(...frameTimestamps) : null;
+  if (lastFrameTs === null || now - lastFrameTs < 0 || now - lastFrameTs > NDI_FRAME_FRESH_MS) {
+    return { status: 'down', reason: 'Not reporting fresh NDI frames' };
+  }
+
+  const degraded = outputFlags.find((warning) => NDI_DEGRADED_CODES.has(warning.code));
+  if (degraded) {
+    return { status: 'degraded', reason: degraded.label };
+  }
+
+  return { status: 'live', reason: 'Sending fresh frames' };
+};
+
 export const evaluateNdiReadiness = ({
   companionStatus,
   outputSettings = {},
@@ -166,21 +266,27 @@ export const evaluateNdiReadiness = ({
     };
   }
 
-  const perOutput = telemetry?.stats?.perOutput || {};
-  const unhealthy = enabledOutputs.filter((outputId) => {
-    const stats = perOutput[outputId];
-    if (!stats?.senderReady || !stats?.pageLoaded) return true;
-    if (!Number.isFinite(stats.lastPaintTs)) return true;
-    const frameAge = now - stats.lastPaintTs;
-    return frameAge < 0 || frameAge > NDI_FRAME_FRESH_MS;
-  });
-
-  if (unhealthy.length > 0) {
+  const routeHealth = enabledOutputs.map((outputId) => ({
+    outputId,
+    ...getNdiOutputHealth({ outputId, telemetry, now }),
+  }));
+  const down = routeHealth.filter((route) => route.status === 'down');
+  if (down.length > 0) {
     return {
       id: 'ndi',
       label: 'NDI Routes',
       status: 'fail',
-      detail: `${joinLabels(unhealthy)} not reporting fresh NDI frames`,
+      detail: down.map((route) => `${outputLabel(route.outputId)}: ${route.reason}`).join('; '),
+    };
+  }
+
+  const degraded = routeHealth.filter((route) => route.status === 'degraded');
+  if (degraded.length > 0) {
+    return {
+      id: 'ndi',
+      label: 'NDI Routes',
+      status: 'warn',
+      detail: degraded.map((route) => `${outputLabel(route.outputId)}: ${route.reason}`).join('; '),
     };
   }
 

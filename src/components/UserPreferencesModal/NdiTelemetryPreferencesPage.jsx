@@ -1,10 +1,21 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { formatOutputLabel } from '../../utils/outputLabels';
+import { describeNdiWarning, getNdiOutputHealth } from '../../../shared/productionReadiness';
 
 const formatMetric = (value, digits = 1) => (
   typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '--'
 );
+
+const formatCount = (value) => (typeof value === 'number' ? value : '--');
+
+const HEALTH_STYLES = {
+  live: { label: 'Live', dark: 'text-green-400', light: 'text-green-700' },
+  degraded: { label: 'Degraded', dark: 'text-amber-300', light: 'text-amber-700' },
+  down: { label: 'No signal', dark: 'text-red-300', light: 'text-red-700' },
+  unknown: { label: 'Unknown', dark: 'text-gray-400', light: 'text-gray-500' },
+};
 
 const NdiTelemetryPreferencesPage = ({
   companionRunning,
@@ -19,6 +30,9 @@ const NdiTelemetryPreferencesPage = ({
   const telemetryAgeSeconds = ndiTelemetry?.updatedAt
     ? Math.max(0, Math.floor((Date.now() - ndiTelemetry.updatedAt) / 1000))
     : null;
+  const warnings = Array.isArray(health?.warning_flags) ? health.warning_flags.map(describeNdiWarning) : [];
+  const perOutput = Object.entries(stats?.perOutput || {});
+  const cellClass = `min-w-0 px-3 py-2.5 ${darkMode ? 'bg-gray-800/80' : 'bg-white'}`;
 
   return (
     <div>
@@ -48,35 +62,48 @@ const NdiTelemetryPreferencesPage = ({
         </span>
       </div>
 
+      {stats && (
+        <div className={`mb-3 rounded-lg border px-3 py-2.5 text-xs ${warnings.length > 0
+          ? darkMode ? 'border-amber-600/40 bg-amber-900/20 text-amber-200' : 'border-amber-200 bg-amber-50 text-amber-800'
+          : darkMode ? 'border-gray-700 bg-gray-800/40 text-gray-300' : 'border-gray-200 bg-white text-gray-600'
+          }`}>
+          {warnings.length === 0 ? (
+            'No warnings'
+          ) : (
+            <ul className="space-y-1">
+              {warnings.map((warning, index) => (
+                <li key={`${warning.outputId || 'global'}-${warning.code}-${index}`}>
+                  <span className="font-medium">{warning.outputId ? formatOutputLabel(warning.outputId) : 'NDI'}:</span>{' '}
+                  {warning.label}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className={`overflow-hidden rounded-lg border ${darkMode ? 'border-gray-700 bg-gray-800/40' : 'border-gray-200 bg-white'}`}>
         {stats ? (
           <div className={`grid grid-cols-2 gap-px text-xs md:grid-cols-4 ${darkMode ? 'bg-gray-700' : 'bg-gray-200'}`}>
             {[
-              ['Render FPS', formatMetric(stats.render_fps)],
+              ['Content FPS', formatMetric(stats.render_fps)],
               ['Send FPS', formatMetric(stats.send_fps)],
-              ['Sent Frames', typeof stats.sent_frames === 'number' ? stats.sent_frames : '--'],
-              ['Dropped Frames', typeof stats.dropped_frames === 'number' ? stats.dropped_frames : '--'],
-              ['Repeated Frames', typeof stats.repeated_frames === 'number' ? stats.repeated_frames : '--'],
-              ['Coalesced Frames', typeof stats.coalesced_frames === 'number' ? stats.coalesced_frames : '--'],
-              ['Send Failures', typeof stats.ndi_send_failures === 'number' ? stats.ndi_send_failures : '--'],
-              ['Connected Receivers', typeof stats.connected_receivers === 'number' ? stats.connected_receivers : '--'],
-              ['Program Tally', typeof stats.program_tally_sources === 'number' ? stats.program_tally_sources : '--'],
-              ['Preview Tally', typeof stats.preview_tally_sources === 'number' ? stats.preview_tally_sources : '--'],
+              ['Sent Frames', formatCount(stats.sent_frames)],
+              ['Dropped Frames', formatCount(stats.dropped_frames)],
+              ['Repeated Frames', formatCount(stats.repeated_frames)],
+              ['Coalesced Frames', formatCount(stats.coalesced_frames)],
+              ['Send Failures', formatCount(stats.ndi_send_failures)],
+              ['Connected Receivers', formatCount(stats.connected_receivers)],
+              ['Program Tally', formatCount(stats.program_tally_sources)],
+              ['Preview Tally', formatCount(stats.preview_tally_sources)],
               ['Avg Frame (ms)', formatMetric(stats.avg_frame_ms, 2)],
               ['P95 Frame (ms)', formatMetric(stats.p95_frame_ms, 2)],
               ['Avg Send (ms)', formatMetric(stats.avg_send_ms, 2)],
               ['P95 Send (ms)', formatMetric(stats.p95_send_ms, 2)],
               ['Send Jitter (ms)', formatMetric(stats.avg_send_jitter_ms, 2)],
-              ['Backend', health?.ndi_backend || '--'],
               ['NDI SDK', health?.ndi_sdk_version || '--'],
-              [
-                'Warnings',
-                Array.isArray(health?.warning_flags) && health.warning_flags.length > 0
-                  ? health.warning_flags.join(', ')
-                  : 'none',
-              ],
             ].map(([label, value]) => (
-              <div key={label} className={`min-w-0 px-3 py-2.5 ${darkMode ? 'bg-gray-800/80' : 'bg-white'}`}>
+              <div key={label} className={cellClass}>
                 <p className={`font-medium ${labelClass}`}>{label}</p>
                 <p className={`mt-0.5 wrap-break-word ${mutedClass}`}>{value}</p>
               </div>
@@ -90,6 +117,58 @@ const NdiTelemetryPreferencesPage = ({
           </p>
         )}
       </div>
+
+      {perOutput.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedClass}`}>Per Output</h4>
+          {perOutput.map(([outputId, output]) => {
+            const routeHealth = getNdiOutputHealth({ outputId, telemetry: ndiTelemetry });
+            const style = HEALTH_STYLES[routeHealth.status] || HEALTH_STYLES.unknown;
+            const target = output.width ? `${output.width}x${output.height} @ ${output.framerate}fps` : '--';
+            const actual = output.actualWidth ? `${output.actualWidth}x${output.actualHeight}` : 'pending';
+            return (
+              <div
+                key={outputId}
+                className={`rounded-lg border px-3 py-2.5 text-xs ${darkMode ? 'border-gray-700 bg-gray-800/40' : 'border-gray-200 bg-white'}`}
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className={`font-medium ${labelClass}`}>
+                    {formatOutputLabel(outputId)}
+                    <span className={`ml-2 font-normal ${mutedClass}`}>{output.actualSourceName || output.sourceName}</span>
+                  </p>
+                  <span className={`font-medium ${darkMode ? style.dark : style.light}`}>{style.label}</span>
+                </div>
+                {routeHealth.status !== 'live' && (
+                  <p className={`mt-1 ${mutedClass}`}>{routeHealth.reason}</p>
+                )}
+                <div className={`mt-2 grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-4 ${mutedClass}`}>
+                  <span>Content: {formatMetric(output.render_fps)} fps</span>
+                  <span>Send: {formatMetric(output.send_fps)} fps</span>
+                  <span>Repeated: {formatCount(output.framesRepeated)}</span>
+                  <span>Coalesced: {formatCount(output.framesCoalesced)}</span>
+                  <span>Target: {target}</span>
+                  <span>Rendered: {actual}</span>
+                  <span>Receivers: {formatCount(output.connections)}</span>
+                  <span>
+                    Format: {output.pixelFormat || 'BGRA'}
+                    {output.alphaMode ? ` (${output.alphaMode} alpha)` : ''}
+                  </span>
+                  {output.process && (
+                    <span className="col-span-2">
+                      Renderer: {output.process.state}
+                      {output.process.pid ? ` (pid ${output.process.pid})` : ''}
+                      {output.process.restarts ? `, ${output.process.restarts} restart${output.process.restarts === 1 ? '' : 's'}` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <p className={`text-[11px] ${mutedClass}`}>
+            Content FPS counts new frames while the page is animating; it reads 0 on a held slide. Repeated frames keep receivers fed while content is static.
+          </p>
+        </div>
+      )}
     </div>
   );
 };

@@ -228,10 +228,14 @@ NDI support uses a separately downloaded LyricDisplay companion rather than bund
 3. If you already downloaded the latest official platform ZIP from the [LyricDisplay NDI releases](https://github.com/PeterAlaks/lyricdisplay-ndi/releases), select **Install from downloaded ZIP** or **Install or update from downloaded ZIP**. LyricDisplay stages the file in temporary storage and verifies it against the published checksum before replacing an existing Companion installation.
 4. Launch the companion, or enable **Start with LyricDisplay**.
 5. Open the NDI settings for each output or Stage view that should broadcast.
-6. Enable the output, choose a unique source name, resolution, and frame rate. `1080p` at `30 fps` is a sensible starting point for lyrics.
+6. Enable the output, choose a unique source name, resolution, and frame rate. A source name change applies when you press Enter or leave the field. `1080p` at `30 fps` is recommended for lyrics.
 7. Select that source in the NDI receiver, such as an NDI-enabled OBS or vMix input.
 
-The companion status should progress through Installed, Running, and Ready. Higher resolutions and frame rates require more CPU/GPU/network capacity. If no compatible companion asset is available for the current platform, the in-app download will report that condition.
+The companion status should progress through Installed, Running, and Ready. If no compatible companion asset is available for the current platform, the in-app download will report that condition.
+
+Each output's NDI settings show a status badge: **Live**, **Degraded** (still sending, but the output is rendering below its target frame rate), or **No Signal**. Each enabled output renders in its own companion process, so a heavy output does not slow the others down, and an output that stops unexpectedly restarts on its own.
+
+NDI outputs are rendered on the CPU. Above 1080p, animated transitions, kinetic text, and video backgrounds can fall well below the selected frame rate, so prefer 1080p and let the switcher scale it. Transparent areas are sent with straight (non-premultiplied) alpha, as the NDI format specifies; a receiver that expects premultiplied alpha may show lighter edges around text.
 
 On Linux, NDI discovery also requires the Avahi client libraries and a running `avahi-daemon`. On Debian or Ubuntu, install `avahi-daemon`, `libavahi-common3`, and `libavahi-client3`, then enable the daemon before launching the companion.
 
@@ -360,7 +364,7 @@ Only one process can use a server port at a time. Packaged builds reject an occu
 - Open **Output > NDI Preferences** and confirm Installed, Running, and Ready states.
 - If installation fails, copy the persistent error message, stage, code, and hostname shown in NDI Preferences. These details distinguish release-metadata, download, checksum, extraction, and file-replacement failures.
 - Confirm the intended output's NDI toggle is enabled and its source name is unique.
-- Start with `1080p`/`30 fps` and reduce resolution/frame rate if telemetry reports dropped frames.
+- Start with `1080p`/`30 fps`. If the output's badge shows **Degraded**, or NDI telemetry reports that animation is rendering below the target frame rate, lower that output's resolution or frame rate, or simplify heavy effects such as video backgrounds and blur transitions.
 - Keep sender and receiver on the same LAN and check firewall/VLAN discovery restrictions.
 - On Linux, confirm `avahi-daemon` is installed and running.
 - Update the companion from the NDI Preferences page when an update is offered.

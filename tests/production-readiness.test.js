@@ -7,7 +7,9 @@ import path from 'node:path';
 import { once } from 'node:events';
 import express from 'express';
 import {
+  describeNdiWarning,
   evaluateNdiReadiness,
+  getNdiOutputHealth,
   evaluateOutputReadiness,
   evaluateProjectionReadiness,
   NDI_FRAME_FRESH_MS,
@@ -269,6 +271,90 @@ test('NDI readiness passes only when every enabled route is healthy', () => {
 
   assert.equal(result.status, 'pass');
   assert.match(result.detail, /2 enabled NDI routes/);
+});
+
+test('NDI readiness treats a held static slide as healthy while frames are still being sent', () => {
+  // The companion only paints when content changes and keeps re-sending the
+  // last frame, so lastPaintTs ages on a static slide while lastSendTs stays fresh.
+  const result = evaluateNdiReadiness({
+    companionStatus: { running: true, ready: true },
+    outputSettings: { output1: { settings: { enabled: true } } },
+    telemetry: {
+      updatedAt: NOW - 1000,
+      stats: {
+        perOutput: {
+          output1: {
+            senderReady: true,
+            pageLoaded: true,
+            lastPaintTs: NOW - 5 * 60_000,
+            lastSendTs: NOW - 40,
+          },
+        },
+      },
+    },
+    now: NOW,
+  });
+
+  assert.equal(result.status, 'pass');
+});
+
+test('NDI readiness warns when a live route renders below its target frame rate', () => {
+  const result = evaluateNdiReadiness({
+    companionStatus: { running: true, ready: true },
+    outputSettings: { output1: { settings: { enabled: true } }, stage: { settings: { enabled: true } } },
+    telemetry: {
+      updatedAt: NOW - 1000,
+      health: { warning_flags: ['output1:render_cadence_low'] },
+      stats: {
+        health: { warning_flags: ['output1:render_cadence_low'] },
+        perOutput: {
+          output1: { senderReady: true, pageLoaded: true, lastSendTs: NOW - 30 },
+          stage: { senderReady: true, pageLoaded: true, lastSendTs: NOW - 30 },
+        },
+      },
+    },
+    now: NOW,
+  });
+
+  assert.equal(result.status, 'warn');
+  assert.match(result.detail, /Output 1/);
+  assert.match(result.detail, /below the target frame rate/);
+});
+
+test('per-output NDI health distinguishes live, degraded, down, and unknown', () => {
+  const telemetry = {
+    updatedAt: NOW - 1000,
+    health: { warning_flags: ['output2:send_cadence_low', 'stage:worker_restarting'] },
+    stats: {
+      perOutput: {
+        output1: { senderReady: true, pageLoaded: true, lastSendTs: NOW - 30 },
+        output2: { senderReady: true, pageLoaded: true, lastSendTs: NOW - 30 },
+        output3: { senderReady: true, pageLoaded: false, loadError: '-102: ERR_CONNECTION_REFUSED', lastSendTs: NOW - 30 },
+        stage: { senderReady: false, pageLoaded: false, process: { state: 'restarting' } },
+      },
+    },
+  };
+
+  assert.equal(getNdiOutputHealth({ outputId: 'output1', telemetry, now: NOW }).status, 'live');
+  const degraded = getNdiOutputHealth({ outputId: 'output2', telemetry, now: NOW });
+  assert.equal(degraded.status, 'degraded');
+  assert.match(degraded.reason, /sending below/);
+  const down = getNdiOutputHealth({ outputId: 'output3', telemetry, now: NOW });
+  assert.equal(down.status, 'down');
+  assert.match(down.reason, /ERR_CONNECTION_REFUSED/);
+  assert.match(getNdiOutputHealth({ outputId: 'stage', telemetry, now: NOW }).reason, /restarting/);
+  assert.equal(getNdiOutputHealth({ outputId: 'output9', telemetry, now: NOW }).status, 'down');
+  assert.equal(getNdiOutputHealth({ outputId: 'output1', telemetry: { ...telemetry, updatedAt: NOW - NDI_TELEMETRY_FRESH_MS - 1 }, now: NOW }).status, 'unknown');
+});
+
+test('NDI warning flags are described for operators', () => {
+  assert.deepEqual(describeNdiWarning('output1:render_cadence_low'), {
+    outputId: 'output1',
+    code: 'render_cadence_low',
+    label: 'Animation is rendering below the target frame rate',
+  });
+  assert.equal(describeNdiWarning('ndi_backend_unavailable').outputId, null);
+  assert.equal(describeNdiWarning('stage:something_new').label, 'something new');
 });
 
 test('unused NDI is not treated as a production dependency', () => {
