@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect } from 'react';
 import { BrowserRouter, HashRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { useDarkModeState } from './hooks/useStoreSelectors';
 import AppErrorBoundary from './components/AppErrorBoundary';
-import { getCustomOutputRouteIds } from '../shared/outputRegistry.js';
+import { getCustomOutputRouteIds, isPassiveDisplayPath } from '../shared/outputRegistry.js';
 
 // Keep old browser-source URLs working while making clean paths the default.
 // The fragment is intentionally detected before React mounts so a legacy
@@ -32,18 +32,6 @@ const CUSTOM_OUTPUT_ROUTE_IDS = getCustomOutputRouteIds();
 const normalizePath = (pathname = '/') => {
   const normalized = pathname.replace(/\/+$/, '');
   return normalized || '/';
-};
-
-const isPassiveDisplayRoute = (pathname) => {
-  const path = normalizePath(pathname);
-  return (
-    path === '/stage' ||
-    path === '/time' ||
-    path === '/preview' ||
-    path === '/lyric-video-live-output' ||
-    path === '/lyric-video-export-frame' ||
-    /^\/output\d+$/.test(path)
-  );
 };
 
 const getDisplaySurface = (pathname, search = '') => {
@@ -114,7 +102,7 @@ function AppShell() {
     return search.get('dock') === 'obs' || normalizePath(path) === '/obs-dock' || hash.startsWith('#/obs-dock');
   }, []);
   const effectiveDarkMode = isDockRuntime ? true : darkMode;
-  const passiveDisplay = isPassiveDisplayRoute(location.pathname);
+  const passiveDisplay = isPassiveDisplayPath(location.pathname);
 
   useLayoutEffect(() => {
     const surface = getDisplaySurface(location.pathname, location.search);

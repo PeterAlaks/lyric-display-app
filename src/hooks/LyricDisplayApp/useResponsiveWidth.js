@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react';
 
+// The control panel root owns this hook, so only crossing the breakpoint should re-render it;
+// tracking the raw width re-rendered the whole panel on every pixel of a resize.
 export const useResponsiveWidth = (ref, hasLyrics, breakpoint = 700) => {
-  const [availableWidth, setAvailableWidth] = useState(1000);
+  const [useIconOnlyButtons, setUseIconOnlyButtons] = useState(false);
 
   useEffect(() => {
     if (!ref.current || !hasLyrics) return;
 
     const updateWidth = () => {
       if (ref.current) {
-        setAvailableWidth(ref.current.offsetWidth);
+        setUseIconOnlyButtons(ref.current.offsetWidth < breakpoint);
       }
     };
 
@@ -18,9 +20,7 @@ export const useResponsiveWidth = (ref, hasLyrics, breakpoint = 700) => {
     updateWidth();
 
     return () => observer.disconnect();
-  }, [ref, hasLyrics]);
+  }, [ref, hasLyrics, breakpoint]);
 
-  const useIconOnlyButtons = availableWidth < breakpoint;
-
-  return { availableWidth, useIconOnlyButtons };
+  return { useIconOnlyButtons };
 };

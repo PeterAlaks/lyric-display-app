@@ -13,7 +13,9 @@ import {
 } from './windowSecurity.js';
 
 const MEMORY_LOG_INTERVAL_MS = 60_000;
-const RENDERER_SNAPSHOT_TIMEOUT_MS = 1_500;
+// A congested renderer still answers within a few seconds; a short timeout dropped exactly the
+// samples that would have explained the congestion.
+const RENDERER_SNAPSHOT_TIMEOUT_MS = 4_000;
 const MEMORY_PRESSURE_PRIVATE_KB = 1.5 * 1024 * 1024;
 const RECOVERY_WINDOW_MS = 5 * 60_000;
 const MAX_RECOVERY_ATTEMPTS = 3;
@@ -119,6 +121,15 @@ async function getRendererRuntimeSnapshot(webContents) {
           usedJSHeapSize: performance.memory.usedJSHeapSize,
         } : null;
 
+        let runtime = null;
+        try {
+          runtime = typeof window.__lyricDisplayRuntimeDiagnostics === 'function'
+            ? window.__lyricDisplayRuntimeDiagnostics()
+            : null;
+        } catch {
+          runtime = null;
+        }
+
         return {
           url: location.href,
           visibilityState: document.visibilityState,
@@ -126,6 +137,7 @@ async function getRendererRuntimeSnapshot(webContents) {
           memory,
           localStorageBytes: storageSize(localStorage),
           sessionStorageBytes: storageSize(sessionStorage),
+          runtime,
         };
       })()`, true),
       RENDERER_SNAPSHOT_TIMEOUT_MS,

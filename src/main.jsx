@@ -6,8 +6,10 @@ import './styles/fonts.css';
 import './index.css';
 import useLyricsStore from './context/LyricsStore';
 import { registerChunkLoadRecovery } from './utils/chunkLoadRecovery';
+import { installRuntimeDiagnostics } from './utils/runtimeDiagnostics';
 
 registerChunkLoadRecovery();
+installRuntimeDiagnostics();
 
 if (typeof window !== 'undefined' && window.electronAPI) {
   try {

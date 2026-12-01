@@ -5,6 +5,7 @@ import {
   TIMER_RENDER_STALL_LOG_COOLDOWN_MS,
   TIMER_RENDER_STALL_THRESHOLD_MS,
   createTimerRenderClock,
+  describeTimerRenderDelay,
   getTimerRenderBucket,
   getTimerRenderSchedule,
 } from '../src/utils/timerRenderClock.js';
@@ -126,6 +127,15 @@ test('active timer stalls are measured with a bounded warning rate', () => {
   assert.equal(delays.length, 2);
 
   stop();
+});
+
+test('timer stall warnings carry their measurements as text', () => {
+  // Renderer console messages reach the log file as text, so an object argument
+  // was recorded only as "[object Object]".
+  assert.equal(
+    describeTimerRenderDelay({ delayMs: 1834.6, pollIntervalMs: 250, visibilityState: 'hidden' }),
+    '[TimerClock] Active timer render tick was delayed by 1835ms (poll 250ms, page hidden)'
+  );
 });
 
 test('sub-second render intervals never poll faster than their requested cadence', () => {

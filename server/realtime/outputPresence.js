@@ -9,6 +9,15 @@ import { getPrimaryOutputInstance } from './utils.js';
 
 export const OUTPUT_PRESENCE_STALE_MS = Math.max(30000, OUTPUT_METRICS_FRESH_MS * 2);
 const OUTPUT_PRESENCE_SWEEP_INTERVAL_MS = 5000;
+// Outputs report every few seconds and on autosize changes. An output that reports far faster
+// is relayed at this rate so it cannot flood every controller with presence updates.
+export const OUTPUT_METRICS_RELAY_INTERVAL_MS = 1000;
+const OUTPUT_METRICS_FLOOD_WINDOW_MS = 10_000;
+const OUTPUT_METRICS_FLOOD_REPORTS = 30;
+const OUTPUT_METRICS_FLOOD_LOG_COOLDOWN_MS = 60_000;
+
+const relayStates = new Map();
+const metricsRates = new Map();
 
 const getPresenceOutputIds = () => [...buildOutputList(), 'stage', 'time'];
 const getOrCreateInstances = (output) => {
@@ -30,9 +39,53 @@ const buildOutputPresencePayload = (output) => {
   };
 };
 
-const emitOutputPresenceUpdate = (io, output) => (
-  emitOutputMetricsUpdate(io, buildOutputPresencePayload(output))
-);
+const emitOutputPresenceUpdate = (io, output, now = Date.now()) => {
+  const relay = relayStates.get(output);
+  if (relay?.timer) clearTimeout(relay.timer);
+  relayStates.set(output, { lastRelayAt: now, timer: null });
+  return emitOutputMetricsUpdate(io, buildOutputPresencePayload(output));
+};
+
+const relayOutputMetrics = (io, output, now) => {
+  const relay = relayStates.get(output);
+  // A pending trailing relay builds its payload when it fires, so it carries the latest metrics.
+  if (relay?.timer) return;
+  const waitMs = relay ? relay.lastRelayAt + OUTPUT_METRICS_RELAY_INTERVAL_MS - now : 0;
+  if (waitMs <= 0) {
+    emitOutputPresenceUpdate(io, output, now);
+    return;
+  }
+  const timer = setTimeout(() => {
+    emitOutputPresenceUpdate(io, output, Date.now());
+  }, waitMs);
+  timer.unref?.();
+  relayStates.set(output, { lastRelayAt: relay.lastRelayAt, timer });
+};
+
+const noteOutputMetricsRate = (output, socketId, now) => {
+  let rate = metricsRates.get(socketId);
+  if (!rate || now - rate.windowStartedAt >= OUTPUT_METRICS_FLOOD_WINDOW_MS) {
+    rate = { windowStartedAt: now, reports: 0, lastWarnedAt: rate?.lastWarnedAt ?? -Infinity };
+    metricsRates.set(socketId, rate);
+  }
+  rate.reports += 1;
+  if (rate.reports !== OUTPUT_METRICS_FLOOD_REPORTS) return;
+  if (now - rate.lastWarnedAt < OUTPUT_METRICS_FLOOD_LOG_COOLDOWN_MS) return;
+  rate.lastWarnedAt = now;
+  const seconds = Math.max(1, Math.round((now - rate.windowStartedAt) / 1000));
+  console.warn(
+    `Output metrics flood from ${output} (socket ${socketId}): ${rate.reports} reports in ${seconds}s; `
+    + `relaying at most one every ${OUTPUT_METRICS_RELAY_INTERVAL_MS}ms`
+  );
+};
+
+export const cancelPendingOutputPresenceRelays = () => {
+  relayStates.forEach((relay) => {
+    if (relay.timer) clearTimeout(relay.timer);
+  });
+  relayStates.clear();
+  metricsRates.clear();
+};
 
 export const emitOutputPresenceSnapshot = (socket) => {
   for (const output of getPresenceOutputIds()) {
@@ -93,11 +146,17 @@ export const refreshOutputPresenceInstance = ({
     connectionScope: existingInstance?.connectionScope || clientInfo?.connectionScope || 'unknown',
   });
 
-  emitOutputPresenceUpdate(io, output);
-  if (!existingInstance) notifyOutputPresenceChange();
+  noteOutputMetricsRate(output, socket.id, now);
+  if (existingInstance) {
+    relayOutputMetrics(io, output, now);
+    return;
+  }
+  emitOutputPresenceUpdate(io, output, now);
+  notifyOutputPresenceChange();
 };
 
 export const removeOutputPresenceInstance = ({ io, output, socketId }) => {
+  metricsRates.delete(socketId);
   const instances = state.outputInstances.get(output);
   if (!instances?.delete(socketId)) return false;
 
@@ -132,6 +191,7 @@ export const pruneStaleOutputPresence = (io, { now = Date.now() } = {}) => {
     for (const [socketId, instance] of instances) {
       if (isPresenceInstanceStale({ output, socketId, instance, now })) {
         instances.delete(socketId);
+        metricsRates.delete(socketId);
         changed = true;
       }
     }

@@ -26,6 +26,20 @@ export function isRoutableOutputId(outputId, maxCustomOutputs = MAX_CUSTOM_OUTPU
   return isDefaultOutputId(outputId) || isCustomOutputRouteId(outputId, maxCustomOutputs);
 }
 
+const PASSIVE_DISPLAY_PATHS = new Set([
+  '/stage',
+  '/time',
+  '/preview',
+  '/lyric-video-live-output',
+  '/lyric-video-export-frame',
+]);
+
+/** Display routes only render what controllers send them; they never own shared app state. */
+export function isPassiveDisplayPath(pathname = '/') {
+  const path = String(pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
+  return PASSIVE_DISPLAY_PATHS.has(path) || /^\/output\d+$/.test(path);
+}
+
 export function normalizeCustomOutputRouteIds(outputIds, maxCustomOutputs = MAX_CUSTOM_OUTPUTS) {
   if (!Array.isArray(outputIds)) return [];
 

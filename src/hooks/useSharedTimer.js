@@ -17,7 +17,7 @@ import {
   isTimedScheduleItem,
   normalizeScheduleItems,
 } from '../../shared/scheduleUtils.js';
-import { createTimerRenderClock } from '../utils/timerRenderClock.js';
+import { createTimerRenderClock, describeTimerRenderDelay } from '../utils/timerRenderClock.js';
 import { readPersistentStorageItem, writePersistentStorageItem } from '../utils/persistentStorage';
 
 const getDisplayUpdatedAt = (display) => {
@@ -203,11 +203,11 @@ export const useSharedTimer = ({
       clearIntervalFn: window.clearInterval.bind(window),
       onRender: setNow,
       onDelay: ({ delayMs, pollIntervalMs }) => {
-        console.warn('[TimerClock] Active timer render tick was delayed', {
-          delayMs: Math.round(delayMs),
+        console.warn(describeTimerRenderDelay({
+          delayMs,
           pollIntervalMs,
           visibilityState: document.visibilityState,
-        });
+        }));
       },
     });
   }, [

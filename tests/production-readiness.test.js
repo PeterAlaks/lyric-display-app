@@ -198,6 +198,20 @@ test('readiness passes when all enabled outputs have a fresh instance', () => {
   assert.match(result.detail, /1\/1 enabled output/);
 });
 
+test('readiness judges render health by the last presence report when instance timestamps are not stored', () => {
+  const storeState = (seenAt) => ({
+    output1Enabled: true,
+    output2Enabled: false,
+    output1Settings: { instanceCount: 1, allInstances: [{ socketId: 'one' }] },
+    outputPresenceSeenAt: { output1: seenAt },
+  });
+
+  assert.equal(evaluateOutputReadiness({ now: NOW, storeState: storeState(NOW - 5000) }).status, 'pass');
+  const stale = evaluateOutputReadiness({ now: NOW, storeState: storeState(NOW - OUTPUT_METRICS_FRESH_MS - 1) });
+  assert.equal(stale.status, 'fail');
+  assert.match(stale.detail, /Output 1 stopped reporting/);
+});
+
 test('projection readiness warns for no active projection and fails a removed display mapping', () => {
   const noProjection = evaluateProjectionReadiness({
     projection: { success: true, displays: [{ id: 1 }], projections: [] },

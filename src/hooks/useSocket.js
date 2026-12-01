@@ -6,6 +6,7 @@ import { resolveBackendOrigin } from '../utils/network';
 import useSocketEvents from './useSocketEvents';
 import { connectionManager, getAdvancedSettings } from '../utils/connectionManager';
 import { logDebug, logError, logWarn } from '../utils/logger';
+import { recordSocketEvent } from '../utils/runtimeDiagnostics';
 
 const LONG_BACKOFF_WARNING_MS = 4000;
 const createClientInstanceId = (role) => {
@@ -244,6 +245,7 @@ const useSocket = (role = 'output', options = {}) => {
         const socket = socketRef.current;
         const resolvedClientType = getClientType();
         const isDesktopApp = resolvedClientType === 'desktop';
+        socket.onAny(recordSocketEvent);
 
         const handleConnect = () => {
           logDebug(`Socket connected successfully: ${clientId}`);

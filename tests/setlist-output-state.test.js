@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { createGroupingPlan } from '../shared/lyricsParsing/groupingPlan.js';
 import {
   createDefaultOutputSettings,
@@ -37,8 +37,11 @@ import {
 import { findActiveSetlistIndex, getAdjacentSetlistItem } from '../shared/setlistNavigation.js';
 import { getSocketConnectionScope } from '../server/realtime/utils.js';
 import {
+  OUTPUT_METRICS_RELAY_INTERVAL_MS,
   OUTPUT_PRESENCE_STALE_MS,
+  cancelPendingOutputPresenceRelays,
   pruneStaleOutputPresence,
+  refreshOutputPresenceInstance,
 } from '../server/realtime/outputPresence.js';
 
 function createSocketHarness() {
@@ -948,6 +951,45 @@ test('resetOutputConnectionState clears transient presence without changing outp
   assert.equal(store.getState(), clearedState);
 });
 
+test('an unchanged output heartbeat keeps presence fresh without replacing output settings', () => {
+  const store = createOutputStore();
+  const heartbeat = (reportedAt, instanceOverrides = {}) => ({
+    instanceCount: 1,
+    metrics: { autosizerActive: false, viewportWidth: 1920, viewportHeight: 1080 },
+    allInstances: [{
+      socketId: 'socket-output1',
+      autosizerActive: false,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      lastUpdate: reportedAt,
+      timestamp: reportedAt,
+      ...instanceOverrides,
+    }],
+  });
+
+  store.getState().applyOutputPresence('output1', heartbeat(1000), 1000);
+  const settingsAfterFirstReport = store.getState().output1Settings;
+  assert.equal(store.getState().outputConnectionCounts.output1, 1);
+  assert.equal(settingsAfterFirstReport.primaryViewportWidth, 1920);
+
+  // Every subscriber of the output's settings (the whole control panel) re-rendered on each
+  // heartbeat because only the report timestamps had changed.
+  store.getState().applyOutputPresence('output1', heartbeat(6000), 6000);
+  assert.equal(store.getState().output1Settings, settingsAfterFirstReport);
+  assert.equal(store.getState().outputPresenceSeenAt.output1, 6000);
+
+  store.getState().applyOutputPresence('output1', heartbeat(11000, { autosizerActive: true }), 11000);
+  assert.notEqual(store.getState().output1Settings, settingsAfterFirstReport);
+  assert.equal(store.getState().output1Settings.allInstances[0].autosizerActive, true);
+
+  store.getState().applyOutputPresence('time', { instanceCount: 1, metrics: {}, allInstances: [] }, 12000);
+  assert.equal(store.getState().outputConnectionCounts.time, 1);
+  assert.equal(store.getState().outputPresenceSeenAt.time, 12000);
+
+  store.getState().resetOutputConnectionState();
+  assert.deepEqual(store.getState().outputPresenceSeenAt, {});
+});
+
 test('removing a custom output notifies and disconnects every active instance', () => {
   const previousState = {
     connectedClients: state.connectedClients,
@@ -1036,7 +1078,22 @@ test('output persistence includes custom outputs and rehydration clears stale ru
   });
 
   assert.equal(persisted.output3Enabled, true);
-  assert.equal(persisted.output3Settings.primaryViewportWidth, 1920);
+  // Presence changes every few seconds and is cleared on rehydrate, so persisting it only
+  // rewrote the whole store for every output heartbeat.
+  assert.equal(persisted.output3Settings.fontSize, createDefaultOutputSettings().fontSize);
+  assert.equal(persisted.output3Settings.primaryViewportWidth, null);
+  assert.equal(persisted.output3Settings.allInstances, null);
+  assert.equal(persisted.output3Settings.instanceCount, 0);
+  assert.equal(persisted.output1Settings.fontSize, 50);
+
+  const heartbeatState = {
+    customOutputIds: [],
+    output1Settings: createDefaultOutputSettings({ fontSize: 50 }),
+    output2Settings: createDefaultOutputSettings({ fontSize: 60 }),
+  };
+  const first = partializeOutputState(heartbeatState);
+  const second = partializeOutputState(heartbeatState);
+  assert.equal(first.output1Settings, second.output1Settings, 'unchanged settings keep the same persisted object');
 
   rehydrateOutputState(persisted);
   assert.equal(persisted.previewCustomOutputId, 'output3');
@@ -1385,6 +1442,80 @@ test('stale output presence is evicted while fresh instances remain authoritativ
     state.connectedClients = previousConnectedClients;
     state.outputInstances = previousOutputInstances;
     state.registeredOutputs = previousRegisteredOutputs;
+  }
+});
+
+test('rapid output metrics are relayed to controllers at a bounded rate with the latest values', () => {
+  const previousConnectedClients = state.connectedClients;
+  const previousOutputInstances = state.outputInstances;
+  const controllerEvents = [];
+  const outputSocket = { id: 'socket-output2', connected: true, emit() {} };
+  const warn = mock.method(console, 'warn', () => {});
+
+  state.connectedClients = new Map([
+    ['socket-output2', {
+      type: 'output2',
+      purpose: 'output2',
+      presenceOutputId: 'output2',
+      isPreview: false,
+      socket: outputSocket,
+    }],
+    ['socket-controller', {
+      type: 'desktop',
+      purpose: 'control',
+      socket: {
+        connected: true,
+        emit(eventName, payload) {
+          controllerEvents.push({ eventName, payload });
+        },
+      },
+    }],
+  ]);
+  state.outputInstances = new Map([['output2', new Map()]]);
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+
+  try {
+    const relays = () => controllerEvents.filter((event) => event.eventName === 'outputMetrics');
+
+    // An output stuck re-reporting its autosize result every frame.
+    for (let frame = 0; frame < 60; frame += 1) {
+      refreshOutputPresenceInstance({
+        io: { emit() {} },
+        output: 'output2',
+        socket: outputSocket,
+        metrics: { adjustedFontSize: 40 + (frame % 2), viewportWidth: 1920, viewportHeight: 1080 },
+        now: Date.now(),
+      });
+      mock.timers.tick(16);
+    }
+
+    const relaysDuringBurst = relays().length;
+    assert.ok(relaysDuringBurst <= 2, `expected bounded relays, received ${relaysDuringBurst}`);
+
+    mock.timers.tick(OUTPUT_METRICS_RELAY_INTERVAL_MS);
+    const latest = relays().at(-1).payload;
+    assert.equal(latest.metrics.adjustedFontSize, 41);
+    assert.ok(relays().length <= relaysDuringBurst + 1);
+    assert.ok(warn.mock.calls.some((call) => String(call.arguments[0]).includes('output2')),
+      'a flooding output is named in the log');
+
+    // An ordinary heartbeat after a quiet period is relayed immediately.
+    mock.timers.tick(5000);
+    const beforeHeartbeat = relays().length;
+    refreshOutputPresenceInstance({
+      io: { emit() {} },
+      output: 'output2',
+      socket: outputSocket,
+      metrics: { adjustedFontSize: 41, viewportWidth: 1920, viewportHeight: 1080 },
+      now: Date.now(),
+    });
+    assert.equal(relays().length, beforeHeartbeat + 1);
+  } finally {
+    cancelPendingOutputPresenceRelays();
+    mock.timers.reset();
+    warn.mock.restore();
+    state.connectedClients = previousConnectedClients;
+    state.outputInstances = previousOutputInstances;
   }
 });
 

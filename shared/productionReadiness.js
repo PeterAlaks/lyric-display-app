@@ -29,11 +29,15 @@ export const evaluateOutputReadiness = ({ storeState = {}, now = Date.now() } = 
       continue;
     }
 
-    const hasFreshInstance = instances.some((instance) => (
-      Number.isFinite(instance?.lastUpdate)
-      && now - instance.lastUpdate >= 0
-      && now - instance.lastUpdate <= OUTPUT_METRICS_FRESH_MS
-    ));
+    const isFresh = (reportedAt) => (
+      Number.isFinite(reportedAt)
+      && now - reportedAt >= 0
+      && now - reportedAt <= OUTPUT_METRICS_FRESH_MS
+    );
+    // The control window keeps the last report time per output rather than per-instance
+    // timestamps, so heartbeats do not re-render everything that reads the output's settings.
+    const hasFreshInstance = isFresh(Number(storeState.outputPresenceSeenAt?.[outputId]))
+      || instances.some((instance) => isFresh(instance?.lastUpdate));
     if (hasFreshInstance) healthy.push(outputId);
     else stale.push(outputId);
   }

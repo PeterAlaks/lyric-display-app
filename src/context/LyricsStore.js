@@ -1,5 +1,5 @@
 ﻿import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import { DEFAULT_SETLIST_ITEMS } from '../../shared/setlistLimits.js';
 import { DEFAULT_OUTPUT_IDS } from '../../shared/outputRegistry.js';
 import { buildLyricsParsingOptions } from '../../shared/lyricsParsing/preferenceOptions.js';
@@ -20,7 +20,16 @@ import { createPreferencesSlice } from './lyricsStore/preferencesSlice.js';
 import { createSetlistSlice } from './lyricsStore/setlistSlice.js';
 import { createStageSlice } from './lyricsStore/stageSlice.js';
 import { createTimerSlice } from './lyricsStore/timerSlice.js';
-import { getPersistentStorage } from '../utils/persistentStorage.js';
+import {
+  createCoalescedPersistStorage,
+  getPersistentStorage,
+  isLocalPassiveDisplayWindow,
+} from '../utils/persistentStorage.js';
+
+const lyricsStorePersistStorage = createCoalescedPersistStorage({
+  getStorage: getPersistentStorage,
+  canWrite: () => !isLocalPassiveDisplayWindow(),
+});
 
 const normalizePaintSettingUpdates = (settings = {}) => {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {};
@@ -223,11 +232,7 @@ const useLyricsStore = create(
     }),
     {
       name: 'lyrics-store',
-      storage: createJSONStorage(() => {
-        const storage = getPersistentStorage();
-        if (!storage) throw new Error('Persistent browser storage is unavailable.');
-        return storage;
-      }),
+      storage: lyricsStorePersistStorage,
       partialize: (state) => {
         const persisted = {
           lyrics: state.lyrics,

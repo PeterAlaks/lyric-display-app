@@ -509,23 +509,9 @@ const useSocketEvents = (role, clientPurpose = role) => {
         }
         const { output, metrics, allInstances, instanceCount } = payload;
         try {
-          const normalizedInstanceCount = Number.isFinite(instanceCount) ? instanceCount : 1;
-          useLyricsStore.getState().setOutputConnectionCount?.(output, normalizedInstanceCount);
-
-          const updates = {
-            autosizerActive: metrics?.autosizerActive ?? false,
-            primaryViewportWidth: metrics?.viewportWidth ?? null,
-            primaryViewportHeight: metrics?.viewportHeight ?? null,
-            allInstances: allInstances || null,
-            instanceCount: normalizedInstanceCount,
-          };
-
-          if (typeof output === 'string' && output.startsWith('output')) {
-            updateOutputSettings(output, updates);
-
-            if (instanceCount > 1) {
-              logDebug(`${output}: ${instanceCount} instances detected, using primary (${metrics.viewportWidth}x${metrics.viewportHeight})`);
-            }
+          useLyricsStore.getState().applyOutputPresence?.(output, { instanceCount, metrics, allInstances });
+          if (instanceCount > 1) {
+            logDebug(`${output}: ${instanceCount} instances detected, using primary (${metrics.viewportWidth}x${metrics.viewportHeight})`);
           }
         } catch (e) {
           logWarn('Failed to apply output metrics:', e?.message || e);

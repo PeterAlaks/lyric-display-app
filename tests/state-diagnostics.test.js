@@ -12,6 +12,10 @@ import {
   applyRendererStorageMutation,
   reconcileRendererStorageSnapshot,
 } from '../shared/rendererPersistentStorage.js';
+import {
+  createCoalescedPersistStorage,
+  isLocalPassiveDisplayWindow,
+} from '../src/utils/persistentStorage.js';
 
 const lyricsStoreValue = (overrides = {}) => JSON.stringify({
   state: {
@@ -21,6 +25,150 @@ const lyricsStoreValue = (overrides = {}) => JSON.stringify({
     ...overrides,
   },
   version: 0,
+});
+
+// One storage shared by several windows, like same-origin localStorage.
+const createSharedStorage = (entries = {}) => {
+  const values = new Map(Object.entries(entries));
+  const writes = [];
+  return {
+    writes,
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => {
+      writes.push([key, String(value)]);
+      values.set(key, String(value));
+    },
+    removeItem: (key) => values.delete(key),
+  };
+};
+
+const createManualTimers = () => {
+  const pending = new Map();
+  const delays = [];
+  let nextId = 0;
+  return {
+    delays,
+    setTimeoutFn: (callback, delayMs) => {
+      nextId += 1;
+      pending.set(nextId, callback);
+      delays.push(delayMs);
+      return nextId;
+    },
+    clearTimeoutFn: (id) => pending.delete(id),
+    runAll: () => {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      callbacks.forEach((callback) => callback());
+    },
+  };
+};
+
+const createWindowPersistStorage = (storage, timers, options = {}) => createCoalescedPersistStorage({
+  getStorage: () => storage,
+  setTimeoutFn: timers.setTimeoutFn,
+  clearTimeoutFn: timers.clearTimeoutFn,
+  flushOnPageHide: false,
+  ...options,
+});
+
+test('persisted store writes coalesce bursts and skip updates that change nothing persisted', () => {
+  const storage = createSharedStorage({ 'lyrics-store': lyricsStoreValue() });
+  const timers = createManualTimers();
+  const persist = createWindowPersistStorage(storage, timers);
+  const hydrated = persist.getItem('lyrics-store');
+
+  // zustand persist calls setItem after every set(), including no-op updates.
+  for (let index = 0; index < 50; index += 1) {
+    persist.setItem('lyrics-store', { state: { ...hydrated.state }, version: 0 });
+  }
+  timers.runAll();
+  assert.equal(storage.writes.length, 0);
+
+  for (let fontSize = 60; fontSize < 70; fontSize += 1) {
+    persist.setItem('lyrics-store', {
+      state: { ...hydrated.state, output1Settings: { fontSize } },
+      version: 0,
+    });
+  }
+  timers.runAll();
+  assert.equal(storage.writes.length, 1);
+  assert.equal(JSON.parse(storage.writes[0][1]).state.output1Settings.fontSize, 69);
+
+  persist.setItem('lyrics-store', {
+    state: { ...hydrated.state, output1Settings: { fontSize: 80 } },
+    version: 0,
+  });
+  persist.flush();
+  assert.equal(storage.writes.length, 2, 'flush writes pending state immediately for page hide');
+  timers.runAll();
+  assert.equal(storage.writes.length, 2);
+});
+
+test('persisted store writes are bounded by a maximum wait during continuous updates', () => {
+  const storage = createSharedStorage({ 'lyrics-store': lyricsStoreValue() });
+  const timers = createManualTimers();
+  let now = 0;
+  const persist = createWindowPersistStorage(storage, timers, {
+    flushDelayMs: 400,
+    maxWaitMs: 1000,
+    now: () => now,
+  });
+  const { state } = persist.getItem('lyrics-store');
+
+  persist.setItem('lyrics-store', { state: { ...state, hasSeenWelcome: false }, version: 0 });
+  now = 900;
+  persist.setItem('lyrics-store', { state: { ...state, hasSeenWelcome: true }, version: 0 });
+
+  assert.deepEqual(timers.delays, [400, 100]);
+});
+
+test('a window persists only the keys it changed so it cannot overwrite newer state from another window', () => {
+  const storage = createSharedStorage({ 'lyrics-store': lyricsStoreValue() });
+  const timers = createManualTimers();
+  const controlWindow = createWindowPersistStorage(storage, timers);
+  const timerWindow = createWindowPersistStorage(storage, timers);
+  const controlState = controlWindow.getItem('lyrics-store').state;
+  const staleTimerState = timerWindow.getItem('lyrics-store').state;
+
+  controlWindow.setItem('lyrics-store', { state: { ...controlState, lyrics: ['New song'] }, version: 0 });
+  timers.runAll();
+
+  timerWindow.setItem('lyrics-store', {
+    state: { ...staleTimerState, timerControlSettings: { scheduleTitle: 'Evening Service' } },
+    version: 0,
+  });
+  timers.runAll();
+
+  const stored = JSON.parse(storage.getItem('lyrics-store')).state;
+  assert.deepEqual(stored.lyrics, ['New song']);
+  assert.equal(stored.timerControlSettings.scheduleTitle, 'Evening Service');
+  assert.equal(stored.output1Settings.fontSize, 72);
+});
+
+test('local passive display windows read the persisted store but never write it', () => {
+  const windowAt = (pathname, { hash = '', electron = true } = {}) => ({
+    location: { pathname, hash },
+    ...(electron ? { electronAPI: {} } : {}),
+  });
+
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/time')), true);
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/stage')), true);
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/', { hash: '#/output2?projection=1' })), true);
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/lyric-video-export-frame', { electron: false })), true);
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/')), false);
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/timer-control')), false);
+  // Browser sources on other machines keep their own storage as a first-paint cache.
+  assert.equal(isLocalPassiveDisplayWindow(windowAt('/output1', { electron: false })), false);
+
+  const storage = createSharedStorage({ 'lyrics-store': lyricsStoreValue() });
+  const timers = createManualTimers();
+  const persist = createWindowPersistStorage(storage, timers, { canWrite: () => false });
+  const { state } = persist.getItem('lyrics-store');
+
+  persist.setItem('lyrics-store', { state: { ...state, lyrics: ['Stale copy'] }, version: 0 });
+  persist.flush();
+  timers.runAll();
+  assert.equal(storage.writes.length, 0);
 });
 
 test('Electron renderer state follows the app across production port origins', () => {
@@ -122,8 +270,9 @@ test('Electron state persistence is wired through the native bridge instead of a
   assert.match(mainStorageSource, /reconcileRendererStorageSnapshot/);
   assert.match(preloadSource, /persistentStorage:/);
   assert.match(preloadSource, /renderer-storage:initialize/);
-  assert.match(lyricsStoreSource, /createJSONStorage/);
+  assert.match(lyricsStoreSource, /createCoalescedPersistStorage/);
   assert.match(lyricsStoreSource, /getPersistentStorage/);
+  assert.match(lyricsStoreSource, /canWrite:\s*\(\)\s*=>\s*!isLocalPassiveDisplayWindow\(\)/);
   assert.match(rendererStorageSource, /window\.electronAPI\?\.persistentStorage/);
   assert.match(preferencesIpcSource, /prepareRendererPersistentStorageForPortChange/);
 });

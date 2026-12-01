@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useRef, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { io } from 'socket.io-client';
 import useAuth from '../hooks/useAuth';
 import { resolveBackendOrigin } from '../utils/network';
@@ -12,6 +12,7 @@ import {
 } from '../../shared/commandSafetyPolicy.js';
 import useLyricsStore from './LyricsStore';
 import { writePersistentStorageItem } from '../utils/persistentStorage';
+import { recordSocketEvent } from '../utils/runtimeDiagnostics';
 
 const ControlSocketContext = createContext(null);
 
@@ -247,6 +248,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
             if (socketRef.current) {
                 const socket = socketRef.current;
                 const isDesktopApp = clientType === 'desktop';
+                socket.onAny(recordSocketEvent);
 
                 const handleConnect = () => {
                     const socketConnectedAt = getStartupClock();
@@ -794,8 +796,12 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         return () => window.removeEventListener('request-connection-diagnostics', handleDiagnosticsRequest);
     }, [getConnectionDiagnostics]);
 
-    const value = {
-        socket: socketRef.current,
+    // The provider wraps the whole control panel, so a fresh value object re-rendered every
+    // consumer on each action-log entry and sync tick. The action log reaches its modal through
+    // the window bridge above and is deliberately not part of this value.
+    const socket = socketRef.current;
+    const value = useMemo(() => ({
+        socket,
         emitLineUpdate,
         emitLyricsLoad,
         emitStyleUpdate,
@@ -830,10 +836,45 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         ready,
         lastSyncTime,
         liveSafety,
-        actionLog,
         getConnectionDiagnostics,
         getStartupTimings,
-    };
+    }), [
+        socket,
+        emitLineUpdate,
+        emitLyricsLoad,
+        emitStyleUpdate,
+        emitOutputToggle,
+        emitIndividualOutputToggle,
+        emitSetlistAdd,
+        emitSetlistRemove,
+        emitSetlistLoad,
+        emitRequestSetlist,
+        emitSetlistClear,
+        emitSetlistReorder,
+        replaceSetlist,
+        updateSetlistItem,
+        emitLyricsDraftSubmit,
+        emitLyricsDraftApprove,
+        emitLyricsDraftReject,
+        emitStageTimerUpdate,
+        emitStageMessagesUpdate,
+        emitSplitNormalGroup,
+        emitAutoplayStateUpdate,
+        emitOutputRemove,
+        emitOutputsRegister,
+        emitLiveSafetySet,
+        emitRequestActionLog,
+        emitActionLogClear,
+        connectionStatus,
+        authStatus,
+        forceReconnect,
+        refreshAuthToken,
+        ready,
+        lastSyncTime,
+        liveSafety,
+        getConnectionDiagnostics,
+        getStartupTimings,
+    ]);
 
     return (
         <ControlSocketContext.Provider value={value}>

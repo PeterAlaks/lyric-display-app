@@ -658,12 +658,24 @@ export default function LyricVisualFrame({
   };
   const processDisplayText = (text) => (allCaps ? text.toUpperCase() : text);
 
+  // Every report is published to the backend and relayed to each controller, so an unchanged
+  // result (the usual case on a line change) is not reported again to the same listener.
+  const lastAutosizeReportRef = useRef({ listener: null, signature: null });
+  const reportAutosize = useCallback((report) => {
+    if (typeof onAutosizeChange !== 'function') return;
+    const signature = `${report.adjustedFontSize}|${report.autosizerActive}`;
+    const last = lastAutosizeReportRef.current;
+    if (last.listener === onAutosizeChange && last.signature === signature) return;
+    lastAutosizeReportRef.current = { listener: onAutosizeChange, signature };
+    onAutosizeChange(report);
+  }, [onAutosizeChange]);
+
   useEffect(() => {
     if (!maxLinesEnabled) {
       if (adjustedFontSize !== null) {
         setAdjustedFontSize(null);
       }
-      onAutosizeChange?.({ adjustedFontSize: null, autosizerActive: false });
+      reportAutosize({ adjustedFontSize: null, autosizerActive: false });
       return;
     }
 
@@ -690,7 +702,7 @@ export default function LyricVisualFrame({
         ? null
         : (Number.isFinite(result.adjustedSize) && result.adjustedSize > 0 ? result.adjustedSize : null);
       setAdjustedFontSize(safeAdjusted);
-      onAutosizeChange?.({
+      reportAutosize({
         adjustedFontSize: safeAdjusted,
         autosizerActive: Boolean(maxLinesEnabled && safeAdjusted !== null && safeAdjusted !== fontSize),
       });
@@ -710,7 +722,7 @@ export default function LyricVisualFrame({
     allCaps,
     isVisible,
     adjustedFontSize,
-    onAutosizeChange,
+    reportAutosize,
   ]);
 
   // Stacked lines (translations and grouped lines) with the styling each one is drawn with.

@@ -140,4 +140,10 @@ export function registerRendererPersistentStorageHandlers() {
   app.on('before-quit', () => {
     flushRendererPersistentStorage();
   });
+
+  // Windows flush their coalesced store writes as they unload, which on a menu or tray quit
+  // happens after before-quit; will-quit runs once every window has closed.
+  app.on('will-quit', () => {
+    flushRendererPersistentStorage();
+  });
 }

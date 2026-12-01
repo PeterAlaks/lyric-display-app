@@ -63,6 +63,49 @@ const clearOutputRuntimeState = (settings) => ({
   ...OUTPUT_RUNTIME_DEFAULTS,
 });
 
+const isKnownDisplayOutput = (state, outputId) => (
+  outputId === 'stage'
+  || outputId === 'time'
+  || outputId === 'output1'
+  || outputId === 'output2'
+  || (state.customOutputIds || []).includes(outputId)
+);
+
+/** The next connection-count map, or null when the count for this output is unchanged. */
+const getNextOutputConnectionCounts = (state, outputId, count) => {
+  if (!isKnownDisplayOutput(state, outputId)) return null;
+  const instanceCount = Math.max(0, Math.floor(Number(count) || 0));
+  if (state.outputConnectionCounts[outputId] === instanceCount) return null;
+  if (instanceCount === 0) {
+    if (!Object.hasOwn(state.outputConnectionCounts, outputId)) return null;
+    const outputConnectionCounts = { ...state.outputConnectionCounts };
+    delete outputConnectionCounts[outputId];
+    return outputConnectionCounts;
+  }
+  return { ...state.outputConnectionCounts, [outputId]: instanceCount };
+};
+
+// Report times change on every heartbeat; freshness is tracked in outputPresenceSeenAt instead.
+const withoutReportTimestamps = (instance) => {
+  if (!instance || typeof instance !== 'object') return instance;
+  const { lastUpdate: _lastUpdate, timestamp: _timestamp, ...stable } = instance;
+  return stable;
+};
+
+// Presence fields change with every output heartbeat and are cleared on rehydrate, so they are
+// left out of the persisted copy. The copy is cached per settings object to keep its reference
+// stable while the settings themselves are unchanged.
+const persistedOutputSettingsCache = new WeakMap();
+const toPersistedOutputSettings = (settings) => {
+  if (!settings || typeof settings !== 'object' || !hasOutputRuntimeState(settings)) return settings;
+  let persisted = persistedOutputSettingsCache.get(settings);
+  if (!persisted) {
+    persisted = clearOutputRuntimeState(settings);
+    persistedOutputSettingsCache.set(settings, persisted);
+  }
+  return persisted;
+};
+
 // CCLI-style song credits footer. Off by default so existing looks are unchanged.
 export const SONG_CREDITS_MODES = ['off', 'first', 'last', 'first-last', 'always'];
 export const SONG_CREDITS_POSITIONS = ['bottom-left', 'bottom-center', 'bottom-right', 'top-left', 'top-center', 'top-right'];
@@ -354,6 +397,7 @@ export const createOutputSlice = (set, get, normalizePaintSettingUpdates) => ({
   output1Enabled: true,
   output2Enabled: true,
   outputConnectionCounts: {},
+  outputPresenceSeenAt: {},
   customOutputIds: [],
   previewCustomOutputId: null,
   output1Settings: defaultOutput1Settings,
@@ -364,33 +408,46 @@ export const createOutputSlice = (set, get, normalizePaintSettingUpdates) => ({
   setOutput2Enabled: (enabled) => set({ output2Enabled: enabled }),
   setOutputConnectionCount: (outputId, count) =>
     set((state) => {
-      const isKnownDisplay = outputId === 'stage'
-        || outputId === 'time'
-        || outputId === 'output1'
-        || outputId === 'output2'
-        || state.customOutputIds.includes(outputId);
-      if (!isKnownDisplay) return {};
-
-      const instanceCount = Math.max(0, Math.floor(Number(count) || 0));
-      if (state.outputConnectionCounts[outputId] === instanceCount) return {};
-      if (instanceCount === 0) {
-        if (!Object.hasOwn(state.outputConnectionCounts, outputId)) return {};
-        const outputConnectionCounts = { ...state.outputConnectionCounts };
-        delete outputConnectionCounts[outputId];
-        return { outputConnectionCounts };
-      }
-      return {
-        outputConnectionCounts: {
-          ...state.outputConnectionCounts,
-          [outputId]: instanceCount,
-        },
+      const outputConnectionCounts = getNextOutputConnectionCounts(state, outputId, count);
+      return outputConnectionCounts ? { outputConnectionCounts } : {};
+    }),
+  /**
+   * Applies one presence report relayed by the backend. Outputs report every few seconds, so a
+   * report that changes nothing but its timestamps only refreshes `outputPresenceSeenAt` and
+   * leaves the output's settings object (which the control panel renders from) untouched.
+   */
+  applyOutputPresence: (outputId, { instanceCount, metrics = {}, allInstances = null } = {}, now = Date.now()) =>
+    set((state) => {
+      if (!isKnownDisplayOutput(state, outputId)) return state;
+      const normalizedCount = Number.isFinite(instanceCount) ? instanceCount : 1;
+      const updates = {
+        outputPresenceSeenAt: { ...state.outputPresenceSeenAt, [outputId]: now },
       };
+
+      const outputConnectionCounts = getNextOutputConnectionCounts(state, outputId, normalizedCount);
+      if (outputConnectionCounts) updates.outputConnectionCounts = outputConnectionCounts;
+
+      const settingsKey = `${outputId}Settings`;
+      if (outputId.startsWith('output') && state[settingsKey]) {
+        const runtimeUpdates = {
+          autosizerActive: metrics?.autosizerActive ?? false,
+          primaryViewportWidth: metrics?.viewportWidth ?? null,
+          primaryViewportHeight: metrics?.viewportHeight ?? null,
+          allInstances: Array.isArray(allInstances) ? allInstances.map(withoutReportTimestamps) : null,
+          instanceCount: normalizedCount,
+        };
+        if (settingsChanged(state[settingsKey], runtimeUpdates)) {
+          updates[settingsKey] = { ...state[settingsKey], ...runtimeUpdates };
+        }
+      }
+      return updates;
     }),
   resetOutputConnectionState: () =>
     set((state) => {
-      const updates = { outputConnectionCounts: {} };
+      const updates = { outputConnectionCounts: {}, outputPresenceSeenAt: {} };
       const outputIds = [...DEFAULT_OUTPUT_IDS, ...(state.customOutputIds || [])];
-      let changed = Object.keys(state.outputConnectionCounts).length > 0;
+      let changed = Object.keys(state.outputConnectionCounts).length > 0
+        || Object.keys(state.outputPresenceSeenAt || {}).length > 0;
 
       for (const outputId of outputIds) {
         const key = `${outputId}Settings`;
@@ -518,13 +575,13 @@ export const partializeOutputState = (state) => {
     output1Enabled: state.output1Enabled,
     output2Enabled: state.output2Enabled,
     previewCustomOutputId: state.previewCustomOutputId,
-    output1Settings: state.output1Settings,
-    output2Settings: state.output2Settings,
+    output1Settings: toPersistedOutputSettings(state.output1Settings),
+    output2Settings: toPersistedOutputSettings(state.output2Settings),
     customOutputIds: state.customOutputIds,
   };
 
   for (const id of (state.customOutputIds || [])) {
-    if (state[`${id}Settings`]) persisted[`${id}Settings`] = state[`${id}Settings`];
+    if (state[`${id}Settings`]) persisted[`${id}Settings`] = toPersistedOutputSettings(state[`${id}Settings`]);
     if (typeof state[`${id}Enabled`] === 'boolean') persisted[`${id}Enabled`] = state[`${id}Enabled`];
   }
 
