@@ -52,10 +52,11 @@ test('Windows updates reuse the existing install scope instead of offering the i
 
 test('Windows installer words every update screen as an update instead of a fresh install', () => {
   // Fresh installs retain MUI's localized title; update callbacks apply the runtime caption.
-  assert.match(installerScript, /!ifndef BUILD_UNINSTALLER[\s\S]*Caption "\$\(\^SetupCaption\)"/);
+  // NSIS rebuilds the title from Caption on every page change, so a title set from a page
+  // callback reverts on the progress and finish pages of an in-app update.
+  assert.match(installerScript, /!ifndef BUILD_UNINSTALLER[\s\S]*Caption "\$SetupCaption"/);
+  assert.doesNotMatch(installerScript, /SendMessage \$HWNDPARENT \$\{WM_SETTEXT\}/);
   const pages = macroBody('customPageAfterChangeDir');
-  assert.match(pages, /Function \.onVerifyInstDir[\s\S]*SendMessage \$HWNDPARENT \$\{WM_SETTEXT\} 0 "STR:\$SetupCaption"/);
-  assert.match(pages, /Function FirewallPage[\s\S]*SendMessage \$HWNDPARENT \$\{WM_SETTEXT\} 0 "STR:\$SetupCaption"/);
   for (const [define, variable] of [
     ['MUI_PAGE_HEADER_TEXT', 'ProgressTitle'],
     ['MUI_PAGE_HEADER_SUBTEXT', 'ProgressSubtitle'],
@@ -87,7 +88,7 @@ test('Windows firewall consent defaults on, preserves navigation state, and skip
   // Rules are keyed to the executable path, so an update in place keeps them without asking again.
   assert.match(
     installerScript,
-    /Function FirewallPage\s+StrCpy \$FirewallPageShown "0"\s+(?:; In-app updates skip the folder page[\s\S]*?SendMessage \$HWNDPARENT \$\{WM_SETTEXT\} 0 "STR:\$SetupCaption"\s+\$\{EndIf\}\s+)?\$\{If\} \$\{isUpdated\}\s+Abort\s+\$\{EndIf\}[\s\S]*\$\{If\} \$SetupKind != "install"\s+\$\{AndIf\} \$INSTDIR == \$ExistingInstallDir\s+Abort[\s\S]*StrCpy \$FirewallPageShown "1"/
+    /Function FirewallPage\s+StrCpy \$FirewallPageShown "0"\s+\$\{If\} \$\{isUpdated\}\s+Abort\s+\$\{EndIf\}[\s\S]*\$\{If\} \$SetupKind != "install"\s+\$\{AndIf\} \$INSTDIR == \$ExistingInstallDir\s+Abort[\s\S]*StrCpy \$FirewallPageShown "1"/
   );
   const install = macroBody('customInstall');
   // Only a consent page the user actually saw may add rules (never silent runs or in-place updates).

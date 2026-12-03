@@ -8,8 +8,8 @@
   Var /GLOBAL FirewallPageShown
 
   ; Setup run over an existing copy (an in-app update, or a newer installer run by hand) is
-  ; worded as an update, or as a reinstall for the same version. These variables feed the MUI
-  ; page texts; callbacks apply the runtime caption while fresh installs keep the stock wording.
+  ; worded as an update, or as a reinstall for the same version. NSIS expands these variables
+  ; at runtime in the caption and MUI page texts; fresh installs keep the stock wording.
   Var /GLOBAL SetupKind
   Var /GLOBAL ExistingVersion
   Var /GLOBAL ExistingInstallDir
@@ -28,7 +28,9 @@
   Var /GLOBAL FinishText
   Var /GLOBAL FinishRunText
 
-  Caption "$(^SetupCaption)"
+  ; NSIS rebuilds the window title from this on every page change, which keeps it worded for
+  ; updates on the progress and finish pages. Variables here must be set in .onInit (customInit).
+  Caption "$SetupCaption"
 !endif
 
 ; initMultiUser has already chosen the registry scope and $INSTDIR of an existing installation.
@@ -153,7 +155,6 @@
           SendMessage $1 ${WM_SETTEXT} 0 "STR:$(^NextBtn)"
         ${EndIf}
       ${EndIf}
-      SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:$SetupCaption"
       Pop $1
       Pop $0
     ${EndIf}
@@ -161,10 +162,6 @@
 
   Function FirewallPage
     StrCpy $FirewallPageShown "0"
-    ; In-app updates skip the folder page, so set the caption when the next page is entered.
-    ${If} $SetupKind != "install"
-      SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:$SetupCaption"
-    ${EndIf}
     ${If} ${isUpdated}
       Abort
     ${EndIf}
