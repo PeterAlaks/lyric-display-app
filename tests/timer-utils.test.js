@@ -117,6 +117,20 @@ test('timer-control preview auto-fits hour-long timer values to its own bounds',
   assert.equal(getTextFitShape('1:00:00'), getTextFitShape('9:59:59'));
 });
 
+test('timer-control preview ticks on the projected display\'s second boundaries regardless of focus', async () => {
+  const timerControlSource = await readFile(
+    new URL('../src/components/TimerControlModule.jsx', import.meta.url),
+    'utf8',
+  );
+  const previewStart = timerControlSource.indexOf('const TimerPreview');
+  const previewSource = timerControlSource.slice(previewStart, timerControlSource.indexOf('TimerPreview.displayName'));
+
+  assert.match(timerControlSource, /createTimerRenderClock\(\{[\s\S]*activeRenderIntervalMs:\s*1000/);
+  assert.match(previewSource, /useTimerPreviewNow\(timerState, needsClock\)/);
+  // The preview used to slow to 2 s when unfocused and 5–15 s otherwise.
+  assert.doesNotMatch(timerControlSource, /useWindowActive|previewTickMs|document\.hasFocus\(\)/);
+});
+
 test('timer autofit invalidates cached measurements after projection routing and visibility flicker', async () => {
   const [autoFitSource, outputRegistrySource, projectOutputSource] = await Promise.all([
     readFile(new URL('../src/hooks/useAutoFitText.js', import.meta.url), 'utf8'),

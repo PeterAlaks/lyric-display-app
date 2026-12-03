@@ -33,6 +33,7 @@ import {
 } from '../utils/timerScheduleStorage.js';
 import { useDarkModeState, useTimerControlSettings, useTimerDisplaySettings } from '../hooks/useStoreSelectors';
 import useAutoFitText, { getTextFitShape } from '../hooks/useAutoFitText';
+import { createTimerRenderClock } from '../utils/timerRenderClock.js';
 import TimerControlLayout from './TimerControlLayout';
 import { isCommandFocusProtected } from '../../shared/commandSafetyPolicy.js';
 import {
@@ -75,30 +76,6 @@ const usePreviewClock = (enabled, intervalMs = 1000) => {
   return now;
 };
 
-const useWindowActive = () => {
-  const getActive = React.useCallback(() => {
-    if (typeof document === 'undefined') return true;
-    return document.visibilityState !== 'hidden' && document.hasFocus();
-  }, []);
-  const [active, setActive] = React.useState(getActive);
-
-  React.useEffect(() => {
-    const updateActive = () => setActive(getActive());
-    window.addEventListener('focus', updateActive);
-    window.addEventListener('blur', updateActive);
-    document.addEventListener('visibilitychange', updateActive);
-    updateActive();
-
-    return () => {
-      window.removeEventListener('focus', updateActive);
-      window.removeEventListener('blur', updateActive);
-      document.removeEventListener('visibilitychange', updateActive);
-    };
-  }, [getActive]);
-
-  return active;
-};
-
 const usePageVisible = () => {
   const getVisible = React.useCallback(() => {
     if (typeof document === 'undefined') return true;
@@ -119,16 +96,39 @@ const usePageVisible = () => {
   return visible;
 };
 
+/**
+ * The preview's clock: it re-renders on the same timer-second boundaries as the projected time
+ * display, so both change digits together every second whether or not this window has focus.
+ * Only this memoized preview re-renders, never the whole module. A minimized window renders
+ * nothing and catches up the moment it is shown again.
+ */
+const useTimerPreviewNow = (timerState, enabled) => {
+  const [now, setNow] = React.useState(Date.now);
+  const pageVisible = usePageVisible();
+  const timerStateRef = React.useRef(timerState);
+
+  React.useEffect(() => {
+    timerStateRef.current = timerState;
+  }, [timerState]);
+
+  React.useEffect(() => {
+    if (!enabled || !pageVisible) return undefined;
+    return createTimerRenderClock({
+      getTimerState: () => timerStateRef.current,
+      activeRenderIntervalMs: 1000,
+      setIntervalFn: window.setInterval.bind(window),
+      clearIntervalFn: window.clearInterval.bind(window),
+      onRender: setNow,
+    });
+  }, [enabled, pageVisible, timerState.paused, timerState.running, timerState.status]);
+
+  return now;
+};
+
 const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = false, scheduleItems = [] }) => {
   const showSecondaryText = displaySettings.showSecondaryText !== false;
   const needsClock = timerState.running || timerState.paused || displaySettings.showGlobalClock;
-  const windowActive = useWindowActive();
-  const pageVisible = usePageVisible();
-  const timerActive = timerState.running || timerState.paused;
-  const previewTickMs = pageVisible
-    ? (timerActive ? (windowActive ? 1000 : 2000) : (windowActive ? 1000 : 5000))
-    : 15000;
-  const now = usePreviewClock(needsClock, previewTickMs);
+  const now = useTimerPreviewNow(timerState, needsClock);
   const displayValue = React.useMemo(() => getTimerDisplay(timerState, now), [timerState, now]);
   const intensity = React.useMemo(() => getTimerIntensity(timerState, now), [timerState, now]);
   const progress = React.useMemo(() => getTimerProgress(timerState, now), [timerState, now]);
