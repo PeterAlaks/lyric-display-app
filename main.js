@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, Menu } from 'electron';
-import { getAppDataResetResult } from './main/appIdentity.js';
+import { getAppDataResetResult, migrateLegacyWindowsShortcuts } from './main/appIdentity.js';
 import { registerLyricVideoMediaScheme } from './main/lyricVideoMediaProtocol.js';
 import { initModalBridge, requestRendererModal } from './main/modalBridge.js';
 import { appRoot, isDev } from './main/paths.js';
@@ -553,6 +553,11 @@ app.whenReady().then(async () => {
   if (mainWindow) {
     attachMainWindowLifecycle(mainWindow);
     startNetworkAddressMonitor({ requestRendererModal });
+  }
+
+  const migratedShortcuts = migrateLegacyWindowsShortcuts();
+  if (migratedShortcuts.length > 0) {
+    console.log('[AppIdentity] Updated legacy Windows shortcut identity:', migratedShortcuts);
   }
 
   if (app.isPackaged && (mainWindow || isHeadlessMode) && !app.isQuitting) {

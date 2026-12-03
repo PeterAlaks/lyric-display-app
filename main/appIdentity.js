@@ -13,9 +13,15 @@ import {
   hasCompletedAppDataReset,
 } from './appReset.js';
 
-const { app } = typeof electron === 'object' && electron ? electron : {};
+const { app, shell } = typeof electron === 'object' && electron ? electron : {};
 
 export const APP_NAME = 'LyricDisplay';
+// Windows groups Start menu entries, taskbar buttons and notifications by AppUserModelID.
+// This must equal build.appId, which electron-builder stamps on the installer's shortcuts.
+// Electron otherwise uses electron.app.<product name>, and the per-user shortcut it writes
+// for notifications then shows up in Start as a second LyricDisplay.
+export const WINDOWS_APP_USER_MODEL_ID = 'com.lyricdisplay';
+export const LEGACY_WINDOWS_APP_USER_MODEL_ID = `electron.app.${APP_NAME}`;
 export const DEV_APP_NAME = getProfiledName(APP_NAME, DEVELOPMENT_RUNTIME_PROFILE);
 export const LEGACY_APP_NAME = 'lyric-display-app';
 export const NDI_FOLDER_NAME = 'NDI';
@@ -89,6 +95,70 @@ export function resolveAppIdentityProfile(isPackaged) {
     profileName: getProfiledName(APP_NAME, runtimeProfile),
     shouldMigrateProductionData: runtimeProfile === PRODUCTION_RUNTIME_PROFILE,
   };
+}
+
+export function shouldUseWindowsAppUserModelId({
+  platform = process.platform,
+  isPackaged,
+  windowsStore = process.windowsStore,
+} = {}) {
+  // MSIX packages take their identity from the package; development keeps Electron's own.
+  return platform === 'win32' && isPackaged === true && windowsStore !== true;
+}
+
+function listLyricDisplayShortcutCandidates(appDataPath) {
+  // Electron names its notification shortcut after the executable's product name.
+  const startMenuShortcut = path.join(
+    appDataPath, 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${APP_NAME}.lnk`
+  );
+  const pinnedFolder = path.join(
+    appDataPath, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar'
+  );
+  let pinnedShortcuts = [];
+  try {
+    pinnedShortcuts = fs.readdirSync(pinnedFolder)
+      .filter((name) => name.toLowerCase().endsWith('.lnk'))
+      .map((name) => path.join(pinnedFolder, name));
+  } catch {
+    // No taskbar pins for this user.
+  }
+  return [startMenuShortcut, ...pinnedShortcuts];
+}
+
+// Releases before the identity fix left shortcuts under the legacy ID: Electron's Start menu
+// shortcut (a duplicate Start entry) and taskbar pins made from the running window (which would
+// stop grouping with it). Only shortcuts that target this executable are changed.
+export function migrateLegacyWindowsShortcutLinks({ appDataPath, executablePath, shell: shellApi }) {
+  const executableKey = path.win32.resolve(executablePath).toLowerCase();
+  const updated = [];
+  for (const shortcutPath of listLyricDisplayShortcutCandidates(appDataPath)) {
+    let details;
+    try {
+      details = shellApi.readShortcutLink(shortcutPath);
+    } catch {
+      continue;
+    }
+    if (details?.appUserModelId !== LEGACY_WINDOWS_APP_USER_MODEL_ID || !details.target) continue;
+    if (path.win32.resolve(details.target).toLowerCase() !== executableKey) continue;
+    if (shellApi.writeShortcutLink(shortcutPath, 'update', { appUserModelId: WINDOWS_APP_USER_MODEL_ID })) {
+      updated.push(shortcutPath);
+    }
+  }
+  return updated;
+}
+
+export function migrateLegacyWindowsShortcuts() {
+  if (!shell || !app || !shouldUseWindowsAppUserModelId({ isPackaged: app.isPackaged })) return [];
+  try {
+    return migrateLegacyWindowsShortcutLinks({
+      appDataPath: app.getPath('appData'),
+      executablePath: process.execPath,
+      shell,
+    });
+  } catch (error) {
+    console.warn('[AppIdentity] Could not update legacy Windows shortcuts:', error.message);
+    return [];
+  }
 }
 
 function pathExists(filePath) {
@@ -791,6 +861,9 @@ export function configureAppIdentity() {
   }
 
   app.setName(APP_NAME);
+  if (shouldUseWindowsAppUserModelId({ isPackaged: app.isPackaged })) {
+    app.setAppUserModelId?.(WINDOWS_APP_USER_MODEL_ID);
+  }
 
   try {
     const appDataPath = app.getPath('appData');

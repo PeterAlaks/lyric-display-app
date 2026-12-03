@@ -29,14 +29,54 @@ test('Windows upgrades retain electron-builder atomic replacement of the install
   assert.doesNotMatch(installerScript, /!macro\s+customRemoveFiles\b/);
 });
 
+const macroBody = (name) => installerScript.match(new RegExp(`!macro ${name}\\b[\\s\\S]*?!macroend`))?.[0];
+
 test('Windows updates reuse the existing install scope instead of offering the install mode page', () => {
-  const installMode = installerScript.match(/!macro customInstallMode[\s\S]*?!macroend/)?.[0];
+  const installMode = macroBody('customInstallMode');
 
   assert.ok(installMode, 'customInstallMode must be defined to skip the per-user/per-machine page');
+  // In-app updates (--updated) and a newer installer run over one existing copy both replace it in place.
+  assert.match(installMode, /\$\{If\} \$SetupKind != "install"\s+!insertmacro ForceExistingInstallScope/);
   assert.match(
-    installMode,
-    /\$\{If\} \$\{isUpdated\}[\s\S]*\$installMode == "all"[\s\S]*StrCpy \$isForceMachineInstall "1"[\s\S]*StrCpy \$isForceCurrentInstall "1"/
+    macroBody('ForceExistingInstallScope'),
+    /\$installMode == "all"[\s\S]*StrCpy \$isForceMachineInstall "1"[\s\S]*StrCpy \$isForceCurrentInstall "1"/
   );
+  const detect = macroBody('DetectSetupKind');
+  assert.match(detect, /\$\{If\} \$\{isUpdated\}\s+StrCpy \$SetupKind "update"/);
+  assert.match(
+    detect,
+    /\$hasPerMachineInstallation != \$hasPerUserInstallation\s+\$\{AndIf\} \$\{FileExists\} "\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}"\s+StrCpy \$SetupKind "update"/
+  );
+  assert.match(detect, /\$ExistingVersion == "\$\{VERSION\}"[\s\S]*StrCpy \$SetupKind "reinstall"/);
+});
+
+test('Windows installer words every update screen as an update instead of a fresh install', () => {
+  // Fresh installs retain MUI's localized title; update callbacks apply the runtime caption.
+  assert.match(installerScript, /!ifndef BUILD_UNINSTALLER[\s\S]*Caption "\$\(\^SetupCaption\)"/);
+  const pages = macroBody('customPageAfterChangeDir');
+  assert.match(pages, /Function \.onVerifyInstDir[\s\S]*SendMessage \$HWNDPARENT \$\{WM_SETTEXT\} 0 "STR:\$SetupCaption"/);
+  assert.match(pages, /Function FirewallPage[\s\S]*SendMessage \$HWNDPARENT \$\{WM_SETTEXT\} 0 "STR:\$SetupCaption"/);
+  for (const [define, variable] of [
+    ['MUI_PAGE_HEADER_TEXT', 'ProgressTitle'],
+    ['MUI_PAGE_HEADER_SUBTEXT', 'ProgressSubtitle'],
+    ['MUI_INSTFILESPAGE_FINISHHEADER_TEXT', 'ProgressDoneTitle'],
+    ['MUI_INSTFILESPAGE_ABORTHEADER_TEXT', 'ProgressAbortTitle'],
+    ['MUI_FINISHPAGE_TITLE', 'FinishTitle'],
+    ['MUI_FINISHPAGE_TEXT', 'FinishText'],
+    ['MUI_FINISHPAGE_RUN_TEXT', 'FinishRunText'],
+  ]) {
+    assert.match(pages, new RegExp(`!define ${define} "\\$${variable}"`), define);
+  }
+  // A newer installer run by hand still shows the folder page; it becomes the update confirmation.
+  assert.match(pages, /Function \.onVerifyInstDir\s+\$\{If\} \$SetupKind != "install"/);
+
+  const wording = macroBody('SetSetupWording');
+  assert.match(wording, /StrCpy \$FinishTitle "\$\(MUI_TEXT_FINISH_INFO_TITLE\)"/, 'fresh installs keep stock MUI wording');
+  assert.match(wording, /\$SetupKind == "update"[\s\S]*StrCpy \$SetupCaption "\$\{PRODUCT_NAME\} Update"/);
+  assert.match(wording, /StrCpy \$ProgressTitle "Updating"/);
+  assert.match(wording, /StrCpy \$FinishTitle "\$\{PRODUCT_NAME\} Has Been Updated"/);
+  assert.match(wording, /\$SetupKind == "reinstall"[\s\S]*StrCpy \$ProgressTitle "Reinstalling"/);
+  assert.match(macroBody('customInit'), /!insertmacro DetectSetupKind\s+!insertmacro SetSetupWording/);
 });
 
 test('Windows firewall consent defaults on, preserves navigation state, and skips unattended updates', () => {
@@ -44,11 +84,26 @@ test('Windows firewall consent defaults on, preserves navigation state, and skip
   assert.match(installerScript, /!macro customInit\s+StrCpy \$FirewallSelection \$\{BST_CHECKED\}/);
   assert.match(installerScript, /\$\{NSD_SetState\} \$FirewallCheckbox \$FirewallSelection/);
   assert.match(installerScript, /\$\{NSD_GetState\} \$FirewallCheckbox \$FirewallSelection/);
-  const install = installerScript.match(/!macro customInstall\b[\s\S]*?!macroend/)?.[0];
-  assert.match(install, /\$\{IfNot\} \$\{Silent\}[\s\S]*\$\{IfNot\} \$\{isUpdated\}[\s\S]*\$\{If\} \$FirewallSelection == \$\{BST_CHECKED\}/);
-  assert.match(install, /!insertmacro ConfigureFirewall "Add"/);
-  const uninstall = installerScript.match(/!macro customUnInstall[\s\S]*?!macroend/)?.[0];
+  // Rules are keyed to the executable path, so an update in place keeps them without asking again.
+  assert.match(
+    installerScript,
+    /Function FirewallPage\s+StrCpy \$FirewallPageShown "0"\s+(?:; In-app updates skip the folder page[\s\S]*?SendMessage \$HWNDPARENT \$\{WM_SETTEXT\} 0 "STR:\$SetupCaption"\s+\$\{EndIf\}\s+)?\$\{If\} \$\{isUpdated\}\s+Abort\s+\$\{EndIf\}[\s\S]*\$\{If\} \$SetupKind != "install"\s+\$\{AndIf\} \$INSTDIR == \$ExistingInstallDir\s+Abort[\s\S]*StrCpy \$FirewallPageShown "1"/
+  );
+  const install = macroBody('customInstall');
+  // Only a consent page the user actually saw may add rules (never silent runs or in-place updates).
+  assert.match(install, /\$\{If\} \$FirewallPageShown == "1"\s+\$\{AndIf\} \$FirewallSelection == \$\{BST_CHECKED\}\s+!insertmacro ConfigureFirewall "Add"/);
+  const uninstall = macroBody('customUnInstall');
   assert.match(uninstall, /\$\{IfNot\} \$\{isUpdated\}[\s\S]*!insertmacro ConfigureFirewall "Remove"/);
+});
+
+test('Windows per-machine uninstall removes the per-user shortcut Electron adds for notifications', () => {
+  const uninstall = macroBody('customUnInstall');
+  assert.match(uninstall, /\$\{IfNot\} \$\{isUpdated\}[\s\S]*!insertmacro RemoveNotificationShortcut/);
+  // Updates keep it (with its toast activator), and a separate per-user install owns the same path.
+  assert.match(
+    macroBody('RemoveNotificationShortcut'),
+    /\$installMode == "all"\s+ReadRegStr \$0 HKCU "\$\{INSTALL_REGISTRY_KEY\}" InstallLocation\s+\$\{If\} \$0 == ""\s+SetShellVarContext current\s+Delete "\$SMPROGRAMS\\\$\{SHORTCUT_NAME\}\.lnk"\s+SetShellVarContext all/
+  );
 });
 
 test('Windows firewall rules are scoped to each executable, repeatable, and removed without touching other rules', {
