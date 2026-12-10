@@ -6,6 +6,7 @@ import {
   findNavigableLyricLineIndex,
   isStructureTagLyricLine,
 } from '../src/utils/parseLyrics.js';
+import { getStageLyricLineIndices } from '../src/context/lyricsStore/stageSlice.js';
 import {
   findSectionJumpTarget,
   getSectionHotkey,
@@ -32,6 +33,34 @@ test('keeps section titles navigable when skipping is disabled', () => {
   const lyrics = ['[Verse 1]', 'Amazing grace'];
 
   assert.equal(findNavigableLyricLineIndex(lyrics, 0, 1, { skipSectionTitles: false }), 0);
+});
+
+test('finds no lyric line when the search starts past either end', () => {
+  const lyrics = ['Amazing grace', 'How sweet the sound', 'That saved a wretch like me'];
+
+  assert.equal(findNavigableLyricLineIndex(lyrics, -1, -1), null);
+  assert.equal(findNavigableLyricLineIndex(lyrics, lyrics.length, 1), null);
+  assert.equal(findNavigableLyricLineIndex(lyrics, -1, 1), null);
+  assert.equal(findNavigableLyricLineIndex(lyrics, lyrics.length, -1), null);
+});
+
+test('stage never repeats the live line as its previous or next line', () => {
+  const lyrics = ['Amazing grace', 'How sweet the sound', 'That saved a wretch like me'];
+
+  assert.deepEqual(getStageLyricLineIndices(lyrics, 0), { live: 0, previous: null, next: 1 });
+  assert.deepEqual(getStageLyricLineIndices(lyrics, 1), { live: 1, previous: 0, next: 2 });
+  assert.deepEqual(getStageLyricLineIndices(lyrics, 2), { live: 2, previous: 1, next: null });
+  assert.deepEqual(getStageLyricLineIndices(['Only line'], 0), { live: 0, previous: null, next: null });
+  assert.deepEqual(getStageLyricLineIndices(lyrics, null), { live: null, previous: null, next: null });
+});
+
+test('stage moves off a selected section title and skips titles around the live line', () => {
+  const lyrics = ['[Verse 1]', 'Amazing grace', '[Chorus]', 'How sweet the sound', '[Bridge]'];
+  const options = { skipSectionTitles: true };
+
+  assert.deepEqual(getStageLyricLineIndices(lyrics, 0, options), { live: 1, previous: null, next: 3 });
+  assert.deepEqual(getStageLyricLineIndices(lyrics, 2, options), { live: 3, previous: 1, next: null });
+  assert.deepEqual(getStageLyricLineIndices(lyrics, 4, options), { live: 3, previous: 1, next: null });
 });
 
 test('virtualized section-title rows use the small spacer height', () => {

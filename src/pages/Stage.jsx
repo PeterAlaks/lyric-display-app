@@ -3,11 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 import { useLyricsState, useOutputState, useStageSettings, useSetlistState, useIndividualOutputState, useKeyboardNavigationPreferences } from '../hooks/useStoreSelectors';
 import useSocket from '../hooks/useSocket';
-import {
-  findNavigableLyricLineIndex,
-  getLineOutputText,
-  isStructureTagLyricLine,
-} from '../utils/parseLyrics';
+import { getLineOutputText } from '../utils/parseLyrics';
 import { logDebug } from '../utils/logger';
 import { ChevronRight } from 'lucide-react';
 import { normalizeStageMessages } from '../../shared/stageMessages.js';
@@ -16,9 +12,16 @@ import { TIMER_STORAGE_KEY, getTimerDisplay, isTimerVisiblyActive, normalizeTime
 import { paintToCss } from '../utils/paint';
 import { toViewportLength } from '../utils/outputLabels';
 import { readPersistentStorageItem } from '../utils/persistentStorage';
-import { hasSelectedStageLyricLine, shouldClearStageIdleScreen } from '../context/lyricsStore/stageSlice';
+import {
+  getStageLyricLineIndices,
+  getStageScaleFactor,
+  hasSelectedStageLyricLine,
+  shouldClearStageIdleScreen,
+} from '../context/lyricsStore/stageSlice';
 import ProjectionExitHint from '../components/ProjectionExitHint';
 import useLyricsStore from '../context/LyricsStore';
+
+const MIN_AUTO_FIT_FONT_SIZE = 12;
 
 const useAutoFitText = (text, options = {}) => {
   const {
@@ -67,7 +70,21 @@ const useAutoFitText = (text, options = {}) => {
 
       let best = minFontSize;
       if (!fitsAt(minFontSize)) {
-        textEl.style.fontSize = `${minFontSize}px`;
+        // minFontSize is where growth starts, not a floor: on a narrow screen a timer held at
+        // it lost its hours off both sides. Shrink until it fits instead.
+        let low = MIN_AUTO_FIT_FONT_SIZE;
+        let high = minFontSize - 1;
+        best = MIN_AUTO_FIT_FONT_SIZE;
+        while (low <= high) {
+          const mid = Math.floor((low + high) / 2);
+          if (fitsAt(mid)) {
+            best = mid;
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+        textEl.style.fontSize = `${best}px`;
         return;
       }
 
@@ -137,13 +154,10 @@ const useAutoFitText = (text, options = {}) => {
   return { containerRef, textRef };
 };
 
-const IDLE_STAGE_TIMER = { running: false, paused: false, endTime: null, remaining: null };
+// The smallest share of their set size the lyric rows shrink to so they fit the lyrics area.
+const MIN_STAGE_LYRICS_FIT = 0.3;
 
-const getStageScaleFactor = (width) => {
-  if (width < 640) return 0.5;
-  if (width < 1024) return 0.7;
-  return 1;
-};
+const IDLE_STAGE_TIMER ={ running: false, paused: false, endTime: null, remaining: null };
 
 // The control window already holds the timer and messages the stage window is sent, so a
 // preview drawn there starts from them instead of waiting for a socket update.
@@ -404,10 +418,7 @@ export function StageOutputFrame({
     if (text.includes('\n')) {
       const lines = text.split('\n');
 
-      const lineIndex = sourceLineIndex !== null ? sourceLineIndex : lineType === 'live' ? effectiveCurrentLine :
-        lineType === 'next' ? currentLine + 1 :
-          currentLine - 1;
-      const lineObj = (lineIndex >= 0 && lineIndex < lyrics.length) ? lyrics[lineIndex] : null;
+      const lineObj = (sourceLineIndex >= 0 && sourceLineIndex < lyrics.length) ? lyrics[sourceLineIndex] : null;
       const isTranslationGroup = lineObj?.type === 'group' && lines.length === 2;
 
       const currentLineSpacing = lineType === 'live'
@@ -454,13 +465,13 @@ export function StageOutputFrame({
 
   useEffect(() => {
     if (viewport) return undefined;
-    const updateScale = () => setWindowScaleFactor(getStageScaleFactor(window.innerWidth));
+    const updateScale = () => setWindowScaleFactor(getStageScaleFactor(window.innerWidth, window.innerHeight));
     updateScale();
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, [viewport]);
 
-  const scaleFactor = viewport ? getStageScaleFactor(viewport.width) : windowScaleFactor;
+  const scaleFactor = viewport ? getStageScaleFactor(viewport.width, viewport.height) : windowScaleFactor;
 
   const responsiveLiveFontSize = liveFontSize * scaleFactor;
   const responsiveNextFontSize = nextFontSize * scaleFactor;
@@ -469,20 +480,14 @@ export function StageOutputFrame({
   const responsiveUpcomingSongSize = upcomingSongSize * scaleFactor;
   const responsiveBottomBarSize = bottomBarSize * scaleFactor;
 
-  const currentLine = selectedLine !== null && selectedLine !== undefined ? selectedLine : null;
-  const effectiveCurrentLine = (() => {
-    if (currentLine === null || currentLine === undefined) return null;
-    if (!skipSectionTitlesOnKeyboard || !isStructureTagLyricLine(lyrics[currentLine], sectionTagPhrases)) return currentLine;
-
-    return findNavigableLyricLineIndex(lyrics, currentLine + 1, 1, { skipSectionTitles: true, sectionTagPhrases })
-      ?? findNavigableLyricLineIndex(lyrics, currentLine - 1, -1, { skipSectionTitles: true, sectionTagPhrases });
-  })();
-  const previousLine = effectiveCurrentLine !== null
-    ? findNavigableLyricLineIndex(lyrics, effectiveCurrentLine - 1, -1, { skipSectionTitles: skipSectionTitlesOnKeyboard, sectionTagPhrases })
-    : null;
-  const nextLine = effectiveCurrentLine !== null
-    ? findNavigableLyricLineIndex(lyrics, effectiveCurrentLine + 1, 1, { skipSectionTitles: skipSectionTitlesOnKeyboard, sectionTagPhrases })
-    : null;
+  const {
+    live: effectiveCurrentLine,
+    previous: previousLine,
+    next: nextLine,
+  } = getStageLyricLineIndices(lyrics, selectedLine, {
+    skipSectionTitles: skipSectionTitlesOnKeyboard,
+    sectionTagPhrases,
+  });
   const hasSelectedLyricLine = hasSelectedStageLyricLine(effectiveCurrentLine, lyrics.length);
   const isVisible = Boolean((preview || (isOutputOn && stageEnabled)) && hasSelectedLyricLine);
   const shouldClearIdleScreen = shouldClearStageIdleScreen(
@@ -610,17 +615,21 @@ export function StageOutputFrame({
     ...(shouldShowNextLine ? [{ index: nextLine, role: 'next' }] : []),
   ];
 
-  const getStageLyricRowConfig = (role) => {
+  const [lyricsFit, setLyricsFit] = useState(1);
+  const lyricsAreaRef = useRef(null);
+  const lyricsMeasureRef = useRef(null);
+
+  const getStageLyricRowConfig = (role, fit = lyricsFit) => {
     if (role === 'prev') {
       return {
         align: prevAlign,
         bold: prevBold,
         color: prevColor,
-        fontSize: responsivePrevFontSize,
+        fontSize: responsivePrevFontSize * fit,
         italic: prevItalic,
         letterSpacing: prevLetterSpacing,
         lineSpacing: prevLineSpacing,
-        minHeight: responsivePrevFontSize * 1.5,
+        minHeight: responsivePrevFontSize * fit * 1.5,
         underline: prevUnderline,
         verticalAlign: 'center',
       };
@@ -631,11 +640,11 @@ export function StageOutputFrame({
         align: nextAlign,
         bold: nextBold,
         color: nextColor,
-        fontSize: responsiveNextFontSize,
+        fontSize: responsiveNextFontSize * fit,
         italic: nextItalic,
         letterSpacing: nextLetterSpacing,
         lineSpacing: nextLineSpacing,
-        minHeight: responsiveNextFontSize * 1.5,
+        minHeight: responsiveNextFontSize * fit * 1.5,
         underline: nextUnderline,
         verticalAlign: 'flex-start',
       };
@@ -645,15 +654,68 @@ export function StageOutputFrame({
       align: liveAlign,
       bold: liveBold,
       color: liveColor,
-      fontSize: responsiveLiveFontSize,
+      fontSize: responsiveLiveFontSize * fit,
       italic: liveItalic,
       letterSpacing: liveLetterSpacing,
       lineSpacing: liveLineSpacing,
-      minHeight: responsiveLiveFontSize * 1.5,
+      minHeight: responsiveLiveFontSize * fit * 1.5,
       underline: liveUnderline,
       verticalAlign: 'center',
     };
   };
+
+  const getStageLyricTextStyle = (config) => ({
+    fontStyle: config.italic ? 'italic' : 'normal',
+    fontWeight: config.bold ? 'bold' : 'normal',
+    letterSpacing: config.letterSpacing ? `${config.letterSpacing}px` : undefined,
+    lineHeight: config.lineSpacing ?? 1,
+    textAlign: getTextAlign(config.align),
+    textDecoration: config.underline ? 'underline' : 'none',
+  });
+
+  const stageLyricRowsKey = stageLyricRows.map((row) => `${row.role}:${row.index}`).join('|');
+
+  // Long or wrapped lines at large sizes can be taller than the lyrics area, which clipped the
+  // previous and next lines. Measure an unanimated copy of the rows (the visible ones are
+  // mid-transition) and shrink every row by one factor until they fit, before the frame paints.
+  useLayoutEffect(() => {
+    const area = lyricsAreaRef.current;
+    const measure = lyricsMeasureRef.current;
+    if (!isVisible || !area || !measure) return undefined;
+
+    const fit = () => {
+      const available = area.clientHeight;
+      if (available <= 0) return;
+      const fitsAt = (factor) => {
+        measure.style.setProperty('--stage-lyrics-fit', String(factor));
+        return measure.offsetHeight <= available;
+      };
+
+      let best = 1;
+      if (!fitsAt(1)) {
+        let low = MIN_STAGE_LYRICS_FIT;
+        let high = 1;
+        for (let step = 0; step < 8; step += 1) {
+          const mid = (low + high) / 2;
+          if (fitsAt(mid)) low = mid;
+          else high = mid;
+        }
+        best = low;
+      }
+      measure.style.setProperty('--stage-lyrics-fit', '1');
+      setLyricsFit((previous) => (Math.abs(previous - best) < 0.005 ? previous : best));
+    };
+
+    fit();
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    resizeObserver?.observe(area);
+    const fontSet = document.fonts;
+    fontSet?.addEventListener?.('loadingdone', fit);
+    return () => {
+      resizeObserver?.disconnect();
+      fontSet?.removeEventListener?.('loadingdone', fit);
+    };
+  }, [isVisible, stageLyricRowsKey, lyrics, stageSettings, scaleFactor, shouldExpandCurrentLine]);
 
   useEffect(() => {
     previousEffectiveLineRef.current = effectiveCurrentLine;
@@ -669,9 +731,9 @@ export function StageOutputFrame({
     >
       <ProjectionExitHint visible={!shouldClearIdleScreen && isProjectionMode && showProjectionExitHint} />
       {/* Top Bar - Song Names */}
-      {!shouldClearIdleScreen && !hasFullScreenStageContent && <div className="shrink-0 px-8 sm:px-12 md:px-16 py-6 sm:py-8 flex justify-between items-center">
+      {!shouldClearIdleScreen && !hasFullScreenStageContent && <div className="shrink-0 px-8 sm:px-12 md:px-16 py-6 sm:py-8 flex justify-between items-center gap-6 sm:gap-8">
         <div
-          className="leading-none"
+          className="min-w-0 truncate leading-none"
           style={{
             fontSize: `${responsiveCurrentSongSize}px`,
             color: currentSongColor,
@@ -681,7 +743,7 @@ export function StageOutputFrame({
           {lyricsFileName || 'No song loaded'}
         </div>
         <div
-          className="leading-none"
+          className="min-w-0 truncate leading-none"
           style={{
             fontSize: `${responsiveUpcomingSongSize}px`,
             color: upcomingSongColor,
@@ -818,7 +880,37 @@ export function StageOutputFrame({
             </motion.div>
           </div>
         ) : isVisible ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center overflow-hidden px-8 sm:px-12 md:px-16">
+          <div ref={lyricsAreaRef} className="absolute inset-0 flex flex-col items-center justify-center overflow-hidden px-8 sm:px-12 md:px-16">
+            <div
+              ref={lyricsMeasureRef}
+              aria-hidden="true"
+              className={`pointer-events-none invisible absolute inset-x-0 top-0 flex flex-col px-8 sm:px-12 md:px-16 ${shouldExpandCurrentLine ? '' : 'gap-4 sm:gap-6 md:gap-8'}`}
+            >
+              {stageLyricRows.map((row) => {
+                const config = getStageLyricRowConfig(row.role, 1);
+                return (
+                  <div
+                    key={`stage-lyric-measure-${row.index}`}
+                    className="flex w-full shrink-0"
+                    style={{
+                      alignItems: config.verticalAlign,
+                      fontSize: `calc(var(--stage-lyrics-fit, 1) * ${config.fontSize}px)`,
+                      justifyContent: getJustifyContent(config.align),
+                      minHeight: `calc(var(--stage-lyrics-fit, 1) * ${config.minHeight}px)`,
+                    }}
+                  >
+                    <div className="flex min-w-0 items-start leading-none" style={getStageLyricTextStyle(config)}>
+                      {row.role === 'next' && showNextArrow && (
+                        <span className="shrink-0" style={{ width: 'calc(0.8em + 0.5rem)', height: '0.8em', paddingTop: '0.15em' }} />
+                      )}
+                      <div className="min-w-0">
+                        {renderLineContent(getLineText(row.index), row.role, row.index)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
             <AnimatePresence
               initial={false}
               mode={transitionAnimation === 'fade' ? 'wait' : 'sync'}
@@ -894,14 +986,7 @@ export function StageOutputFrame({
                             ? { layout: { duration: stageTransitionSeconds, ease: [0.22, 1, 0.36, 1] } }
                             : { duration: 0 }}
                           className="flex min-w-0 items-start leading-none"
-                          style={{
-                            fontStyle: config.italic ? 'italic' : 'normal',
-                            fontWeight: config.bold ? 'bold' : 'normal',
-                            letterSpacing: config.letterSpacing ? `${config.letterSpacing}px` : undefined,
-                            lineHeight: config.lineSpacing ?? 1,
-                            textAlign: getTextAlign(config.align),
-                            textDecoration: config.underline ? 'underline' : 'none',
-                          }}
+                          style={getStageLyricTextStyle(config)}
                         >
                           <AnimatePresence initial={false}>
                             {row.role === 'next' && showNextArrow && (
@@ -953,14 +1038,14 @@ export function StageOutputFrame({
 
       {/* Bottom Bar - Time and Messages */}
       {!shouldClearIdleScreen && !hasFullScreenStageContent && <div
-        className="shrink-0 px-8 sm:px-12 md:px-16 py-6 sm:py-8 flex justify-between items-center leading-none"
+        className="shrink-0 px-8 sm:px-12 md:px-16 py-6 sm:py-8 flex justify-between items-center gap-6 sm:gap-8 leading-none"
         style={{
           fontSize: `${responsiveBottomBarSize}px`,
           color: bottomBarColor,
         }}
       >
         {/* Left: Time and Timer */}
-        <div className="flex items-center gap-4 leading-none">
+        <div className="flex shrink-0 items-center gap-4 leading-none">
           {showTime && (
             <div className="font-mono leading-none">{formatTime(currentTime)}</div>
           )}

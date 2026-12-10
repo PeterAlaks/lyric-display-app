@@ -9,6 +9,7 @@ import {
 } from '../src/context/lyricsStore/outputSlice.js';
 import {
   defaultStageSettings,
+  getStageScaleFactor,
   hasSelectedStageLyricLine,
   shouldClearStageIdleScreen,
 } from '../src/context/lyricsStore/stageSlice.js';
@@ -1119,6 +1120,19 @@ test('stage clear-empty setting stays opt-in and only clears an idle display', (
   assert.equal(hasSelectedStageLyricLine(-1, 3), false);
   assert.equal(hasSelectedStageLyricLine(1.5, 3), false);
   assert.equal(hasSelectedStageLyricLine('1', 3), false);
+});
+
+test('stage text keeps its 1080p proportions on any screen shape', () => {
+  assert.equal(getStageScaleFactor(1920, 1080), 1);
+  assert.equal(getStageScaleFactor(3840, 2160), 2);
+  assert.equal(getStageScaleFactor(1280, 720), 1280 / 1920);
+  // Whichever side is tighter decides, so 4:3, ultrawide and portrait screens don't clip.
+  assert.equal(getStageScaleFactor(1024, 768), 1024 / 1920);
+  assert.equal(getStageScaleFactor(2560, 1080), 1);
+  assert.equal(getStageScaleFactor(1080, 1920), 1080 / 1920);
+  // Phones keep readable text; the lyrics fit pass shrinks it further only if it overflows.
+  assert.equal(getStageScaleFactor(390, 844), 0.35);
+  assert.equal(getStageScaleFactor(0, 0), 1);
 });
 
 test('last output disconnect broadcasts zero active instances', () => {

@@ -148,7 +148,9 @@ export const findNavigableLyricLineIndex = (
   if (!Array.isArray(lyrics) || lyrics.length === 0) return null;
 
   const step = direction < 0 ? -1 : 1;
-  let index = Math.min(lyrics.length - 1, Math.max(0, Number(startIndex) || 0));
+  // A start past either end has no line to find. Clamping it would return the boundary line
+  // itself, which the stage would then draw twice as its previous or next line.
+  let index = Math.trunc(Number(startIndex) || 0);
 
   while (index >= 0 && index < lyrics.length) {
     if (!skipSectionTitles || !isStructureTagLyricLine(lyrics[index], sectionTagPhrases)) {
