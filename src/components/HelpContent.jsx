@@ -2,24 +2,28 @@ import React from 'react';
 import { Globe, List, ListMusic, RefreshCw, Shield, FolderOpen, FileText, FilePlusCorner, Type, PaintBucket, AlignVerticalSpaceAround, Scissors, Copy, ClipboardPaste, Wand2, Bold, ScreenShare, Search, Timer, Hand, Network, PlugZap, Key, Settings, Film, Music2, SlidersHorizontal, MonitorOff } from 'lucide-react';
 
 const HelpSection = ({ icon: Icon, title, description, darkMode }) => (
-    <div className={`flex gap-3 p-3 rounded-lg ${darkMode ? 'bg-gray-800' : 'bg-gray-50'}`}>
-        <div className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${darkMode ? 'bg-gray-700' : 'bg-white'
-            }`}>
-            <Icon className={`w-5 h-5 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`} />
-        </div>
-        <div className="flex-1">
-            <h4 className={`font-semibold mb-1 ${darkMode ? 'text-white' : 'text-gray-900'}`}>
+    <div className={`grid grid-cols-[minmax(9rem,13rem)_1fr] gap-x-6 border-t py-3.5 first:border-t-0 first:pt-0 ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}`}>
+        <div className="flex items-start gap-2.5">
+            <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`} aria-hidden="true" />
+            <h4 className={`text-sm font-medium leading-5 ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>
                 {title}
             </h4>
-            <p className={`text-xs leading-5 ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-                {description}
-            </p>
         </div>
+        <p className={`text-[13px] leading-5 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+            {description}
+        </p>
+    </div>
+);
+
+const HelpTip = ({ label = 'Tip', children, darkMode }) => (
+    <div className={`mt-4 rounded-lg border px-4 py-3 text-[13px] leading-5 ${darkMode ? 'border-white/10 bg-white/[0.03] text-gray-300' : 'border-black/10 bg-gray-50 text-gray-600'}`}>
+        <span className={`mr-1.5 font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>{label}</span>
+        {children}
     </div>
 );
 
 export const ControlPanelHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={Globe}
             title="Search Online Lyrics"
@@ -62,16 +66,14 @@ export const ControlPanelHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-blue-900/20 border border-blue-700/30' : 'bg-blue-50 border border-blue-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-blue-300' : 'text-blue-800'}`}>
-                💡 <strong>Pro Tip:</strong> Use Ctrl/Cmd+O to open the file navigator, Ctrl/Cmd+N for new songs, Ctrl/Cmd+P to toggle autoplay, and Ctrl/Cmd+Shift+P for intelligent autoplay (when timestamps are available). The Display Output toggle controls visibility on all connected displays simultaneously.
-            </p>
-        </div>
+        <HelpTip label="Tip" darkMode={darkMode}>
+            Use Ctrl/Cmd+O to open the file navigator, Ctrl/Cmd+N for new songs, Ctrl/Cmd+P to toggle autoplay, and Ctrl/Cmd+Shift+P for intelligent autoplay (when timestamps are available). The Display Output toggle controls visibility on all connected displays simultaneously.
+        </HelpTip>
     </div>
 );
 
 export const OutputSettingsHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={AlignVerticalSpaceAround}
             title="Lyrics Position"
@@ -135,16 +137,14 @@ export const OutputSettingsHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-purple-900/20 border border-purple-700/30' : 'bg-purple-50 border border-purple-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-purple-300' : 'text-purple-800'}`}>
-                💡 <strong>Pro Tip:</strong> Every output tab has independent settings, including Output 1/2 and custom outputs (Output 3-6). Use different outputs for in-house displays, broadcast overlays, and alternate screen layouts.
-            </p>
-        </div>
+        <HelpTip label="Tip" darkMode={darkMode}>
+            Every output tab has independent settings, including Output 1/2 and custom outputs (Output 3-6). Use different outputs for in-house displays, broadcast overlays, and alternate screen layouts.
+        </HelpTip>
     </div>
 );
 
 export const SongCanvasHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={FileText}
             title="Structured and Classic Editors"
@@ -229,16 +229,14 @@ export const SongCanvasHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-green-900/20 border border-green-700/30' : 'bg-green-50 border border-green-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-green-300' : 'text-green-800'}`}>
-                Note: <strong>Keyboard Shortcuts:</strong> Ctrl/Cmd+Z or Shift+Z for undo/redo, Ctrl/Cmd+T for translation, Ctrl/Cmd+D for duplicate, Ctrl/Cmd+L to select line, Ctrl/Cmd+F to search, Ctrl/Cmd+H to expand replace, Shift+Up/Down to cycle search results. Mobile controllers can submit drafts for desktop approval.
-            </p>
-        </div>
+        <HelpTip label="Keyboard shortcuts" darkMode={darkMode}>
+            Ctrl/Cmd+Z or Shift+Z for undo/redo, Ctrl/Cmd+T for translation, Ctrl/Cmd+D for duplicate, Ctrl/Cmd+L to select line, Ctrl/Cmd+F to search, Ctrl/Cmd+H to expand replace, Shift+Up/Down to cycle search results. Mobile controllers can submit drafts for desktop approval.
+        </HelpTip>
     </div>
 );
 
 export const LyricVideoStudioHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={FileText}
             title="Use Timestamped LRC Files"
@@ -274,16 +272,14 @@ export const LyricVideoStudioHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-blue-900/20 border border-blue-700/30' : 'bg-blue-50 border border-blue-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-blue-300' : 'text-blue-800'}`}>
-                Tip: Do a short test export first after changing FPS, resolution, offset, or FFmpeg setup. It catches missing audio paths, unavailable FFmpeg binaries, and sync mistakes before a long render.
-            </p>
-        </div>
+        <HelpTip label="Tip" darkMode={darkMode}>
+            Do a short test export first after changing FPS, resolution, offset, or FFmpeg setup. It catches missing audio paths, unavailable FFmpeg binaries, and sync mistakes before a long render.
+        </HelpTip>
     </div>
 );
 
 export const StageDisplayHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={ScreenShare}
             title="Stage Display Overview"
@@ -340,16 +336,14 @@ export const StageDisplayHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-indigo-900/20 border border-indigo-700/30' : 'bg-indigo-50 border border-indigo-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-indigo-300' : 'text-indigo-800'}`}>
-                🎤 <strong>Pro Tip:</strong> Use high contrast colors (bright text on dark background) for stage displays to ensure visibility under stage lighting. The Stage Display automatically shows the next song from your setlist, helping your team prepare for smooth transitions.
-            </p>
-        </div>
+        <HelpTip label="Tip" darkMode={darkMode}>
+            Use high contrast colors (bright text on dark background) for stage displays to ensure visibility under stage lighting. The Stage Display automatically shows the next song from your setlist, helping your team prepare for smooth transitions.
+        </HelpTip>
     </div>
 );
 
 export const MobileControllerHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={ScreenShare}
             title="Display Output Switch"
@@ -406,16 +400,14 @@ export const MobileControllerHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-blue-900/20 border border-blue-700/30' : 'bg-blue-50 border border-blue-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-blue-300' : 'text-blue-800'}`}>
-                📱 <strong>Mobile Tip:</strong> Use the search bar to quickly find specific lyrics within a song, and check the sync status at the top to see when your last action was sent to the desktop.
-            </p>
-        </div>
+        <HelpTip label="Tip" darkMode={darkMode}>
+            Use the search bar to quickly find specific lyrics within a song, and check the sync status at the top to see when your last action was sent to the desktop.
+        </HelpTip>
     </div>
 );
 
 export const ObsWebSocketHelp = ({ darkMode }) => (
-    <div className="space-y-3">
+    <div>
         <HelpSection
             icon={PlugZap}
             title="Enable WebSocket Server"
@@ -451,11 +443,9 @@ export const ObsWebSocketHelp = ({ darkMode }) => (
             darkMode={darkMode}
         />
 
-        <div className={`mt-4 p-4 rounded-lg ${darkMode ? 'bg-amber-900/20 border border-amber-700/30' : 'bg-amber-50 border border-amber-200'}`}>
-            <p className={`text-sm font-medium ${darkMode ? 'text-amber-300' : 'text-amber-800'}`}>
-                💡 <strong>Tip:</strong> If you can't connect, verify that OBS WebSocket Server is enabled, use the correct IP address and port, and check that your firewall allows the connection.
-            </p>
-        </div>
+        <HelpTip label="Tip" darkMode={darkMode}>
+            If you can't connect, verify that OBS WebSocket Server is enabled, use the correct IP address and port, and check that your firewall allows the connection.
+        </HelpTip>
     </div>
 );
 

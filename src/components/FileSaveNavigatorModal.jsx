@@ -316,25 +316,25 @@ export default function FileSaveNavigatorModal() {
       onKeyDownCapture={handleKeyDown}
     >
       <div
-        className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200 ${transitioning ? 'opacity-0' : 'opacity-100'}`}
+        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${transitioning ? 'opacity-0' : 'opacity-100'}`}
         onClick={close}
         aria-hidden="true"
       />
       <div className="pointer-events-none relative flex h-full items-center justify-center p-4">
         <div
           data-modal-root="true"
-          className={`pointer-events-auto flex h-[min(460px,calc(100vh-72px))] min-h-80 w-[min(640px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border shadow-2xl transition-all duration-200 ${transitioning
-            ? 'translate-y-8 scale-95 opacity-0'
+          className={`pointer-events-auto flex h-[min(clamp(28rem,58vh,40rem),calc(100vh-72px))] min-h-80 w-[min(clamp(40rem,46vw,54rem),calc(100vw-32px))] flex-col overflow-hidden rounded-xl border shadow-2xl transition-all duration-200 ${transitioning
+            ? 'scale-[0.97] opacity-0'
             : 'opacity-100'
             } ${darkMode
-              ? 'border-white/10 bg-slate-950 text-gray-100'
+              ? 'border-white/10 bg-[#1c1c1f] text-gray-100'
               : 'border-black/10 bg-white text-gray-900'
             }`}
         >
-          <header className={`flex shrink-0 items-start justify-between border-b px-5 py-4 ${darkMode ? 'border-white/7 bg-slate-900/80' : 'border-gray-200 bg-gray-50/90'}`}>
+          <header className={`flex shrink-0 items-start justify-between border-b px-5 py-4 ${darkMode ? 'border-white/[0.07] bg-black/20' : 'border-black/[0.07] bg-gray-50/80'}`}>
             <div>
-              <h2 id="file-save-navigator-title" className="text-sm font-semibold">Save lyrics</h2>
-              <p className={`mt-0.5 text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+              <h2 id="file-save-navigator-title" className="text-base font-semibold leading-6">Save lyrics</h2>
+              <p className={`mt-0.5 text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
                 Choose an indexed folder, then press Enter to save.
               </p>
             </div>
@@ -350,7 +350,7 @@ export default function FileSaveNavigatorModal() {
 
           <div className={`shrink-0 border-b px-5 py-3 ${darkMode ? 'border-white/7' : 'border-gray-100'}`}>
             <div className="mb-1.5 flex items-center justify-between gap-3">
-              <label htmlFor="file-save-navigator-name" className={`text-[10px] font-bold uppercase tracking-[0.12em] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+              <label htmlFor="file-save-navigator-name" className={`text-[11px] font-bold uppercase tracking-[0.12em] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
                 File name
               </label>
               {availableExtensions.length > 1 && (
@@ -360,7 +360,7 @@ export default function FileSaveNavigatorModal() {
                       key={format}
                       type="button"
                       onClick={() => { setExtension(format); setError(''); }}
-                      className={`rounded-md px-2.5 py-1 text-[9px] font-bold uppercase transition-colors ${extension === format
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-bold uppercase transition-colors ${extension === format
                         ? darkMode ? 'bg-gray-700 text-white' : 'bg-white text-gray-900 shadow-sm'
                         : darkMode ? 'text-gray-500 hover:text-gray-300' : 'text-gray-500 hover:text-gray-800'
                         }`}
@@ -380,7 +380,7 @@ export default function FileSaveNavigatorModal() {
                 onChange={(event) => { setFileName(event.target.value); setError(''); }}
                 className={`h-10 rounded-xl pr-16 text-[13px] ${darkMode ? 'border-gray-700 bg-gray-800/90 text-white' : 'border-gray-200 bg-white text-gray-900'}`}
               />
-              <span className={`pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[11px] font-semibold ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+              <span className={`pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
                 .{extension}
               </span>
             </div>
@@ -401,14 +401,14 @@ export default function FileSaveNavigatorModal() {
               <div className="flex h-44 flex-col items-center justify-center px-8 text-center">
                 <FolderOpen className={`h-7 w-7 ${darkMode ? 'text-gray-700' : 'text-gray-300'}`} />
                 <p className={`mt-3 text-xs font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>No indexed folders available</p>
-                <p className={`mt-1 max-w-sm text-[11px] leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
+                <p className={`mt-1 max-w-sm text-xs leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
                   Add a folder in Preferences, or create a Lyrics folder.
                 </p>
                 <button
                   type="button"
                   onClick={() => void handleCreateLyricsFolder()}
                   disabled={creatingLyricsFolder}
-                  className="mt-3 flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-blue-400 disabled:cursor-wait disabled:opacity-60"
+                  className="mt-3 flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-400 disabled:cursor-wait disabled:opacity-60"
                 >
                   {creatingLyricsFolder
                     ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -439,7 +439,7 @@ export default function FileSaveNavigatorModal() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[12px] font-semibold">{destination.name}</span>
-                        <span className={`mt-0.5 block truncate text-[10px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`} title={destination.path}>
+                        <span className={`mt-0.5 block truncate text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`} title={destination.path}>
                           {destination.detail} · {destination.path}
                         </span>
                       </span>
@@ -450,7 +450,7 @@ export default function FileSaveNavigatorModal() {
               </div>
             )}
             {error && (
-              <div className={`mt-2 rounded-xl border px-3 py-2 text-[11px] ${darkMode ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-red-200 bg-red-50 text-red-700'}`}>
+              <div className={`mt-2 rounded-xl border px-3 py-2 text-xs ${darkMode ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-red-200 bg-red-50 text-red-700'}`}>
                 {error}
               </div>
             )}
@@ -462,7 +462,7 @@ export default function FileSaveNavigatorModal() {
               data-native-save-option="true"
               onClick={useNativeDialog}
               disabled={creatingLyricsFolder || preparing}
-              className={`flex h-9 items-center gap-2 rounded-lg px-3 text-[11px] font-semibold disabled:cursor-wait disabled:opacity-50 ${darkMode ? 'text-gray-400 hover:bg-white/7 hover:text-gray-200' : 'text-gray-600 hover:bg-gray-200/70 hover:text-gray-900'}`}
+              className={`flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold disabled:cursor-wait disabled:opacity-50 ${darkMode ? 'text-gray-400 hover:bg-white/7 hover:text-gray-200' : 'text-gray-600 hover:bg-gray-200/70 hover:text-gray-900'}`}
             >
               <FolderOpen className="h-3.5 w-3.5" />
               Save in different folder…
@@ -472,7 +472,7 @@ export default function FileSaveNavigatorModal() {
                 <button
                   type="button"
                   onClick={() => { setOverwriteCandidate(null); nameInputRef.current?.focus(); }}
-                  className={`h-9 rounded-lg px-3 text-[11px] font-semibold ${darkMode ? 'text-gray-400 hover:bg-white/7' : 'text-gray-600 hover:bg-gray-200'}`}
+                  className={`h-9 rounded-lg px-3 text-xs font-semibold ${darkMode ? 'text-gray-400 hover:bg-white/7' : 'text-gray-600 hover:bg-gray-200'}`}
                 >
                   Cancel
                 </button>
@@ -481,7 +481,7 @@ export default function FileSaveNavigatorModal() {
                 type="button"
                 onClick={() => void submit({ overwrite: Boolean(overwriteCandidate) })}
                 disabled={!selectedDestination?.available || !fileName.trim() || preparing}
-                className={`flex h-9 min-w-28 items-center justify-center gap-2 rounded-lg px-4 text-[11px] font-semibold text-white disabled:opacity-45 ${overwriteCandidate ? 'bg-amber-600 hover:bg-amber-700' : 'bg-linear-to-r from-blue-500 to-violet-600 hover:from-blue-600 hover:to-violet-700'}`}
+                className={`flex h-9 min-w-28 items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold text-white disabled:opacity-45 ${overwriteCandidate ? 'bg-amber-600 hover:bg-amber-700' : 'bg-linear-to-r from-blue-500 to-violet-600 hover:from-blue-600 hover:to-violet-700'}`}
               >
                 {preparing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 {overwriteCandidate ? 'Replace file' : 'Save here'}
@@ -489,7 +489,7 @@ export default function FileSaveNavigatorModal() {
             </div>
           </footer>
           {overwriteCandidate && (
-            <div className={`shrink-0 border-t px-4 py-2 text-center text-[10px] font-semibold ${darkMode ? 'border-amber-500/20 bg-amber-500/10 text-amber-200' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+            <div className={`shrink-0 border-t px-4 py-2 text-center text-xs font-semibold ${darkMode ? 'border-amber-500/20 bg-amber-500/10 text-amber-200' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
               “{overwriteCandidate.fileName}” already exists in this folder. Replace it?
             </div>
           )}

@@ -13,7 +13,7 @@ const SettingRow = ({ title, description, children, disabled = false, mutedText 
   <div className={`flex items-center justify-between gap-5 py-2.5 ${disabled ? 'opacity-50' : ''}`}>
     <div className="min-w-0">
       <p className="text-xs font-medium text-gray-900 dark:text-gray-100">{title}</p>
-      {description && <p className={`mt-0.5 text-[10px] leading-relaxed ${mutedText}`}>{description}</p>}
+      {description && <p className={`mt-0.5 text-xs leading-relaxed ${mutedText}`}>{description}</p>}
     </div>
     <div className="shrink-0">{children}</div>
   </div>
@@ -47,7 +47,7 @@ const TimerDisplaySettingsModal = ({ displaySettings, onDraftChange, darkMode = 
           <LayoutPanelTop className="h-4 w-4 text-blue-500" />
           <div>
             <h3 className="text-xs font-semibold">Timer information</h3>
-            <p className={`mt-0.5 text-[10px] ${mutedText}`}>Keep the projected output focused on what operators need.</p>
+            <p className={`mt-0.5 text-xs ${mutedText}`}>Keep the projected output focused on what operators need.</p>
           </div>
         </div>
         <div className={`divide-y ${dividerClass}`}>
@@ -75,7 +75,7 @@ const TimerDisplaySettingsModal = ({ displaySettings, onDraftChange, darkMode = 
                 <SelectItem value="always">Always while a timer runs</SelectItem>
               </SelectContent>
             </Select>
-            <p className={`text-[10px] ${mutedText}`}>
+            <p className={`text-xs ${mutedText}`}>
               After time runs out, the display keeps flashing until the timer is reset.
             </p>
           </div>
@@ -93,7 +93,7 @@ const TimerDisplaySettingsModal = ({ displaySettings, onDraftChange, darkMode = 
           <Clock3 className="h-4 w-4 text-blue-500" />
           <div>
             <h3 className="text-xs font-semibold">Global clock</h3>
-            <p className={`mt-0.5 text-[10px] ${mutedText}`}>Configure the clock shown below the timer.</p>
+            <p className={`mt-0.5 text-xs ${mutedText}`}>Configure the clock shown below the timer.</p>
           </div>
         </div>
         <div className={`divide-y ${dividerClass}`}>
@@ -117,7 +117,7 @@ const TimerDisplaySettingsModal = ({ displaySettings, onDraftChange, darkMode = 
           <ArrowRightLeft className="h-4 w-4 text-blue-500" />
           <div>
             <h3 className="text-xs font-semibold">Timer and clock transition</h3>
-            <p className={`mt-0.5 text-[10px] ${mutedText}`}>Animate the switch between the global clock and an active timer. Select None for an instant change.</p>
+            <p className={`mt-0.5 text-xs ${mutedText}`}>Animate the switch between the global clock and an active timer. Select None for an instant change.</p>
           </div>
         </div>
         <div className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_160px]">

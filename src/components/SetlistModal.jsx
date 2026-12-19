@@ -584,28 +584,28 @@ const SetlistModal = () => {
       style={{ top: topMenuHeight }}>
       {/* Backdrop */}
       <div
-        className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
+        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
         onClick={closeModal}
       />
 
       {/* Modal */}
       <div className={`
-        relative flex min-h-0 w-full max-w-4xl flex-col mx-4 max-h-[90vh] rounded-2xl border shadow-2xl overflow-hidden
-        ${darkMode ? 'bg-gray-900 text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'}
-        md:mx-auto md:w-full md:max-w-3xl md:max-h-[80vh] md:rounded-2xl
+        relative flex min-h-0 w-full max-w-4xl flex-col mx-4 max-h-[90vh] rounded-xl border shadow-2xl overflow-hidden
+        ${darkMode ? 'bg-[#1c1c1f] text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'}
+        md:mx-auto md:w-full md:max-w-[clamp(48rem,42vw,56rem)] md:max-h-[86vh] md:rounded-xl
         sm:mx-2 sm:max-w-full sm:h-full sm:max-h-full sm:rounded-none
         transition-all duration-200 ease-out
-        ${(exiting || entering) ? 'opacity-0 translate-y-8 scale-95' : 'opacity-100 translate-y-0 scale-100'}
+        ${(exiting || entering) ? 'opacity-0 scale-[0.97]' : 'opacity-100 scale-100'}
         `}>
 
         {/* Fixed Header */}
         <div className={`
-          shrink-0 px-6 py-4 flex items-center justify-between gap-4
-          ${darkMode ? 'bg-slate-950/45' : 'bg-[#fafafa]'}
+          shrink-0 px-6 py-4 flex items-center justify-between gap-4 border-b
+          ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}
         `}>
           <div className="min-w-0">
-            <h2 className="truncate text-xl font-semibold">Setlist Manager</h2>
-            <p className={`mt-1 text-xs ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+            <h2 className="truncate text-base font-semibold leading-6">Setlist Manager</h2>
+            <p className={`mt-0.5 text-[13px] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
               Add up to {maxSetlistFiles} lyric files to setlist ({setlistFiles.length}/{maxSetlistFiles})
             </p>
           </div>
@@ -1047,7 +1047,7 @@ const SetlistItemCard = ({
           <div className="flex-1 min-w-0">
             <div className="flex min-w-0 items-center gap-2">
               {Number.isInteger(position) && position > 0 && (
-                <span className={`shrink-0 font-mono text-[11px] font-semibold tabular-nums ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+                <span className={`shrink-0 font-mono text-xs font-semibold tabular-nums ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
                   {String(position).padStart(2, '0')}
                 </span>
               )}
@@ -1055,7 +1055,7 @@ const SetlistItemCard = ({
                 {file.displayName}
               </h3>
               {isLoaded && (
-                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] ${isOutputOn
+                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.14em] ${isOutputOn
                   ? 'bg-red-600 text-white'
                   : darkMode ? 'bg-red-500/15 text-red-300' : 'bg-red-50 text-red-600'
                   }`}>

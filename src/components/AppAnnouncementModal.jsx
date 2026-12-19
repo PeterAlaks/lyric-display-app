@@ -23,7 +23,7 @@ export default function AppAnnouncementModal({ announcement, darkMode = false, m
 
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
         <div className="min-h-0 flex-1 overflow-y-auto pr-2">
-          <div className={`mb-2.5 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] ${darkMode ? 'text-violet-300' : 'text-violet-600'}`}>
+          <div className={`mb-2.5 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] ${darkMode ? 'text-violet-300' : 'text-violet-600'}`}>
             <span className={`inline-flex h-6 w-6 items-center justify-center rounded-lg ${darkMode ? 'bg-violet-400/10' : 'bg-violet-50'}`}>
               <BellRing className="h-3.5 w-3.5" aria-hidden />
             </span>

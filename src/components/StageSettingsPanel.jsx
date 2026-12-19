@@ -7,10 +7,27 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { ColorPicker } from "@/components/ui/color-picker";
 import { PaintPicker } from "@/components/ui/paint-picker";
 import useStageDisplayControls from '../hooks/OutputSettingsPanel/useStageDisplayControls';
-import { Type, Square, ScreenShare, ListMusic, ChevronRight, Languages, Palette, Power, TextAlignJustify, SquareMenu, Timer, GalleryVerticalEnd, ArrowRightLeft, Gauge, Save, BetweenVerticalEnd, ListIndentIncrease, Eye } from 'lucide-react';
+import { CircleHelp, Palette, Power, Save } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import FontSelect from './FontSelect';
-import { blurInputOnEnter, AdvancedCollapse, AdvancedToggle, FontSettingsRow, EmphasisRow, AlignmentRow, LabelWithIcon } from './OutputSettingsShared';
-import { Slider } from '@/components/ui/slider';
+import {
+  AlignmentRow,
+  DisclosureSetting,
+  EmphasisRow,
+  FontSettingsRow,
+  OutputSettingsGroup,
+  PanelHeader,
+  PanelToolbarButton,
+  PanelToolbarDivider,
+  SettingRow,
+  SpacingSliderRow,
+  blurInputOnEnter,
+  outputButtonClass,
+  outputFieldClass,
+  outputMenuClass,
+  outputSwatchClass,
+  outputTextClass,
+} from './OutputSettingsShared';
 import useToast from '../hooks/useToast';
 import { sanitizeIntegerInput } from '../utils/numberInput';
 import { MAX_STAGE_MESSAGES, MAX_STAGE_MESSAGE_LENGTH } from '../../shared/stageMessages.js';
@@ -131,49 +148,34 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
     }
   };
 
-  const customMessagePrimaryButtonClass = darkMode
-    ? 'h-9 border border-blue-500/35 bg-blue-500/15 px-3 text-xs font-semibold text-blue-100 shadow-none hover:border-blue-400/60 hover:bg-blue-500/25'
-    : 'h-9 border border-gray-900 bg-gray-900 px-3 text-xs font-semibold text-white shadow-none hover:bg-gray-800';
-  const customMessageSaveButtonClass = darkMode
-    ? 'h-8 border border-emerald-500/35 bg-emerald-500/15 px-2 text-xs font-semibold text-emerald-100 shadow-none hover:border-emerald-400/60 hover:bg-emerald-500/25'
-    : 'h-8 border border-gray-900 bg-gray-900 px-2 text-xs font-semibold text-white shadow-none hover:bg-gray-800';
-  const customMessageOutlineButtonClass = darkMode
-    ? 'h-9 border border-gray-700 bg-gray-800 px-3 text-xs font-semibold text-gray-200 shadow-none hover:border-gray-600 hover:bg-gray-700 hover:text-white'
-    : 'h-9 border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 shadow-none hover:bg-gray-100 hover:text-gray-900';
-  const customMessageSmallOutlineButtonClass = darkMode
-    ? 'h-8 border border-gray-600 bg-gray-700 px-2 text-xs font-semibold text-gray-200 shadow-none hover:border-gray-500 hover:bg-gray-600 hover:text-white'
-    : 'h-8 border border-gray-300 bg-white px-2 text-xs font-semibold text-gray-700 shadow-none hover:bg-gray-100 hover:text-gray-900';
-  const customMessageGhostButtonClass = darkMode
-    ? 'h-8 border border-transparent px-2 text-xs font-semibold text-gray-200 hover:bg-gray-500/45 hover:text-white'
-    : 'h-8 border border-transparent px-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 hover:text-gray-900';
-  const customMessageDangerButtonClass = darkMode
-    ? 'h-8 border border-transparent px-2 text-xs font-semibold text-red-200 hover:bg-red-500/15 hover:text-red-100'
-    : 'h-8 border border-transparent px-2 text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700';
+  const fieldClass = outputFieldClass(darkMode);
+  const menuClass = outputMenuClass(darkMode);
+  const smallButtonClass = cn(outputButtonClass(darkMode), 'h-8 px-2.5 text-[13px]');
+  const ghostButtonClass = cn(
+    'h-8 rounded-lg px-2.5 text-[13px] font-medium shadow-none',
+    darkMode ? 'text-gray-300 hover:bg-white/7 hover:text-white' : 'text-gray-600 hover:bg-black/4 hover:text-gray-900'
+  );
+  const dangerGhostButtonClass = cn(
+    'h-8 rounded-lg px-2.5 text-[13px] font-medium shadow-none',
+    darkMode ? 'text-red-300 hover:bg-red-500/15 hover:text-red-200' : 'text-red-600 hover:bg-red-50 hover:text-red-700'
+  );
 
-  const SettingsToggleRow = ({ label, checked, onChange, disabled, ariaLabel }) => (
-    <div className="flex items-center justify-between gap-3" data-output-setting-subrow>
-      <label className={`text-[13px] leading-5 whitespace-nowrap ${darkMode ? 'text-gray-200' : 'text-gray-700'} ${disabled ? 'opacity-50' : ''}`}>
-        {label}
-      </label>
-      <div className="flex items-center gap-3">
-        <span className={`text-[10px] leading-4 ${darkMode ? 'text-gray-300' : 'text-gray-600'} ${disabled ? 'opacity-50' : ''}`}>
-          {checked ? 'Enabled' : 'Disabled'}
-        </span>
-        <Switch
-          checked={checked}
-          onCheckedChange={onChange}
-          disabled={disabled}
-          aria-label={ariaLabel}
-          size="medium"
-          variant="control"
-        />
-      </div>
-    </div>
+  const SettingsToggleRow = ({ label, checked, onChange, disabled, ariaLabel, tooltip }) => (
+    <SettingRow sub label={label} tooltip={tooltip} darkMode={darkMode} disabled={disabled}>
+      <Switch
+        checked={checked}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        size="small"
+        variant="control"
+      />
+    </SettingRow>
   );
 
   const lineSections = [
     {
-      title: 'Live Line (Current)',
+      title: 'Live line',
       sizeKey: 'liveFontSize',
       colorKey: 'liveColor',
       boldKey: 'liveBold',
@@ -186,21 +188,19 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
       tooltip: 'Font size and color for current lyric line',
       alignTooltip: 'Text alignment for current line',
       extra: () => (
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="Color for translation lines in grouped lyrics" side="right">
-            <LabelWithIcon icon={Languages} text="Translation Colour" darkMode={darkMode} />
-          </Tooltip>
+        <SettingRow label="Translation colour" tooltip="Color for translation lines in grouped lyrics" darkMode={darkMode}>
           <ColorPicker
             value={settings.translationLineColor || '#FBBF24'}
             onChange={(val) => update('translationLineColor', val)}
             darkMode={darkMode}
-            className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}
+            aria-label="Translation colour"
+            className={outputSwatchClass(darkMode)}
           />
-        </div>
+        </SettingRow>
       )
     },
     {
-      title: 'Next Line (Upcoming)',
+      title: 'Next line',
       settingsToggleKey: 'showNextLine',
       sizeKey: 'nextFontSize',
       colorKey: 'nextColor',
@@ -214,35 +214,28 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
       tooltip: 'Font size and color for upcoming lyric line',
       alignTooltip: 'Text alignment for upcoming line',
       extra: ({ sectionDisabled }) => (
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="Show arrow indicator before upcoming line" side="right">
-            <LabelWithIcon icon={ChevronRight} text="Arrow" darkMode={darkMode} />
-          </Tooltip>
-          <div className="flex items-center gap-2 justify-end w-full">
-            <span className={`text-[10px] leading-4 ${darkMode ? 'text-gray-300' : 'text-gray-600'} ${sectionDisabled ? 'opacity-50' : ''}`}>
-              {settings.showNextArrow ? 'Enabled' : 'Disabled'}
-            </span>
-            <Switch
-              checked={settings.showNextArrow}
-              onCheckedChange={(checked) => update('showNextArrow', checked)}
-              disabled={sectionDisabled}
-              aria-label="Toggle show arrow"
-              size="medium"
-              variant="control"
-            />
-            <ColorPicker
-              value={settings.nextArrowColor}
-              onChange={(val) => update('nextArrowColor', val)}
-              disabled={sectionDisabled}
-              darkMode={darkMode}
-              className={`${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'} ${sectionDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-            />
-          </div>
-        </div>
+        <SettingRow label="Arrow" tooltip="Show arrow indicator before upcoming line" darkMode={darkMode} disabled={sectionDisabled}>
+          <Switch
+            checked={settings.showNextArrow}
+            onCheckedChange={(checked) => update('showNextArrow', checked)}
+            disabled={sectionDisabled}
+            aria-label="Toggle show arrow"
+            size="small"
+            variant="control"
+          />
+          <ColorPicker
+            value={settings.nextArrowColor}
+            onChange={(val) => update('nextArrowColor', val)}
+            disabled={sectionDisabled}
+            darkMode={darkMode}
+            aria-label="Arrow colour"
+            className={outputSwatchClass(darkMode)}
+          />
+        </SettingRow>
       )
     },
     {
-      title: 'Previous Line',
+      title: 'Previous line',
       settingsToggleKey: 'showPrevLine',
       sizeKey: 'prevFontSize',
       colorKey: 'prevColor',
@@ -264,793 +257,681 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
     const extraContent = typeof section.extra === 'function'
       ? section.extra({ sectionDisabled })
       : section.extra;
+    const lineName = section.title.toLowerCase();
 
     return (
-      <div className="space-y-2">
-        <h4 className={`stage-settings-section-title ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>{section.title}</h4>
-
+      <OutputSettingsGroup key={section.title} title={section.title} darkMode={darkMode}>
         {section.settingsToggleKey && (
-          <div className="flex items-center justify-between gap-4" data-output-setting-row>
-            <Tooltip
-              content={`Show or hide the ${section.title.toLowerCase()} and its styling on stage output`}
-              side="right"
-            >
-              <LabelWithIcon
-                icon={Eye}
-                text={section.settingsToggleKey === 'showNextLine' ? 'Show Next Line' : 'Show Previous Line'}
-                darkMode={darkMode}
-              />
-            </Tooltip>
-            <div className="flex items-center gap-3 justify-end w-full">
-              <span className={`text-[10px] leading-4 ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-                {sectionEnabled ? 'Enabled' : 'Disabled'}
-              </span>
-              <Switch
-                checked={sectionEnabled}
-                onCheckedChange={(checked) => update(section.settingsToggleKey, checked)}
-                aria-label={`Toggle ${section.settingsToggleKey === 'showNextLine' ? 'next line' : 'previous line'} visibility`}
-                size="medium"
-                variant="control"
-              />
-            </div>
-          </div>
+          <SettingRow
+            label={`Show ${lineName}`}
+            tooltip={`Show or hide the ${lineName} and its styling on stage output`}
+            darkMode={darkMode}
+          >
+            <Switch
+              checked={sectionEnabled}
+              onCheckedChange={(checked) => update(section.settingsToggleKey, checked)}
+              aria-label={`Toggle ${lineName} visibility`}
+              size="small"
+              variant="control"
+            />
+          </SettingRow>
         )}
 
-        <div className={`space-y-2 ${sectionDisabled ? 'opacity-50' : ''}`} aria-disabled={sectionDisabled}>
-          <FontSettingsRow
-            darkMode={darkMode}
-            sizeValue={settings[section.sizeKey]}
-            colorValue={settings[section.colorKey]}
-            onSizeChange={(val) => update(section.sizeKey, val)}
-            onColorChange={(val) => update(section.colorKey, val)}
-            minSize={24}
-            maxSize={200}
-            tooltip={section.tooltip}
-            disabled={sectionDisabled}
-          />
+        <FontSettingsRow
+          darkMode={darkMode}
+          sizeValue={settings[section.sizeKey]}
+          colorValue={settings[section.colorKey]}
+          onSizeChange={(val) => update(section.sizeKey, val)}
+          onColorChange={(val) => update(section.colorKey, val)}
+          minSize={24}
+          maxSize={200}
+          tooltip={section.tooltip}
+          disabled={sectionDisabled}
+        />
 
-          <EmphasisRow
-            darkMode={darkMode}
-            LabelWithIcon={LabelWithIcon}
-            icon={SquareMenu}
-            boldValue={settings[section.boldKey]}
-            italicValue={settings[section.italicKey]}
-            underlineValue={settings[section.underlineKey]}
-            allCapsValue={settings[section.allCapsKey]}
-            onBoldChange={(val) => update(section.boldKey, val)}
-            onItalicChange={(val) => update(section.italicKey, val)}
-            onUnderlineChange={(val) => update(section.underlineKey, val)}
-            onAllCapsChange={(val) => update(section.allCapsKey, val)}
-            disabled={sectionDisabled}
-          />
+        <EmphasisRow
+          darkMode={darkMode}
+          boldValue={settings[section.boldKey]}
+          italicValue={settings[section.italicKey]}
+          underlineValue={settings[section.underlineKey]}
+          allCapsValue={settings[section.allCapsKey]}
+          onBoldChange={(val) => update(section.boldKey, val)}
+          onItalicChange={(val) => update(section.italicKey, val)}
+          onUnderlineChange={(val) => update(section.underlineKey, val)}
+          onAllCapsChange={(val) => update(section.allCapsKey, val)}
+          disabled={sectionDisabled}
+        />
 
-          <AlignmentRow
-            darkMode={darkMode}
-            LabelWithIcon={LabelWithIcon}
-            icon={TextAlignJustify}
-            value={settings[section.alignKey]}
-            onChange={(val) => update(section.alignKey, val)}
-            tooltip={section.alignTooltip || 'Text alignment'}
-            disabled={sectionDisabled}
-          />
+        <AlignmentRow
+          darkMode={darkMode}
+          value={settings[section.alignKey]}
+          onChange={(val) => update(section.alignKey, val)}
+          tooltip={section.alignTooltip || 'Text alignment'}
+          disabled={sectionDisabled}
+        />
 
-          {/* Letter Spacing */}
-          <div className="flex items-center justify-between gap-4" data-output-setting-row>
-            <Tooltip content="Adjust letter spacing (-5 to 20 pixels)" side="right">
-              <LabelWithIcon icon={BetweenVerticalEnd} text="Letter Spacing" darkMode={darkMode} />
-            </Tooltip>
-            <div className="flex items-center gap-2">
-              <Slider
-                min={-5}
-                max={20}
-                step={0.5}
-                value={[settings[section.letterSpacingKey] ?? 0]}
-                onValueChange={([val]) => update(section.letterSpacingKey, val)}
-                disabled={sectionDisabled}
-                className="w-24"
-              />
-              <Input
-                type="number"
-                value={settings[section.letterSpacingKey] ?? 0}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!isNaN(val)) {
-                    update(section.letterSpacingKey, Math.min(20, Math.max(-5, val)));
-                  }
-                }}
-                onKeyDown={blurInputOnEnter}
-                min="-5"
-                max="20"
-                step="0.5"
-                disabled={sectionDisabled}
-                className={`w-20 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-              />
-            </div>
-          </div>
+        <SpacingSliderRow
+          darkMode={darkMode}
+          label="Letter spacing"
+          tooltip="Adjust letter spacing (-5 to 20 pixels)"
+          value={settings[section.letterSpacingKey] ?? 0}
+          min={-5}
+          max={20}
+          sliderStep={0.5}
+          inputStep={0.5}
+          onChange={(val) => update(section.letterSpacingKey, val)}
+          disabled={sectionDisabled}
+        />
 
-          <div className="flex items-center justify-between gap-4" data-output-setting-row>
-            <Tooltip content="Adjust line spacing (0.8 to 3.0)" side="right">
-              <LabelWithIcon icon={ListIndentIncrease} text="Line Spacing" darkMode={darkMode} />
-            </Tooltip>
-            <div className="flex items-center gap-2">
-              <Slider
-                min={0.8}
-                max={3}
-                step={0.01}
-                value={[settings[section.lineSpacingKey] ?? 1]}
-                onValueChange={([val]) => update(section.lineSpacingKey, val)}
-                disabled={sectionDisabled}
-                className="w-24"
-              />
-              <Input
-                type="number"
-                value={settings[section.lineSpacingKey] ?? 1}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!isNaN(val)) {
-                    update(section.lineSpacingKey, Math.min(3, Math.max(0.8, val)));
-                  }
-                }}
-                onKeyDown={blurInputOnEnter}
-                min="0.8"
-                max="3"
-                step="0.1"
-                disabled={sectionDisabled}
-                className={`w-20 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-              />
-            </div>
-          </div>
+        <SpacingSliderRow
+          darkMode={darkMode}
+          label="Line spacing"
+          tooltip="Adjust line spacing (0.8 to 3.0)"
+          value={settings[section.lineSpacingKey] ?? 1}
+          min={0.8}
+          max={3}
+          sliderStep={0.01}
+          inputStep={0.1}
+          onChange={(val) => update(section.lineSpacingKey, val)}
+          disabled={sectionDisabled}
+        />
 
-          {extraContent}
-        </div>
-      </div>
+        {extraContent}
+      </OutputSettingsGroup>
     );
   };
 
+  const openNdiSettings = async () => {
+    const status = await window.electronAPI?.ndi?.checkInstalled();
+    if (!status?.installed) {
+      showToast({
+        title: 'NDI Unavailable',
+        message: 'Download the NDI companion to enable broadcasting.',
+        variant: 'info',
+        duration: 8000,
+        actions: [{
+          label: 'Download',
+          onClick: () => {
+            showModal({
+              title: 'Preferences',
+              component: 'UserPreferences',
+              variant: 'info',
+              size: 'lg',
+              customLayout: true,
+              initialCategory: 'ndi',
+              actions: []
+            });
+          }
+        }]
+      });
+      return;
+    }
+    showModal({
+      title: 'NDI Output Settings',
+      headerDescription: 'Configure NDI broadcast for Stage Display',
+      component: 'NdiOutputSettings',
+      variant: 'info',
+      size: 'lg',
+      outputKey: 'stage',
+      customLayout: true,
+      dismissLabel: 'Close',
+    });
+  };
+
+  const openSaveTemplate = () => {
+    showModal({
+      title: 'Save as Template',
+      headerDescription: 'Save your current stage display settings as a reusable template',
+      component: 'SaveTemplate',
+      variant: 'info',
+      size: 'sm',
+      actions: [],
+      templateType: 'stage',
+      settings: settings,
+      onSave: (template) => {
+        showToast({
+          title: 'Template Saved',
+          message: `"${template.name}" has been saved successfully`,
+          variant: 'success',
+        });
+      }
+    });
+  };
+
+  const openTemplates = () => {
+    showModal({
+      title: 'Choose a stage display look',
+      headerDescription: 'Preview a layout, then apply it to the Stage Display',
+      component: 'StageTemplates',
+      variant: 'info',
+      size: 'xl',
+      icon: <Palette className="h-6 w-6" />,
+      customLayout: true,
+      actions: [],
+      onApplyTemplate: (template) => {
+        applySettings(template.settings);
+        showToast({
+          title: 'Template Applied',
+          message: `${template.title} template has been applied successfully`,
+          variant: 'success',
+        });
+      }
+    });
+  };
+
+  const openHelp = () => {
+    showModal({
+      title: 'Stage Display Help',
+      component: 'StageDisplayHelp',
+      variant: 'info',
+      size: 'large',
+      dismissLabel: 'Got it'
+    });
+  };
+
+  const timerActive = timerRunning && !timerPaused;
+
   return (
     <div className="stage-settings-panel" data-theme={darkMode ? 'dark' : 'light'} onKeyDown={blurInputOnEnter}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <h3 className={`text-xs font-medium uppercase leading-5 tracking-wide ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-          Stage Settings
-        </h3>
-
-        <div className="flex items-center gap-1.5">
-          {/* Toggle Output Button */}
-          <Tooltip content={isOutputEnabled ? "Turn off Stage Display" : "Turn on Stage Display"} side="bottom">
-            <button
-              onClick={handleToggleOutput}
-              className={`p-1.5 rounded-lg transition-colors ${!isOutputEnabled
-                ? darkMode
-                  ? 'bg-red-600/80 text-white hover:bg-red-600'
-                  : 'bg-red-500 text-white hover:bg-red-600'
-                : darkMode
-                  ? 'hover:bg-gray-700 text-gray-400 hover:text-gray-200'
-                  : 'hover:bg-gray-100 text-gray-500 hover:text-gray-700'
-                }`}
-            >
-              <Power className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-
-          {/* NDI Button */}
-          <Tooltip content="NDI Broadcasting" side="bottom">
-            <button
-              onClick={async () => {
-                const status = await window.electronAPI?.ndi?.checkInstalled();
-                if (!status?.installed) {
-                  showToast({
-                    title: 'NDI Unavailable',
-                    message: 'Download the NDI companion to enable broadcasting.',
-                    variant: 'info',
-                    duration: 8000,
-                    actions: [{
-                      label: 'Download',
-                      onClick: () => {
-                        showModal({
-                          title: 'Preferences',
-                          component: 'UserPreferences',
-                          variant: 'info',
-                          size: 'lg',
-                          customLayout: true,
-                          initialCategory: 'ndi',
-                          actions: []
-                        });
-                      }
-                    }]
-                  });
-                  return;
-                }
-                showModal({
-                  title: 'NDI Output Settings',
-                  headerDescription: 'Configure NDI broadcast for Stage Display',
-                  component: 'NdiOutputSettings',
-                  variant: 'info',
-                  size: 'lg',
-                  outputKey: 'stage',
-                  customLayout: true,
-                  dismissLabel: 'Close',
-                });
-              }}
-              className={`px-1.5 rounded-lg transition-colors text-[12px] leading-none ${darkMode
-                ? 'hover:bg-gray-700 text-gray-400 hover:text-gray-200'
-                : 'hover:bg-gray-100 text-gray-500 hover:text-gray-700'
-                }`}
-              style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, height: 28 }}
-            >
-              NDI
-            </button>
-          </Tooltip>
-
-          {/* Save as Template button */}
-          <Tooltip content="Save current settings as a reusable template" side="bottom">
-            <button
-              onClick={() => {
-                showModal({
-                  title: 'Save as Template',
-                  headerDescription: 'Save your current stage display settings as a reusable template',
-                  component: 'SaveTemplate',
-                  variant: 'info',
-                  size: 'sm',
-                  actions: [],
-                  templateType: 'stage',
-                  settings: settings,
-                  onSave: (template) => {
-                    showToast({
-                      title: 'Template Saved',
-                      message: `"${template.name}" has been saved successfully`,
-                      variant: 'success',
-                    });
-                  }
-                });
-              }}
-              className={`p-1.5 rounded-lg transition-colors ${darkMode
-                ? 'hover:bg-gray-700 text-gray-400 hover:text-gray-200'
-                : 'hover:bg-gray-100 text-gray-500 hover:text-gray-700'
-                }`}
-            >
-              <Save className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-
-          {/* Templates trigger button */}
-          <Tooltip content="Choose from professionally designed stage display templates" side="bottom">
-            <button
-              onClick={() => {
-                showModal({
-                  title: 'Choose a stage display look',
-                  headerDescription: 'Preview a layout, then apply it to the Stage Display',
-                  component: 'StageTemplates',
-                  variant: 'info',
-                  size: 'xl',
-                  icon: <Palette className="h-6 w-6" />,
-                  customLayout: true,
-                  actions: [],
-                  onApplyTemplate: (template) => {
-                    applySettings(template.settings);
-                    showToast({
-                      title: 'Template Applied',
-                      message: `${template.title} template has been applied successfully`,
-                      variant: 'success',
-                    });
-                  }
-                });
-              }}
-              className={`p-1.5 rounded-lg transition-colors ${darkMode
-                ? 'hover:bg-gray-700 text-gray-400 hover:text-gray-200'
-                : 'hover:bg-gray-100 text-gray-500 hover:text-gray-700'
-                }`}
-            >
-              <Palette className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-
-          {/* Help trigger button */}
-          <Tooltip content="Stage Settings Help" side="bottom">
-            <button
-              onClick={() => {
-                showModal({
-                  title: 'Stage Display Help',
-                  headerDescription: 'Configure your stage display for performers and worship leaders',
-                  component: 'StageDisplayHelp',
-                  variant: 'info',
-                  size: 'large',
-                  dismissLabel: 'Got it'
-                });
-              }}
-              className={`p-1.5 rounded-lg transition-colors ${darkMode
-                ? 'hover:bg-gray-700 text-gray-400 hover:text-gray-200'
-                : 'hover:bg-gray-100 text-gray-500 hover:text-gray-700'
-                }`}
-            >
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </button>
-          </Tooltip>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-      {/* Font Style */}
-      <div className="flex items-center justify-between gap-4" data-output-setting-row>
-        <Tooltip content="Select font family for stage display" side="right">
-          <LabelWithIcon icon={Type} text="Font Style" darkMode={darkMode} />
+      <PanelHeader darkMode={darkMode} title="Stage">
+        <Tooltip content={isOutputEnabled ? "Turn off Stage Display" : "Turn on Stage Display"} side="bottom">
+          <PanelToolbarButton
+            darkMode={darkMode}
+            tone={isOutputEnabled ? 'default' : 'alert'}
+            onClick={handleToggleOutput}
+            aria-label={isOutputEnabled ? 'Turn off Stage Display' : 'Turn on Stage Display'}
+            aria-pressed={!isOutputEnabled}
+          >
+            <Power />
+          </PanelToolbarButton>
         </Tooltip>
-        <FontSelect
-          value={settings.fontStyle}
-          onChange={(val) => update('fontStyle', val)}
-          darkMode={darkMode}
-          triggerClassName="w-full"
-          containerClassName="relative w-full"
-        />
-      </div>
 
-      {/* Background */}
-      <div data-output-setting-group data-expanded={backgroundAdvancedExpanded}>
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="Set background color or gradient for stage display" side="right">
-            <LabelWithIcon icon={Square} text="Background" darkMode={darkMode} />
-          </Tooltip>
-          <div className="flex items-center gap-2 justify-end w-full">
-            <Tooltip content={(backgroundAdvancedExpanded ? "Hide" : "Show") + " advanced settings"} side="top">
-              <AdvancedToggle
-                expanded={backgroundAdvancedExpanded}
-                onToggle={() => setBackgroundAdvancedExpanded(!backgroundAdvancedExpanded)}
-                darkMode={darkMode}
-                ariaLabel="Toggle background advanced settings"
-              />
-            </Tooltip>
-            <PaintPicker
-              value={settings.backgroundPaint}
-              fallbackColor={settings.backgroundColor ?? '#000000'}
-              onChange={(val) => {
-                applySettings({
-                  backgroundPaint: val,
-                  ...(val?.type === 'solid' ? { backgroundColor: val.color } : {}),
-                });
-              }}
+        <Tooltip content="NDI Broadcasting" side="bottom">
+          <PanelToolbarButton
+            darkMode={darkMode}
+            onClick={openNdiSettings}
+            aria-label="NDI broadcasting"
+            className="text-[11px] font-bold tracking-wide"
+          >
+            NDI
+          </PanelToolbarButton>
+        </Tooltip>
+
+        <PanelToolbarDivider darkMode={darkMode} />
+
+        <Tooltip content="Save current settings as a reusable template" side="bottom">
+          <PanelToolbarButton darkMode={darkMode} onClick={openSaveTemplate} aria-label="Save as template">
+            <Save />
+          </PanelToolbarButton>
+        </Tooltip>
+
+        <Tooltip content="Choose from professionally designed stage display templates" side="bottom">
+          <PanelToolbarButton darkMode={darkMode} onClick={openTemplates} aria-label="Stage templates">
+            <Palette />
+          </PanelToolbarButton>
+        </Tooltip>
+
+        <Tooltip content="Stage Settings Help" side="bottom">
+          <PanelToolbarButton darkMode={darkMode} onClick={openHelp} aria-label="Stage settings help">
+            <CircleHelp />
+          </PanelToolbarButton>
+        </Tooltip>
+      </PanelHeader>
+
+      <div className="space-y-6">
+        <OutputSettingsGroup darkMode={darkMode}>
+          <SettingRow
+            label="Font"
+            tooltip="Select font family for stage display"
+            darkMode={darkMode}
+            controlsClassName="w-56 min-w-0 shrink"
+          >
+            <FontSelect
+              value={settings.fontStyle}
+              onChange={(val) => update('fontStyle', val)}
               darkMode={darkMode}
-              className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}
+              triggerClassName={cn('w-full rounded-lg', outputTextClass)}
+              containerClassName="relative w-full"
             />
-          </div>
-        </div>
+          </SettingRow>
 
-        <AdvancedCollapse expanded={backgroundAdvancedExpanded} openMarginTop={0}>
-          <SettingsToggleRow
-            label="Clear Empty Lyrics Screen"
-            checked={settings.clearEmptyLyricsScreen || false}
-            onChange={(checked) => update('clearEmptyLyricsScreen', checked)}
-            ariaLabel="Toggle clear empty lyrics screen"
-          />
-        </AdvancedCollapse>
-      </div>
-
-      <div data-output-setting-group data-expanded={upcomingSongAdvancedExpanded}>
-        {/* Upcoming Song */}
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="Configure upcoming song display mode" side="right">
-            <LabelWithIcon icon={ListMusic} text="Upcoming Song" darkMode={darkMode} />
-          </Tooltip>
-          <div className="flex items-center gap-2 justify-end w-full">
-            <Tooltip content={(upcomingSongAdvancedExpanded ? "Hide" : "Show") + " advanced settings"} side="top">
-              <AdvancedToggle
-                expanded={upcomingSongAdvancedExpanded}
-                onToggle={() => setUpcomingSongAdvancedExpanded(!upcomingSongAdvancedExpanded)}
+          <DisclosureSetting
+            expanded={backgroundAdvancedExpanded}
+            darkMode={darkMode}
+            row={(
+              <SettingRow
+                label="Background"
+                tooltip="Set background color or gradient for stage display"
                 darkMode={darkMode}
-                ariaLabel="Toggle upcoming song advanced settings"
-              />
-            </Tooltip>
-            <Select
-              value={settings.upcomingSongMode || 'automatic'}
-              onValueChange={(val) => update('upcomingSongMode', val)}
-            >
-              <SelectTrigger className={`w-35 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}>
-                <SelectItem value="automatic">Automatic</SelectItem>
-                <SelectItem value="custom">Custom</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        {/* Upcoming Song Advanced Settings Row */}
-        <AdvancedCollapse expanded={upcomingSongAdvancedExpanded} openMarginTop={0}>
-          <div className="space-y-0">
-            {/* Custom Name Input with OK Button */}
-            <div className="flex items-center justify-between gap-2" data-output-setting-subrow>
-              <label className={`text-[13px] leading-5 whitespace-nowrap ${darkMode ? 'text-gray-200' : 'text-gray-700'} ${settings.upcomingSongMode !== 'custom' ? 'opacity-50' : ''}`}>
-                Custom Name
-              </label>
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-                <Input
-                  type="text"
-                  value={customUpcomingSongName}
-                  onChange={(e) => handleCustomUpcomingSongNameChange(e.target.value)}
-                  placeholder="Enter song name..."
-                  disabled={settings.upcomingSongMode !== 'custom'}
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter' && hasUnsavedUpcomingSongName && settings.upcomingSongMode === 'custom') {
-                      handleConfirmUpcomingSongName();
-                    }
+                disclosure={{
+                  expanded: backgroundAdvancedExpanded,
+                  onToggle: () => setBackgroundAdvancedExpanded(!backgroundAdvancedExpanded),
+                }}
+              >
+                <PaintPicker
+                  value={settings.backgroundPaint}
+                  fallbackColor={settings.backgroundColor ?? '#000000'}
+                  onChange={(val) => {
+                    applySettings({
+                      backgroundPaint: val,
+                      ...(val?.type === 'solid' ? { backgroundColor: val.color } : {}),
+                    });
                   }}
-                  className={`min-w-0 flex-1 text-xs placeholder:text-[11px] ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'} ${settings.upcomingSongMode !== 'custom' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  darkMode={darkMode}
+                  aria-label="Stage background fill"
+                  className={outputSwatchClass(darkMode)}
                 />
-                {hasUnsavedUpcomingSongName && settings.upcomingSongMode === 'custom' && (
-                  <Button
-                    size="sm"
-                    onClick={handleConfirmUpcomingSongName}
-                    className={`${darkMode ? 'bg-green-600 hover:bg-green-700' : 'bg-green-500 hover:bg-green-600'} text-white px-3 py-1 h-9`}
-                  >
-                    OK
-                  </Button>
-                )}
-              </div>
-            </div>
+              </SettingRow>
+            )}
+          >
+            <SettingsToggleRow
+              label="Clear empty lyrics screen"
+              checked={settings.clearEmptyLyricsScreen || false}
+              onChange={(checked) => update('clearEmptyLyricsScreen', checked)}
+              ariaLabel="Toggle clear empty lyrics screen"
+            />
+          </DisclosureSetting>
+
+          <DisclosureSetting
+            expanded={upcomingSongAdvancedExpanded}
+            darkMode={darkMode}
+            row={(
+              <SettingRow
+                label="Upcoming song"
+                tooltip="Configure upcoming song display mode"
+                darkMode={darkMode}
+                disclosure={{
+                  expanded: upcomingSongAdvancedExpanded,
+                  onToggle: () => setUpcomingSongAdvancedExpanded(!upcomingSongAdvancedExpanded),
+                }}
+              >
+                <Select
+                  value={settings.upcomingSongMode || 'automatic'}
+                  onValueChange={(val) => update('upcomingSongMode', val)}
+                >
+                  <SelectTrigger className={cn('w-36', fieldClass)} aria-label="Upcoming song mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className={menuClass}>
+                    <SelectItem value="automatic">Automatic</SelectItem>
+                    <SelectItem value="custom">Custom</SelectItem>
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+            )}
+          >
+            <SettingRow
+              sub
+              label="Custom name"
+              darkMode={darkMode}
+              disabled={settings.upcomingSongMode !== 'custom'}
+              controlsClassName="w-52 min-w-0 shrink"
+            >
+              <Input
+                type="text"
+                value={customUpcomingSongName}
+                onChange={(e) => handleCustomUpcomingSongNameChange(e.target.value)}
+                placeholder="Song name"
+                disabled={settings.upcomingSongMode !== 'custom'}
+                onKeyPress={(e) => {
+                  if (e.key === 'Enter' && hasUnsavedUpcomingSongName && settings.upcomingSongMode === 'custom') {
+                    handleConfirmUpcomingSongName();
+                  }
+                }}
+                aria-label="Custom upcoming song name"
+                className={cn('min-w-0 flex-1', fieldClass)}
+              />
+              {hasUnsavedUpcomingSongName && settings.upcomingSongMode === 'custom' && (
+                <Button
+                  size="sm"
+                  onClick={handleConfirmUpcomingSongName}
+                  className={cn('h-9 rounded-lg bg-green-600 px-3 text-white shadow-none hover:bg-green-700', outputTextClass)}
+                >
+                  OK
+                </Button>
+              )}
+            </SettingRow>
 
             <SettingsToggleRow
-              label="Send Full Screen"
+              label="Send full screen"
               checked={settings.upcomingSongFullScreen || false}
               onChange={(checked) => handleFullScreenToggle('upcomingSong', checked)}
               disabled={settings.timerFullScreen || settings.customMessagesFullScreen}
               ariaLabel="Toggle upcoming song full screen"
             />
-          </div>
-        </AdvancedCollapse>
-      </div>
+          </DisclosureSetting>
+        </OutputSettingsGroup>
 
-      {lineSections.map((section) => (
-        <React.Fragment key={section.title}>
-          {renderLineSection(section)}
-        </React.Fragment>
-      ))}
+        {lineSections.map(renderLineSection)}
 
-      {/* Song Info Settings */}
-      <h4 className={`stage-settings-section-title ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>Top Bar</h4>
-
-      <FontSettingsRow
-        darkMode={darkMode}
-        sizeValue={settings.currentSongSize}
-        colorValue={settings.currentSongColor}
-        onSizeChange={(val) => update('currentSongSize', val)}
-        onColorChange={(val) => update('currentSongColor', val)}
-        minSize={12}
-        maxSize={48}
-        label="Current Song"
-        tooltip="Font size and color for current song name"
-      />
-
-      <FontSettingsRow
-        darkMode={darkMode}
-        sizeValue={settings.upcomingSongSize}
-        colorValue={settings.upcomingSongColor}
-        onSizeChange={(val) => update('upcomingSongSize', val)}
-        onColorChange={(val) => update('upcomingSongColor', val)}
-        minSize={12}
-        maxSize={48}
-        label="Upcoming Song"
-        tooltip="Font size and color for upcoming song name"
-      />
-
-      {/* Bottom Bar Settings */}
-      <h4 className={`stage-settings-section-title ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>Bottom Bar</h4>
-
-      <div className="flex items-center justify-between gap-4" data-output-setting-row>
-        <Tooltip content="Display current real-world time" side="right">
-          <LabelWithIcon icon={ScreenShare} text="Show Time" darkMode={darkMode} />
-        </Tooltip>
-        <div className="flex items-center gap-3 justify-end w-full">
-          <span className={`text-[10px] leading-4 ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-            {settings.showTime ? 'Enabled' : 'Disabled'}
-          </span>
-          <Switch
-            checked={settings.showTime}
-            onCheckedChange={(checked) => update('showTime', checked)}
-            aria-label="Toggle show time"
-            size="medium"
-            variant="control"
+        <OutputSettingsGroup title="Top bar" darkMode={darkMode}>
+          <FontSettingsRow
+            darkMode={darkMode}
+            sizeValue={settings.currentSongSize}
+            colorValue={settings.currentSongColor}
+            onSizeChange={(val) => update('currentSongSize', val)}
+            onColorChange={(val) => update('currentSongColor', val)}
+            minSize={12}
+            maxSize={48}
+            label="Current song"
+            tooltip="Font size and color for current song name"
           />
-        </div>
-      </div>
 
-      <div data-output-setting-group data-expanded={timerAdvancedExpanded}>
-        {/* Timer Controls */}
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="Set countdown timer duration in minutes" side="right">
-            <LabelWithIcon icon={Timer} text="Countdown Timer" darkMode={darkMode} />
-          </Tooltip>
-          <div className="flex items-center gap-2 justify-end">
-            <Tooltip content={(timerAdvancedExpanded ? "Hide" : "Show") + " advanced settings"} side="top">
-              <AdvancedToggle
-                expanded={timerAdvancedExpanded}
-                onToggle={() => setTimerAdvancedExpanded(!timerAdvancedExpanded)}
-                darkMode={darkMode}
-                ariaLabel="Toggle timer advanced settings"
-              />
-            </Tooltip>
-            <Input
-              type="number"
-              value={timerDuration}
-              onChange={(e) => handleTimerDurationChange(e.target.value)}
-              min="0"
-              max="180"
-              placeholder="Minutes"
-              disabled={timerRunning}
-              className={`w-24 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'} ${timerRunning ? 'opacity-60 cursor-not-allowed' : ''}`}
+          <FontSettingsRow
+            darkMode={darkMode}
+            sizeValue={settings.upcomingSongSize}
+            colorValue={settings.upcomingSongColor}
+            onSizeChange={(val) => update('upcomingSongSize', val)}
+            onColorChange={(val) => update('upcomingSongColor', val)}
+            minSize={12}
+            maxSize={48}
+            label="Upcoming song"
+            tooltip="Font size and color for upcoming song name"
+          />
+        </OutputSettingsGroup>
+
+        <OutputSettingsGroup title="Bottom bar" darkMode={darkMode}>
+          <SettingRow label="Show time" tooltip="Display current real-world time" darkMode={darkMode}>
+            <Switch
+              checked={settings.showTime}
+              onCheckedChange={(checked) => update('showTime', checked)}
+              aria-label="Toggle show time"
+              size="small"
+              variant="control"
             />
-          </div>
-        </div>
+          </SettingRow>
 
-        {/* Timer Advanced Settings Row */}
-        <AdvancedCollapse expanded={timerAdvancedExpanded} openMarginTop={0}>
-          <div className="space-y-0">
+          <DisclosureSetting
+            expanded={timerAdvancedExpanded}
+            darkMode={darkMode}
+            row={(
+              <SettingRow
+                label="Countdown (min)"
+                tooltip="Set countdown timer duration in minutes"
+                darkMode={darkMode}
+                disclosure={{
+                  expanded: timerAdvancedExpanded,
+                  onToggle: () => setTimerAdvancedExpanded(!timerAdvancedExpanded),
+                }}
+              >
+                <Input
+                  type="number"
+                  value={timerDuration}
+                  onChange={(e) => handleTimerDurationChange(e.target.value)}
+                  min="0"
+                  max="180"
+                  placeholder="Minutes"
+                  disabled={timerRunning}
+                  aria-label="Countdown minutes"
+                  className={cn('w-24', fieldClass)}
+                />
+              </SettingRow>
+            )}
+          >
             <SettingsToggleRow
-              label="Send Full Screen"
+              label="Send full screen"
               checked={settings.timerFullScreen || false}
               onChange={(checked) => handleFullScreenToggle('timer', checked)}
               disabled={settings.upcomingSongFullScreen || settings.customMessagesFullScreen}
               ariaLabel="Toggle timer full screen"
             />
-          </div>
-        </AdvancedCollapse>
-      </div>
+          </DisclosureSetting>
 
-      {/* Timer Control Buttons Row */}
-      <div className="flex items-center justify-between gap-4" data-output-setting-row>
-        {/* Left: Timer Display */}
-        <div className={`flex items-center justify-center px-4 py-2 rounded-lg min-w-30 ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}>
-          <div className={`text-xl font-mono font-bold ${timerRunning && !timerPaused ? (darkMode ? 'text-green-400' : 'text-green-600') : (darkMode ? 'text-gray-400' : 'text-gray-500')}`}>
-            <StageTimerValue
-              timerRunning={timerRunning}
-              timerPaused={timerPaused}
-              timerEndTime={timerEndTime}
-              pausedRemainingMs={pausedRemainingMs}
-              timeRemaining={timeRemaining}
-            />
-          </div>
-        </div>
-
-        {/* Right: Control Buttons */}
-        <div className="flex items-center gap-2">
-          {!timerRunning ? (
-            <Button
-              size="sm"
-              onClick={handleStartTimer}
-              disabled={timerDuration <= 0}
-              className={`${darkMode ? 'bg-green-600 hover:bg-green-700' : 'bg-green-500 hover:bg-green-600'} text-white`}
+          <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3" data-output-setting-row>
+            <div
+              className={cn(
+                'font-mono text-xl font-semibold tabular-nums',
+                timerActive
+                  ? (darkMode ? 'text-green-400' : 'text-green-600')
+                  : (darkMode ? 'text-gray-400' : 'text-gray-500')
+              )}
             >
-              Start
-            </Button>
-          ) : (
-            <>
-              {timerPaused ? (
+              <StageTimerValue
+                timerRunning={timerRunning}
+                timerPaused={timerPaused}
+                timerEndTime={timerEndTime}
+                pausedRemainingMs={pausedRemainingMs}
+                timeRemaining={timeRemaining}
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              {!timerRunning ? (
                 <Button
                   size="sm"
-                  onClick={handleResumeTimer}
-                  className={`bg-blue-500 hover:bg-blue-400 text-white`}
+                  onClick={handleStartTimer}
+                  disabled={timerDuration <= 0}
+                  className={cn('h-9 rounded-lg bg-green-600 px-4 text-white shadow-none hover:bg-green-700', outputTextClass)}
                 >
-                  Resume
+                  Start
                 </Button>
               ) : (
-                <Button
-                  size="sm"
-                  onClick={handlePauseTimer}
-                  className={`${darkMode ? 'bg-yellow-600 hover:bg-yellow-700' : 'bg-yellow-500 hover:bg-yellow-600'} text-white`}
-                >
-                  Pause
-                </Button>
+                <>
+                  {timerPaused ? (
+                    <Button
+                      size="sm"
+                      onClick={handleResumeTimer}
+                      className={cn('h-9 rounded-lg bg-green-600 px-4 text-white shadow-none hover:bg-green-700', outputTextClass)}
+                    >
+                      Resume
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={handlePauseTimer}
+                      className={cn('h-9 rounded-lg bg-amber-600 px-4 text-white shadow-none hover:bg-amber-700', outputTextClass)}
+                    >
+                      Pause
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleStopTimer}
+                    className={outputButtonClass(darkMode)}
+                  >
+                    Stop
+                  </Button>
+                </>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleStopTimer}
-                className={darkMode ? 'border-gray-600 text-gray-200 hover:bg-gray-700' : ''}
-              >
-                Stop
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      <FontSettingsRow
-        darkMode={darkMode}
-        sizeValue={settings.bottomBarSize}
-        colorValue={settings.bottomBarColor}
-        onSizeChange={(val) => update('bottomBarSize', val)}
-        onColorChange={(val) => update('bottomBarColor', val)}
-        minSize={12}
-        maxSize={36}
-        tooltip="Font size and color for bottom bar text"
-      />
-
-      {/* Custom Messages */}
-      <h4 className={`stage-settings-section-title ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>Custom Messages</h4>
-
-      <div data-output-setting-group data-expanded={customMessagesAdvancedExpanded}>
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="How long each message remains visible (1000-10000ms)" side="right">
-            <LabelWithIcon icon={GalleryVerticalEnd} text="Message Duration (ms)" darkMode={darkMode} />
-          </Tooltip>
-          <div className="flex items-center gap-2 justify-end">
-            <Tooltip content={(customMessagesAdvancedExpanded ? "Hide" : "Show") + " advanced settings"} side="top">
-              <AdvancedToggle
-                expanded={customMessagesAdvancedExpanded}
-                onToggle={() => setCustomMessagesAdvancedExpanded(!customMessagesAdvancedExpanded)}
-                darkMode={darkMode}
-                ariaLabel="Toggle custom messages advanced settings"
-              />
-            </Tooltip>
-            <Input
-              type="number"
-              value={settings.messageScrollSpeed}
-              onChange={(e) => update(
-                'messageScrollSpeed',
-                sanitizeIntegerInput(
-                  e.target.value,
-                  settings.messageScrollSpeed ?? 3000,
-                  { min: 1000, max: 10000, clampMin: false }
-                )
-              )}
-              min="1000"
-              max="10000"
-              step="500"
-              className={`w-24 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-            />
+            </div>
           </div>
-        </div>
 
-        {/* Custom Messages Advanced Settings Row */}
-        <AdvancedCollapse expanded={customMessagesAdvancedExpanded} openMarginTop={0}>
-          <div className="space-y-0">
+          <FontSettingsRow
+            darkMode={darkMode}
+            sizeValue={settings.bottomBarSize}
+            colorValue={settings.bottomBarColor}
+            onSizeChange={(val) => update('bottomBarSize', val)}
+            onColorChange={(val) => update('bottomBarColor', val)}
+            minSize={12}
+            maxSize={36}
+            label="Text"
+            tooltip="Font size and color for bottom bar text"
+          />
+        </OutputSettingsGroup>
+
+        <OutputSettingsGroup
+          title="Custom messages"
+          meta={`${customMessages.length}/${MAX_STAGE_MESSAGES}`}
+          darkMode={darkMode}
+        >
+          <DisclosureSetting
+            expanded={customMessagesAdvancedExpanded}
+            darkMode={darkMode}
+            row={(
+              <SettingRow
+                label="Duration (ms)"
+                tooltip="How long each message remains visible (1000-10000ms)"
+                darkMode={darkMode}
+                disclosure={{
+                  expanded: customMessagesAdvancedExpanded,
+                  onToggle: () => setCustomMessagesAdvancedExpanded(!customMessagesAdvancedExpanded),
+                }}
+              >
+                <Input
+                  type="number"
+                  value={settings.messageScrollSpeed}
+                  onChange={(e) => update(
+                    'messageScrollSpeed',
+                    sanitizeIntegerInput(
+                      e.target.value,
+                      settings.messageScrollSpeed ?? 3000,
+                      { min: 1000, max: 10000, clampMin: false }
+                    )
+                  )}
+                  min="1000"
+                  max="10000"
+                  step="500"
+                  aria-label="Message duration in milliseconds"
+                  className={cn('w-24', fieldClass)}
+                />
+              </SettingRow>
+            )}
+          >
             <SettingsToggleRow
-              label="Send Full Screen"
+              label="Send full screen"
               checked={settings.customMessagesFullScreen || false}
               onChange={(checked) => handleFullScreenToggle('customMessages', checked)}
               disabled={settings.upcomingSongFullScreen || settings.timerFullScreen}
               ariaLabel="Toggle custom messages full screen"
             />
-          </div>
-        </AdvancedCollapse>
-      </div>
+          </DisclosureSetting>
 
-      <div className="stage-settings-message-composer space-y-2">
-        <div className="flex gap-2">
-          <Input
-            type="text"
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleAddMessage()}
-            placeholder="Enter custom message..."
-            maxLength={MAX_STAGE_MESSAGE_LENGTH}
-            className={`flex-1 rounded-full! text-xs placeholder:text-[11px] ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-          />
-          <Button onClick={handleAddMessage} className={customMessagePrimaryButtonClass}>
-            Add
-          </Button>
-          <Button
-            variant="outline"
-            onClick={handleClearMessages}
-            disabled={customMessages.length === 0}
-            className={customMessageOutlineButtonClass}
-          >
-            Clear
-          </Button>
-        </div>
-        <div className={`text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-          {customMessages.length}/{MAX_STAGE_MESSAGES} messages | {newMessage.length}/{MAX_STAGE_MESSAGE_LENGTH} characters
-        </div>
-
-        {customMessages.length > 0 && (
-          <div className={`max-h-40 space-y-2 overflow-y-auto rounded-xl p-2 ${darkMode ? 'bg-gray-800/70' : 'bg-white/70'}`}>
-            {customMessages.map((msg) => (
-              <div key={msg.id} className={`flex items-center justify-between rounded-lg p-2 ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}>
-                {editingMessageId === msg.id ? (
-                  <>
-                    <Input
-                      type="text"
-                      value={editingMessageText}
-                      onChange={(e) => setEditingMessageText(e.target.value)}
-                      maxLength={MAX_STAGE_MESSAGE_LENGTH}
-                      className={`flex-1 mr-2 h-8 ${darkMode ? 'bg-gray-700 border-gray-500 text-gray-200' : 'bg-white border-gray-300'}`}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') saveEditMessage();
-                        if (e.key === 'Escape') cancelEditMessage();
-                      }}
-                    />
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="sm"
-                        onClick={saveEditMessage}
-                        className={customMessageSaveButtonClass}
-                      >
-                        Save
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={cancelEditMessage}
-                        className={customMessageSmallOutlineButtonClass}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <span className={`text-sm flex-1 truncate pr-2 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>
-                      {msg.text}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => beginEditMessage(msg)}
-                        className={customMessageGhostButtonClass}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleRemoveMessage(msg.id)}
-                        className={customMessageDangerButtonClass}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </>
+          <div className="space-y-2 px-4 py-3">
+            <div className="flex gap-2">
+              <Input
+                type="text"
+                value={newMessage}
+                onChange={(e) => setNewMessage(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleAddMessage()}
+                placeholder="New message"
+                maxLength={MAX_STAGE_MESSAGE_LENGTH}
+                aria-label="New custom message"
+                className={cn('min-w-0 flex-1', fieldClass)}
+              />
+              <Button
+                onClick={handleAddMessage}
+                className={cn(
+                  'h-9 rounded-lg px-3 font-medium shadow-none',
+                  outputTextClass,
+                  darkMode ? 'bg-white text-gray-900 hover:bg-gray-200' : 'bg-gray-900 text-white hover:bg-gray-800'
                 )}
-              </div>
-            ))}
+              >
+                Add
+              </Button>
+              <Button
+                variant="outline"
+                onClick={handleClearMessages}
+                disabled={customMessages.length === 0}
+                className={outputButtonClass(darkMode)}
+              >
+                Clear
+              </Button>
+            </div>
+            <div className={cn('text-xs tabular-nums', darkMode ? 'text-gray-400' : 'text-gray-500')}>
+              {newMessage.length}/{MAX_STAGE_MESSAGE_LENGTH} characters
+            </div>
           </div>
-        )}
-      </div>
 
-      {/* Transition Settings */}
-      <h4 className={`stage-settings-section-title ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>Transition Style</h4>
+          {customMessages.map((msg) => (
+            <div key={msg.id} className="flex min-h-12 items-center justify-between gap-2 px-4 py-2">
+              {editingMessageId === msg.id ? (
+                <>
+                  <Input
+                    type="text"
+                    value={editingMessageText}
+                    onChange={(e) => setEditingMessageText(e.target.value)}
+                    maxLength={MAX_STAGE_MESSAGE_LENGTH}
+                    aria-label="Edit message"
+                    className={cn('h-8 min-w-0 flex-1', fieldClass)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') saveEditMessage();
+                      if (e.key === 'Escape') cancelEditMessage();
+                    }}
+                  />
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      size="sm"
+                      onClick={saveEditMessage}
+                      className="h-8 rounded-lg bg-green-600 px-2.5 text-[13px] text-white shadow-none hover:bg-green-700"
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={cancelEditMessage}
+                      className={smallButtonClass}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className={cn('min-w-0 flex-1 truncate', outputTextClass, darkMode ? 'text-gray-200' : 'text-gray-800')}>
+                    {msg.text}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => beginEditMessage(msg)}
+                      className={ghostButtonClass}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleRemoveMessage(msg.id)}
+                      className={dangerGhostButtonClass}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </OutputSettingsGroup>
 
-      <div className="flex items-center justify-between gap-4" data-output-setting-row>
-        <Tooltip content="Choose animation style when lyrics change" side="right">
-          <LabelWithIcon icon={ArrowRightLeft} text="Animation" darkMode={darkMode} />
-        </Tooltip>
-        <Select value={settings.transitionAnimation} onValueChange={(val) => update('transitionAnimation', val)}>
-          <SelectTrigger className={`w-35 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}>
-            <SelectItem value="none">None</SelectItem>
-            <SelectItem value="fade">Fade</SelectItem>
-            <SelectItem value="slide">Slide (Wheel)</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+        <OutputSettingsGroup title="Transition" darkMode={darkMode}>
+          <SettingRow label="Animation" tooltip="Choose animation style when lyrics change" darkMode={darkMode}>
+            <Select value={settings.transitionAnimation} onValueChange={(val) => update('transitionAnimation', val)}>
+              <SelectTrigger className={cn('w-36', fieldClass)} aria-label="Stage transition animation">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className={menuClass}>
+                <SelectItem value="none">None</SelectItem>
+                <SelectItem value="fade">Fade</SelectItem>
+                <SelectItem value="slide">Slide (Wheel)</SelectItem>
+              </SelectContent>
+            </Select>
+          </SettingRow>
 
-      {settings.transitionAnimation !== 'none' && (
-        <div className="flex items-center justify-between gap-4" data-output-setting-row>
-          <Tooltip content="Animation duration (100-1000ms)" side="right">
-            <LabelWithIcon icon={Gauge} text="Speed (ms)" darkMode={darkMode} />
-          </Tooltip>
-          <Input
-            type="number"
-            value={settings.transitionSpeed}
-            onChange={(e) => update(
-              'transitionSpeed',
-              sanitizeIntegerInput(
-                e.target.value,
-                settings.transitionSpeed ?? 300,
-                { min: 100, max: 1000, clampMin: false }
-              )
-            )}
-            min="100"
-            max="1000"
-            step="50"
-            className={`w-24 ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-          />
-        </div>
-      )}
+          {settings.transitionAnimation !== 'none' && (
+            <SettingRow label="Speed (ms)" tooltip="Animation duration (100-1000ms)" darkMode={darkMode}>
+              <Input
+                type="number"
+                value={settings.transitionSpeed}
+                onChange={(e) => update(
+                  'transitionSpeed',
+                  sanitizeIntegerInput(
+                    e.target.value,
+                    settings.transitionSpeed ?? 300,
+                    { min: 100, max: 1000, clampMin: false }
+                  )
+                )}
+                min="100"
+                max="1000"
+                step="50"
+                aria-label="Stage transition speed in milliseconds"
+                className={cn('w-24', fieldClass)}
+              />
+            </SettingRow>
+          )}
+        </OutputSettingsGroup>
       </div>
     </div>
   );

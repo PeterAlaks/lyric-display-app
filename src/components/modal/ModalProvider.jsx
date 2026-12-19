@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, AlertTriangle, XCircle, Info, View, X } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 // Modal bodies load on first use so the control panel does not parse every dialog at startup.
 // showModal loads a body before revealing its modal, and a loaded body renders directly instead
 // of suspending, so a dialog opens at its full size rather than growing out of a spinner.
@@ -284,31 +284,21 @@ const mergeDuplicateModal = (existing, config = {}) => {
   return next;
 };
 
-const variantPalette = (variant, isDark) => {
+// Alert-style dialogs (text only, no component body) carry a small status glyph beside the title.
+// Informational alerts and component dialogs stay title-only, as in native dialogs.
+const variantIconTone = (variant, isDark) => {
   switch (variant) {
     case 'success':
-      return {
-        accent: isDark ? 'text-emerald-300' : 'text-emerald-600',
-        badge: isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-500/10 text-emerald-600',
-      };
+      return isDark ? 'text-emerald-400' : 'text-emerald-600';
     case 'warn':
     case 'warning':
-      return {
-        accent: isDark ? 'text-amber-300' : 'text-amber-600',
-        badge: isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-500/10 text-amber-600',
-      };
+      return isDark ? 'text-amber-400' : 'text-amber-600';
     case 'error':
     case 'danger':
     case 'destructive':
-      return {
-        accent: isDark ? 'text-rose-300' : 'text-rose-600',
-        badge: isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-500/10 text-rose-600',
-      };
+      return isDark ? 'text-red-400' : 'text-red-600';
     default:
-      return {
-        accent: isDark ? 'text-blue-300' : 'text-blue-600',
-        badge: isDark ? 'bg-blue-500/15 text-blue-300' : 'bg-blue-500/10 text-blue-600',
-      };
+      return isDark ? 'text-blue-400' : 'text-blue-600';
   }
 };
 
@@ -326,6 +316,30 @@ const variantIcon = (variant) => {
     default:
       return Info;
   }
+};
+
+// Widths grow with the window so dialogs use the room a large display gives them, and fall back
+// to a fixed floor on small laptop screens.
+const MODAL_SIZE_CLASSES = {
+  xs: 'max-w-sm',
+  // The original fixed widths are the floor; large monitors add only a little.
+  sm: 'max-w-[clamp(28rem,26vw,32rem)]',
+  md: 'max-w-[clamp(42rem,36vw,48rem)]',
+  lg: 'max-w-[clamp(48rem,42vw,56rem)]',
+  large: 'max-w-[clamp(48rem,42vw,56rem)]',
+  xl: 'max-w-[clamp(56rem,50vw,66rem)]',
+  settings: 'max-w-[clamp(52rem,62vw,68rem)]',
+  announcement: 'max-w-xl',
+  auto: 'max-w-xl',
+};
+
+// Component dialogs whose content fills a fixed panel instead of growing with their text.
+const COMPONENT_LAYOUTS = {
+  UserPreferences: { size: 'settings', height: 'clamp(34rem, 84vh, 60rem)' },
+  UserMedia: { height: 'clamp(36rem, 76vh, 54rem)' },
+  AppAnnouncement: { height: '35rem' },
+  OutputTemplates: { height: 'clamp(38rem, 84vh, 62rem)' },
+  StageTemplates: { height: 'clamp(38rem, 84vh, 62rem)' },
 };
 
 export function ModalProvider({ children, isDark = false }) {
@@ -545,7 +559,7 @@ export function ModalProvider({ children, isDark = false }) {
     [showModal, closeModal, closeModalByDedupeKey]
   );
 
-  const modalMaxHeight = `calc(100dvh - ${topMenuHeight} - 24px)`;
+  const modalMaxHeight = `calc(100dvh - ${topMenuHeight} - 32px)`;
 
   const content = modals.length > 0 ? (
     <div
@@ -553,44 +567,27 @@ export function ModalProvider({ children, isDark = false }) {
       {modals.map((modal, index) => {
         // Not drawn until its body has loaded, so it never opens small and then grows.
         if (modal.awaitingContent) return null;
-        const palette = variantPalette(modal.variant, isDark);
-        const IconComponent = modal.component === 'PreviewOutputs'
-          ? View
-          : variantIcon(modal.variant);
+        const layout = (modal.component && COMPONENT_LAYOUTS[modal.component]) || null;
+        // Plain text dialogs (confirmations, notices) use the compact alert layout; components
+        // and rich JSX bodies get a panel with a divided header.
+        const isAlert = !modal.component && (!modal.body || typeof modal.body === 'string');
+        const IconComponent = variantIcon(modal.variant);
+        const showStatusIcon = isAlert && (Boolean(modal.icon) || modal.variant !== 'info');
         const zIndex = 1300 + index;
         const isTopModal = index === modals.length - 1;
-        const sizeClass =
-          modal.size === 'xl'
-            ? 'max-w-4xl'
-            : modal.size === 'lg' || modal.size === 'large'
-            ? 'max-w-3xl'
-            : modal.size === 'announcement'
-              ? 'max-w-xl'
-              : modal.size === 'sm'
-                ? 'max-w-md'
-                : modal.size === 'xs'
-                  ? 'max-w-sm'
-                  : modal.size === 'auto'
-                    ? 'max-w-xl'
-                    : 'max-w-2xl';
+        const sizeClass = MODAL_SIZE_CLASSES[layout?.size || modal.size] || MODAL_SIZE_CLASSES.md;
         const widthClass = modal.size === 'auto' ? 'w-auto max-w-full' : 'w-full';
         const anyAutoFocus = modal.actions.some((action) => action.autoFocus);
         const defaultFocusIndex = anyAutoFocus ? -1 : Math.max(0, modal.actions.length - 1);
         const overlayStateClass = modal.entering || modal.exiting ? 'opacity-0' : 'opacity-100';
         const panelStateClass = modal.entering || modal.exiting
-          ? 'translate-y-8 opacity-0 scale-95'
+          ? 'opacity-0 scale-[0.97]'
           : isTopModal
-            ? 'opacity-100'
-            : 'translate-y-2 opacity-90 scale-[0.98]';
+            ? 'opacity-100 scale-100'
+            : 'opacity-100 scale-[0.98]';
         const panelStyle = {
           maxHeight: modalMaxHeight,
-          ...(modal.component === 'UserMedia'
-            ? { height: `min(620px, ${modalMaxHeight})` }
-            : modal.component === 'AppAnnouncement'
-              ? { height: `min(560px, ${modalMaxHeight})` }
-              : modal.component === 'OutputTemplates' || modal.component === 'StageTemplates'
-                ? { height: `min(700px, ${modalMaxHeight})` }
-              : {}),
+          ...(layout?.height ? { height: `min(${layout.height}, ${modalMaxHeight})` } : {}),
         };
 
         return (
@@ -600,7 +597,7 @@ export function ModalProvider({ children, isDark = false }) {
             style={{ zIndex, top: topMenuHeight }}
             aria-modal={isTopModal ? 'true' : undefined}
             aria-hidden={isTopModal ? undefined : 'true'}
-            role={isTopModal ? 'dialog' : undefined}
+            role={isTopModal ? (isAlert ? 'alertdialog' : 'dialog') : undefined}
             aria-label={isTopModal && modal.hideHeader ? modal.title || undefined : undefined}
             aria-labelledby={isTopModal && !modal.hideHeader ? `modal-${modal.id}-title` : undefined}
             aria-describedby={isTopModal ? `modal-${modal.id}-description` : undefined}
@@ -609,8 +606,8 @@ export function ModalProvider({ children, isDark = false }) {
               className={cn(
                 'absolute inset-0 transition-opacity duration-200',
                 isTopModal
-                  ? cn('pointer-events-auto bg-black/40 backdrop-blur-sm', overlayStateClass)
-                  : 'pointer-events-none bg-transparent opacity-0 backdrop-blur-0'
+                  ? cn('pointer-events-auto', isDark ? 'bg-black/60' : 'bg-black/40', overlayStateClass)
+                  : 'pointer-events-none bg-transparent opacity-0'
               )}
               onClick={() => {
                 if (modal.dismissible && modal.allowBackdropClose && isTopModal) {
@@ -620,12 +617,13 @@ export function ModalProvider({ children, isDark = false }) {
             />
 
             <div
-              className="pointer-events-none relative flex h-full items-center justify-center px-3 py-3 sm:px-4">
+              className="pointer-events-none relative flex h-full items-center justify-center p-4">
               <div
                 className={cn(
-                  'pointer-events-auto rounded-2xl border transition-all duration-200 flex min-h-0 flex-col overflow-hidden',
-                  isDark ? 'bg-gray-900 text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10',
-                  isTopModal ? 'shadow-2xl' : 'shadow-xl',
+                  'pointer-events-auto flex min-h-0 flex-col overflow-hidden rounded-xl border transition-[opacity,scale] duration-200 ease-out',
+                  isDark
+                    ? 'border-white/10 bg-[#1c1c1f] text-gray-50 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.7)]'
+                    : 'border-black/10 bg-white text-gray-900 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.3),0_2px_6px_rgba(0,0,0,0.05)]',
                   widthClass,
                   panelStateClass,
                   sizeClass,
@@ -636,26 +634,30 @@ export function ModalProvider({ children, isDark = false }) {
               >
                 {/* Fixed Header */}
                 {!modal.hideHeader && <div className={cn(
-                  'flex shrink-0 gap-3 border-b px-4 py-4 sm:gap-4 sm:px-6 sm:py-5',
-                  modal.headerDescription ? 'items-start' : 'items-center',
-                  isDark ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#fafafa]'
+                  'flex shrink-0 items-start gap-3 px-6',
+                  isAlert ? 'pb-2 pt-5' : 'border-b pb-4 pt-5',
+                  isDark ? 'border-white/[0.07]' : 'border-black/[0.07]'
                 )}>
-                  <div className={cn(
-                    'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl shadow-sm ring-1 ring-inset ring-white/25',
-                    palette.badge
-                  )}>
-                    {modal.icon ? modal.icon : <IconComponent className={cn('h-6 w-6', palette.accent)} aria-hidden />}
-                  </div>
+                  {showStatusIcon && (
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center [&>svg]:h-5 [&>svg]:w-5',
+                        variantIconTone(modal.variant, isDark)
+                      )}
+                    >
+                      {modal.icon ? modal.icon : <IconComponent aria-hidden />}
+                    </span>
+                  )}
                   <div className="min-w-0 flex-1">
                     {modal.title && (
-                      <h2 id={`modal-${modal.id}-title`} className="text-xl font-semibold tracking-tight">
+                      <h2 id={`modal-${modal.id}-title`} className="text-base font-semibold leading-6 tracking-[-0.01em]">
                         {modal.title}
                       </h2>
                     )}
                     {modal.headerDescription && (
                       <p className={cn(
-                        'mt-1 text-xs',
-                        isDark ? 'text-gray-400' : 'text-gray-600'
+                        'mt-0.5 text-[13px] leading-5',
+                        isDark ? 'text-gray-400' : 'text-gray-500'
                       )}>
                         {modal.headerDescription}
                       </p>
@@ -665,9 +667,8 @@ export function ModalProvider({ children, isDark = false }) {
                     <button
                       type="button"
                       className={cn(
-                        'relative shrink-0 rounded-full p-2 transition-colors',
-                        modal.headerDescription ? '-mr-2 -mt-1' : '-mr-2',
-                        isDark ? 'text-gray-500 hover:text-gray-300 hover:bg-white/10' : 'text-gray-400 hover:text-gray-600 hover:bg-black/5'
+                        '-mr-2 -mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+                        isDark ? 'text-gray-400 hover:bg-white/10 hover:text-gray-100' : 'text-gray-400 hover:bg-black/5 hover:text-gray-700'
                       )}
                       onClick={() => {
                         if (isTopModal) {
@@ -676,7 +677,7 @@ export function ModalProvider({ children, isDark = false }) {
                       }}
                       aria-label="Close dialog"
                     >
-                      <X className="h-5 w-5" aria-hidden />
+                      <X className="h-4 w-4" aria-hidden />
                     </button>
                   )}
                 </div>}
@@ -684,14 +685,18 @@ export function ModalProvider({ children, isDark = false }) {
                 {/* Scrollable Content */}
                 <div className={cn(
                   'min-h-0 flex-1',
-                  modal.customLayout ? 'overflow-hidden' : 'px-6 py-5',
+                  modal.customLayout
+                    ? 'overflow-hidden'
+                    : isAlert
+                      ? cn('pb-6 pr-6', showStatusIcon ? 'pl-14' : 'pl-6', modal.hideHeader ? 'pt-6' : 'pt-0')
+                      : 'px-6 py-5',
                   !modal.customLayout && (modal.scrollBehavior === 'scroll' ? 'overflow-y-scroll' : 'overflow-y-auto')
                 )}>
                   {(modal.description || modal.body || modal.component) && (
                     <div
                       id={`modal-${modal.id}-description`}
                       className={cn(
-                        modal.customLayout ? 'h-full min-h-0' : 'text-sm leading-relaxed text-gray-500 dark:text-gray-300'
+                        modal.customLayout ? 'h-full min-h-0' : 'text-sm leading-6 text-gray-600 dark:text-gray-300'
                       )}
                     >
                       {/* Render component-based modals */}
@@ -920,11 +925,11 @@ export function ModalProvider({ children, isDark = false }) {
 
                       {/* Render standard description/body modals */}
                       {!modal.component && modal.description && (
-                        <p className="whitespace-pre-wrap font-semibold">{modal.description}</p>
+                        <p className="whitespace-pre-wrap text-gray-800 dark:text-gray-100">{modal.description}</p>
                       )}
                       {!modal.component && modal.body && (
                         <div
-                          className={cn("text-sm text-gray-500 dark:text-gray-300", modal.description && "mt-3")}
+                          className={cn("text-sm leading-6 text-gray-500 dark:text-gray-400", modal.description && "mt-2")}
                           style={typeof modal.body === 'string' ? { whiteSpace: 'pre-wrap' } : undefined}
                         >
                           {typeof modal.body === 'function'
@@ -981,7 +986,7 @@ export function ModalProvider({ children, isDark = false }) {
           </div>
         );
       })}
-    </div >
+    </div>
   ) : null;
 
   return (

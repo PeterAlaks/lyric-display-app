@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Minus, Square, Copy, X, Minimize2 } from 'lucide-react';
+import { Minimize2 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useDarkModeState } from '@/hooks/useStoreSelectors';
 import useLyricsStore from '@/context/LyricsStore';
@@ -51,6 +51,37 @@ const MenuSectionTitle = ({ children }) => (
   <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400">
     {children}
   </div>
+);
+
+// Caption glyphs drawn on a 10px grid in the style of the Windows 11 title bar. Lucide has no
+// restore-down glyph, and its Minus/Square/X are heavier than native caption buttons.
+const CAPTION_GLYPH_PATHS = {
+  minimize: <path d="M0 5.5h10" />,
+  maximize: <rect x="0.5" y="0.5" width="9" height="9" rx="1.25" />,
+  restore: (
+    <>
+      <rect x="0.5" y="2.5" width="7" height="7" rx="1.25" />
+      <path d="M2.5 2.5v-.75c0-.69.56-1.25 1.25-1.25h4.5c.69 0 1.25.56 1.25 1.25v4.5c0 .69-.56 1.25-1.25 1.25H7.5" />
+    </>
+  ),
+  close: <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />,
+};
+
+const CaptionGlyph = ({ kind }) => (
+  <svg
+    aria-hidden
+    viewBox="0 0 10 10"
+    width="10"
+    height="10"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="shrink-0"
+  >
+    {CAPTION_GLYPH_PATHS[kind]}
+  </svg>
 );
 
 const Separator = () => <div className="my-1 border-t border-gray-200/70 dark:border-slate-800" />;
@@ -786,7 +817,7 @@ const TopMenuBar = () => {
             className={`h-9 w-12 flex items-center justify-center transition ${darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-200'} ${!windowState.isFocused ? 'opacity-50' : ''}`}
             aria-label="Minimize window"
           >
-            <Minus className="w-4 h-4" />
+            <CaptionGlyph kind="minimize" />
           </button>
           <button
             type="button"
@@ -795,7 +826,7 @@ const TopMenuBar = () => {
             className={`h-9 w-12 flex items-center justify-center transition ${darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-200'} ${!windowState.isFocused ? 'opacity-50' : ''}`}
             aria-label={windowState.isMaximized ? 'Restore window' : 'Maximize window'}
           >
-            {isMaxOrFull ? <Copy className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+            <CaptionGlyph kind={isMaxOrFull ? 'restore' : 'maximize'} />
           </button>
           <button
             type="button"
@@ -805,7 +836,7 @@ const TopMenuBar = () => {
               } ${!windowState.isFocused ? 'opacity-50' : ''}`}
             aria-label="Close window"
           >
-            <X className="w-4 h-4" />
+            <CaptionGlyph kind="close" />
           </button>
         </div>
       )}

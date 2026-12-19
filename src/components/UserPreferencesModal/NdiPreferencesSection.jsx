@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, Download, Loader2, X } from 'lucide-react';
+import { Check, Copy, Download, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import useIsPackagedApp from '../../hooks/useIsPackagedApp';
+import { SettingsGroup, SettingsLinkRow, SettingsNotice, SettingsRow } from '@/components/ui/settings-group';
 
 const CopyErrorButton = ({ darkMode, text }) => {
   const [copied, setCopied] = useState(false);
@@ -72,7 +73,6 @@ const NdiPreferencesSection = ({
   ndiUpdateInfo,
   ndiUpdating,
   onOpenTelemetry,
-  preferenceFieldLabelClass,
 }) => {
   const isPackagedApp = useIsPackagedApp();
   const telemetryWarnings = Array.isArray(ndiTelemetry?.health?.warning_flags)
@@ -86,230 +86,197 @@ const NdiPreferencesSection = ({
     : '';
   const ndiLastErrorCopyText = [ndiLastErrorMessage, ndiLastErrorMetadata].filter(Boolean).join('\n');
 
+  const statusDotClass = (tone) => ({
+    green: 'bg-green-500',
+    blue: 'bg-blue-500',
+    amber: 'bg-amber-500',
+    gray: darkMode ? 'bg-gray-500' : 'bg-gray-400',
+  }[tone]);
+  const statusItems = [
+    { label: ndiStatus.installed ? 'Installed' : 'Not installed', tone: ndiStatus.installed ? 'green' : 'gray' },
+    ...(ndiStatus.installed
+      ? [{ label: companionStarting ? 'Starting' : companionRunning ? 'Running' : 'Stopped', tone: companionRunning ? 'blue' : 'gray' }]
+      : []),
+    ...(ndiStatus.installed && companionRunning
+      ? [{ label: companionReady ? 'Ready' : 'Syncing', tone: companionReady ? 'green' : 'amber' }]
+      : []),
+  ];
+
   return (
-    <div className="space-y-6">
-      <p className={`text-sm ${mutedClass}`}>
+    <div className="space-y-8">
+      <p className={`text-[13px] leading-5 ${mutedClass}`}>
         The NDI companion broadcasts your lyric outputs as NDI video sources, allowing integration with OBS, vMix, and other NDI-compatible software.
       </p>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-        <span className={`inline-flex items-center gap-1.5 font-medium ${ndiStatus.installed
-          ? darkMode ? 'text-green-400' : 'text-green-700'
-          : mutedClass
-          }`}
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${ndiStatus.installed ? 'bg-green-400' : 'bg-gray-400'}`} />
-          {ndiStatus.installed ? 'Installed' : 'Not Installed'}
-        </span>
-        {ndiStatus.installed && ndiStatus.version && (
-          <span className={`border-l pl-3 font-medium ${darkMode ? 'border-gray-700' : 'border-gray-200'} ${labelClass}`}>
-            Version v{ndiStatus.version}
-          </span>
-        )}
-        {ndiStatus.installed && (
-          <span className={`inline-flex items-center gap-1.5 border-l pl-3 font-medium ${darkMode ? 'border-gray-700' : 'border-gray-200'} ${companionRunning
-              ? darkMode ? 'text-blue-400' : 'text-blue-700'
-              : mutedClass
-              }`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${companionRunning ? 'bg-blue-400 animate-pulse' : 'bg-gray-400'}`} />
-            {companionStarting ? 'Starting' : companionRunning ? 'Running' : 'Stopped'}
-          </span>
-        )}
-        {ndiStatus.installed && companionRunning && (
-          <span className={`inline-flex items-center gap-1.5 border-l pl-3 font-medium ${darkMode ? 'border-gray-700' : 'border-gray-200'} ${companionReady
-              ? darkMode ? 'text-green-400' : 'text-green-700'
-              : darkMode ? 'text-amber-300' : 'text-amber-700'
-              }`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${companionReady ? 'bg-green-400' : 'bg-amber-400'}`} />
-            {companionReady ? 'Ready' : 'Syncing'}
-          </span>
-        )}
-      </div>
-
       {ndiStatus.installed && companionBootstrapError && (
-        <div className={`relative rounded-lg border p-3 pr-11 text-xs ${darkMode ? 'border-amber-600/30 bg-amber-900/20 text-amber-200' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+        <SettingsNotice tone="warning" darkMode={darkMode} className="relative pr-11">
           {companionBootstrapError}
           <CopyErrorButton darkMode={darkMode} text={String(companionBootstrapError)} />
-        </div>
+        </SettingsNotice>
       )}
 
       {ndiLastError && (
-        <div className={`relative rounded-lg border p-3 pr-11 text-xs ${darkMode ? 'border-red-600/30 bg-red-900/20 text-red-200' : 'border-red-200 bg-red-50 text-red-800'}`}>
+        <SettingsNotice tone="danger" darkMode={darkMode} className="relative pr-11">
           <p className="font-medium">The last NDI Companion operation failed.</p>
           <p className="mt-1 wrap-break-word">{ndiLastErrorMessage}</p>
           {ndiLastErrorMetadata && (
-            <p className={`mt-1.5 ${darkMode ? 'text-red-300/75' : 'text-red-700/75'}`}>
-              {ndiLastErrorMetadata}
-            </p>
+            <p className="mt-1 opacity-75">{ndiLastErrorMetadata}</p>
           )}
           <CopyErrorButton darkMode={darkMode} text={ndiLastErrorCopyText} />
-        </div>
+        </SettingsNotice>
       )}
 
-      {ndiStatus.installed && (
-        <button
-          type="button"
-          onClick={onOpenTelemetry}
-          className={`-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-4 rounded-lg px-3 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-gray-700/60' : 'hover:bg-gray-100'}`}
-          aria-label="View NDI runtime telemetry"
+      <SettingsGroup title="Companion" darkMode={darkMode}>
+        <SettingsRow
+          label="Status"
+          description={ndiStatus.installed && ndiStatus.version ? `Version ${ndiStatus.version}` : null}
+          darkMode={darkMode}
         >
-          <div className="min-w-0 flex-1">
-            <span className={`text-sm font-medium ${labelClass}`}>Runtime Telemetry</span>
-            <p className={`text-xs ${mutedClass}`}>View render timing, frame delivery, and NDI health</p>
+          <div className="flex items-center gap-3 text-[13px]">
+            {statusItems.map((item) => (
+              <span key={item.label} className={`inline-flex items-center gap-1.5 font-medium ${labelClass}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass(item.tone)}`} aria-hidden />
+                {item.label}
+              </span>
+            ))}
           </div>
-          <span className={`shrink-0 text-xs ${mutedClass}`}>
-            {!companionRunning ? 'Stopped' : telemetryWarnings > 0 ? `${telemetryWarnings} warning${telemetryWarnings === 1 ? '' : 's'}` : 'View'}
-          </span>
-          <ChevronRight className={`h-4 w-4 shrink-0 ${mutedClass}`} />
-        </button>
-      )}
+        </SettingsRow>
 
-      {ndiStatus.installed && ndiUpdateInfo?.updateAvailable && (
-        <div className={`flex items-start gap-3 p-3 rounded-lg ${darkMode ? 'bg-blue-900/20 border border-blue-600/30' : 'bg-blue-50 border border-blue-200'}`}>
-          <Download className={`w-4 h-4 mt-0.5 shrink-0 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`} />
-          <div className="flex-1 min-w-0">
-            <p className={`text-sm font-medium ${darkMode ? 'text-blue-300' : 'text-blue-800'}`}>
-              Update available: v{ndiUpdateInfo.latestVersion}
-            </p>
-            <p className={`text-xs mt-0.5 ${darkMode ? 'text-blue-400/80' : 'text-blue-600'}`}>
-              You have v{ndiUpdateInfo.currentVersion}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            onClick={handleNdiUpdate}
-            disabled={ndiUpdating || isDownloading}
-            className={`shrink-0 bg-blue-500 hover:bg-blue-400 text-white`}
+        {ndiStatus.installed && ndiUpdateInfo?.updateAvailable && (
+          <SettingsRow
+            label={`Update available: v${ndiUpdateInfo.latestVersion}`}
+            description={`You have v${ndiUpdateInfo.currentVersion}`}
+            darkMode={darkMode}
           >
-            {ndiUpdating ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              'Update'
-            )}
-          </Button>
-        </div>
-      )}
-
-      {(ndiUpdating || isDownloading) && downloadProgress && (
-        <div className="space-y-2">
-          <div className={`w-full h-2 rounded-full overflow-hidden ${darkMode ? 'bg-gray-600' : 'bg-gray-200'}`}>
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${downloadProgress.status === 'extracting' ? 'bg-amber-500' : 'bg-blue-500'}`}
-              style={{ width: `${downloadProgress.percent || 0}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between">
-            <p className={`text-xs ${mutedClass}`}>
-              {{
-                downloading: 'Downloading',
-                copying: 'Preparing local ZIP',
-                verifying: 'Verifying integrity',
-                extracting: 'Extracting',
-              }[downloadProgress.status] || 'Preparing'}... {downloadProgress.percent || 0}%
-            </p>
             <Button
               size="sm"
-              variant="ghost"
-              onClick={handleNdiCancelDownload}
-              className={`h-6 px-2 text-xs ${darkMode ? 'text-gray-400 hover:bg-red-900/20 hover:text-red-500' : 'text-gray-500 hover:bg-red-50 hover:text-red-600'}`}
+              onClick={handleNdiUpdate}
+              disabled={ndiUpdating || isDownloading}
+              className="bg-blue-600 text-white hover:bg-blue-700"
             >
-              <X className="w-3 h-3 mr-1" />
-              Cancel
+              {ndiUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              Update
             </Button>
+          </SettingsRow>
+        )}
+
+        {(ndiUpdating || isDownloading) && downloadProgress && (
+          <div className="space-y-2 px-4 py-3">
+            <div className={`h-1.5 w-full overflow-hidden rounded-full ${darkMode ? 'bg-white/10' : 'bg-gray-200'}`}>
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${downloadProgress.status === 'extracting' ? 'bg-amber-500' : 'bg-blue-500'}`}
+                style={{ width: `${downloadProgress.percent || 0}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <p className={`text-xs ${mutedClass}`}>
+                {{
+                  downloading: 'Downloading',
+                  copying: 'Preparing local ZIP',
+                  verifying: 'Verifying integrity',
+                  extracting: 'Extracting',
+                }[downloadProgress.status] || 'Preparing'}… {downloadProgress.percent || 0}%
+              </p>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleNdiCancelDownload}
+                className="h-7 px-2 text-xs"
+              >
+                <X className="h-3 w-3" />
+                Cancel
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {!ndiStatus.installed ? (
-        <div className={`p-4 rounded-lg ${darkMode ? 'bg-gray-700/50' : 'bg-gray-100'}`}>
-          <div className="space-y-4">
-            <p className={`text-sm ${labelClass}`}>
-              Download the NDI companion to enable video broadcasting from your lyric outputs.
-            </p>
-
+        {!ndiStatus.installed ? (
+          <SettingsRow
+            label="Download NDI Companion"
+            description="Required to broadcast your lyric outputs as NDI video sources."
+            darkMode={darkMode}
+          >
             <Button
+              size="sm"
               onClick={handleNdiDownload}
               disabled={isDownloading}
-              className={`w-full bg-blue-500 hover:bg-blue-400 text-white`}
+              className="bg-blue-600 text-white hover:bg-blue-700"
             >
-              {isDownloading ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Downloading...
-                </>
-              ) : (
-                <>
-                  <Download className="w-4 h-4 mr-2" />
-                  Download NDI Companion
-                </>
-              )}
+              {isDownloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {isDownloading ? 'Downloading…' : 'Download'}
             </Button>
+          </SettingsRow>
+        ) : (
+          <>
+            <SettingsRow
+              label="Start with LyricDisplay"
+              description="Launch NDI companion when LyricDisplay opens"
+              darkMode={darkMode}
+            >
+              <Switch
+                checked={ndiAutoLaunch}
+                onCheckedChange={handleNdiAutoLaunchToggle}
+                size="small"
+                variant="control"
+              />
+            </SettingsRow>
 
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <label className={preferenceFieldLabelClass}>Install Location</label>
-            <Input
-              value={ndiStatus.installPath || ''}
-              readOnly
-              className={`${inputClass} opacity-70 cursor-default`}
+            <SettingsLinkRow
+              label="Runtime Telemetry"
+              description="View render timing, frame delivery, and NDI health"
+              meta={!companionRunning ? 'Stopped' : telemetryWarnings > 0 ? `${telemetryWarnings} warning${telemetryWarnings === 1 ? '' : 's'}` : null}
+              onClick={onOpenTelemetry}
+              ariaLabel="View NDI runtime telemetry"
+              darkMode={darkMode}
             />
-            {isPackagedApp && (
-              <p className={`text-[10px] leading-snug ${mutedClass}`}>
-                Microsoft Store builds may map this logical AppData path to Windows-managed private package storage.
-              </p>
-            )}
-          </div>
 
-          <div className="flex items-center justify-between">
-            <div>
-              <label className={`text-sm font-medium ${labelClass}`}>Start with LyricDisplay</label>
-              <p className={`text-xs ${mutedClass}`}>Launch NDI companion when LyricDisplay opens</p>
-            </div>
-            <Switch
-              checked={ndiAutoLaunch}
-              onCheckedChange={handleNdiAutoLaunchToggle}
-              size="medium"
-              variant="control"
-            />
-          </div>
-        </div>
-      )}
+            <SettingsRow
+              label="Install Location"
+              description={isPackagedApp
+                ? 'Microsoft Store builds may map this logical AppData path to Windows-managed private package storage.'
+                : null}
+              layout="stacked"
+              darkMode={darkMode}
+            >
+              <Input
+                value={ndiStatus.installPath || ''}
+                readOnly
+                className={`${inputClass} cursor-default font-mono text-xs opacity-80 md:text-xs`}
+              />
+            </SettingsRow>
+          </>
+        )}
 
-      {isPackagedApp && (
-        <div className="space-y-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleNdiInstallFromZip}
-            disabled={isDownloading || ndiUpdating}
-            className="w-full"
+        {isPackagedApp && (
+          <SettingsRow
+            label={ndiStatus.installed ? 'Install or Update from ZIP' : 'Install from ZIP'}
+            description="Select the latest official platform ZIP from the LyricDisplay NDI GitHub release."
+            darkMode={darkMode}
           >
-            {ndiStatus.installed ? 'Install or update from downloaded ZIP' : 'Install from downloaded ZIP'}
-          </Button>
-          <p className={`text-xs ${mutedClass}`}>
-            Select the latest official platform ZIP from the LyricDisplay NDI GitHub release.
-          </p>
-        </div>
-      )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleNdiInstallFromZip}
+              disabled={isDownloading || ndiUpdating}
+            >
+              Choose ZIP…
+            </Button>
+          </SettingsRow>
+        )}
+      </SettingsGroup>
 
-      <div className={`pt-4 mt-2 border-t ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
-        <p className={`text-[11px] leading-relaxed ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-          NDI is a registered trademark of Vizrt NDI AB. This application is not affiliated with or endorsed by Vizrt NDI AB. Learn more at{' '}
-          <a
-            href="https://ndi.video"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`underline hover:no-underline ${darkMode ? 'text-gray-400 hover:text-gray-300' : 'text-gray-500 hover:text-gray-600'}`}
-          >
-            ndi.video
-          </a>.
-        </p>
-      </div>
+      <p className={`text-xs leading-5 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+        NDI is a registered trademark of Vizrt NDI AB. This application is not affiliated with or endorsed by Vizrt NDI AB. Learn more at{' '}
+        <a
+          href="https://ndi.video"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline hover:no-underline ${darkMode ? 'text-gray-400 hover:text-gray-300' : 'text-gray-500 hover:text-gray-600'}`}
+        >
+          ndi.video
+        </a>.
+      </p>
     </div>
   );
 };

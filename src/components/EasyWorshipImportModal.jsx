@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FolderOpen, Search, CheckCircle2, AlertCircle, Loader2, ChevronRight, Database } from 'lucide-react';
+import { FolderOpen, Search, CheckCircle2, AlertCircle, Loader2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -304,7 +304,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
             {/* Backdrop */}
             <div
                 className={cn(
-                    "absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-200",
+                    "absolute inset-0 bg-black/50 transition-opacity duration-200",
                     isMounted ? 'opacity-100' : 'opacity-0'
                 )}
                 onClick={currentStep !== STEPS.PROGRESS ? handleClose : undefined}
@@ -313,28 +313,22 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
             {/* Modal */}
             <div
                 className={cn(
-                    'relative w-full max-w-3xl overflow-hidden rounded-2xl border shadow-2xl flex flex-col',
-                    'h-162.5',
+                    'relative w-full max-w-[clamp(48rem,42vw,56rem)] overflow-hidden rounded-xl border shadow-2xl flex flex-col',
+                    'h-[min(clamp(38rem,78vh,52rem),calc(100vh-6rem))]',
                     'transform transition-all duration-200',
-                    isMounted ? 'translate-y-0 opacity-100 scale-100' : 'translate-y-8 opacity-0 scale-95',
-                    darkMode ? 'bg-gray-900 text-gray-50 border-slate-800/80' : 'bg-white text-gray-900 border-slate-200/80'
+                    isMounted ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.97]',
+                    darkMode ? 'bg-[#1c1c1f] text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'
                 )}
             >
                 {/* Header with Progress */}
                 <div className={cn(
                     'border-b px-6 py-5 shrink-0',
-                    darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#fafafa]'
+                    darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'
                 )}>
                     <div className="flex items-center gap-3 mb-3">
-                        <div className={cn(
-                            'flex h-11 w-11 items-center justify-center rounded-xl',
-                            darkMode ? 'bg-blue-500/15 text-blue-300' : 'bg-blue-500/10 text-blue-600'
-                        )}>
-                            <Database className="h-6 w-6" />
-                        </div>
                         <div>
-                            <h2 className="text-xl font-semibold">Import Songs from EasyWorship</h2>
-                            <p className={cn('text-sm', darkMode ? 'text-gray-400' : 'text-gray-600')}>
+                            <h2 className="text-base font-semibold leading-6">Import Songs from EasyWorship</h2>
+                            <p className={cn('mt-0.5 text-[13px]', darkMode ? 'text-gray-400' : 'text-gray-500')}>
                                 Step {currentStep + 1} of 5
                             </p>
                         </div>

@@ -4,6 +4,7 @@ import { List, useListRef } from 'react-window';
 import { Input } from "@/components/ui/input";
 import { ChevronDown, Check, Search, X } from 'lucide-react';
 import { logWarn } from '../utils/logger';
+import { getAnchoredMenuPlacement } from '../utils/tooltipPosition';
 import { cn } from '@/lib/utils';
 
 const FEATURED_FONTS = [
@@ -26,13 +27,16 @@ const getFontPreviewFamily = (font) => {
   const escaped = normalized.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   return `"${escaped}", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
 };
-const DROPDOWN_MAX_HEIGHT = 320;
+const MENU_MIN_WIDTH = 360;
+const MENU_HEADER_HEIGHT = 45;
+const LIST_PREFERRED_HEIGHT = 440;
+const LIST_MIN_HEIGHT = 140;
 const FONT_ROW_HEIGHT = 36;
-const LABEL_ROW_HEIGHT = 30;
-const DIVIDER_ROW_HEIGHT = 16;
-const HELPER_ROW_HEIGHT = 28;
+const LABEL_ROW_HEIGHT = 34;
+const DIVIDER_ROW_HEIGHT = 17;
+const HELPER_ROW_HEIGHT = 34;
 const SCROLL_PADDING_PX = 4;
-const ANIMATION_DURATION = 220;
+const ANIMATION_DURATION = 150;
 const FONT_LOAD_TIMEOUT_MS = 5000;
 
 const sortAndDeduplicate = (fonts) => Array.from(
@@ -123,28 +127,26 @@ const FontSelect = ({
   const isMenuExiting = menuState === 'closing';
   const computeMenuPosition = React.useCallback(() => {
     if (!triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const triggerWidth = rect.width;
-    const dropdownWidth = Math.max(triggerWidth, 320);
-    const menuHeight = menuRef.current?.offsetHeight || DROPDOWN_MAX_HEIGHT;
-    const gap = 6;
-    const minTop = 8;
-
-    let left = rect.left;
-    left = Math.min(left, window.innerWidth - dropdownWidth - 8);
-    left = Math.max(8, left);
-
-    const aboveTop = rect.top - menuHeight - gap;
-    const belowTop = rect.bottom + gap;
-    let top = aboveTop >= minTop ? aboveTop : belowTop;
-
-    const maxTop = window.innerHeight - menuHeight - gap;
-    if (top > maxTop) top = maxTop;
-    if (top < minTop) top = minTop;
+    const next = getAnchoredMenuPlacement({
+      anchorRect: triggerRef.current.getBoundingClientRect(),
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      minWidth: MENU_MIN_WIDTH,
+      headerHeight: MENU_HEADER_HEIGHT,
+      preferredListHeight: LIST_PREFERRED_HEIGHT,
+      minListHeight: LIST_MIN_HEIGHT,
+    });
 
     setMenuCoords((prev) => {
-      const next = { left, top, width: dropdownWidth };
-      if (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width) {
+      if (
+        prev
+        && prev.side === next.side
+        && prev.left === next.left
+        && prev.top === next.top
+        && prev.bottom === next.bottom
+        && prev.width === next.width
+        && prev.listHeight === next.listHeight
+      ) {
         return prev;
       }
       return next;
@@ -280,6 +282,8 @@ const FontSelect = ({
     document.addEventListener('mousedown', handleClickOutside, true);
     document.addEventListener('keydown', handleEscape);
     window.addEventListener('resize', computeMenuPosition);
+    // Follow the trigger when the panel around it scrolls.
+    window.addEventListener('scroll', computeMenuPosition, true);
     window.addEventListener('focusin', handleFocusIn);
     window.addEventListener('blur', closeMenu);
     document.addEventListener('visibilitychange', handleVisibility);
@@ -289,6 +293,7 @@ const FontSelect = ({
       document.removeEventListener('mousedown', handleClickOutside, true);
       document.removeEventListener('keydown', handleEscape);
       window.removeEventListener('resize', computeMenuPosition);
+      window.removeEventListener('scroll', computeMenuPosition, true);
       window.removeEventListener('focusin', handleFocusIn);
       window.removeEventListener('blur', closeMenu);
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -339,11 +344,12 @@ const FontSelect = ({
     closeMenu();
   }, [closeMenu, onChange]);
 
-  const labelClasses = `px-3 pt-3 pb-2 text-[11px] font-semibold tracking-wide uppercase ${darkMode ? 'text-gray-300' : 'text-gray-600'}`;
-  const helperTextClasses = `px-3 pb-2 text-xs ${darkMode ? 'text-gray-300' : 'text-gray-600'}`;
+  const labelClasses = `px-3.5 pt-3.5 pb-1 text-xs font-medium leading-4 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`;
+  const helperTextClasses = `px-3 py-2 text-sm ${darkMode ? 'text-gray-400' : 'text-gray-500'}`;
+  const panelSurfaceClass = darkMode ? 'bg-[#232327]' : 'bg-white';
 
   const listItems = React.useMemo(() => {
-    const items = [{ type: 'label', text: 'Featured Fonts' }];
+    const items = [{ type: 'label', text: 'Featured fonts' }];
 
     if (visibleFeaturedFonts.length) {
       visibleFeaturedFonts.forEach((font) => {
@@ -354,12 +360,12 @@ const FontSelect = ({
     }
 
     items.push({ type: 'divider' });
-    items.push({ type: 'label', text: 'Installed Fonts' });
+    items.push({ type: 'label', text: 'Installed fonts' });
 
     if (!isDesktopApp) {
       items.push({ type: 'helper', text: 'System fonts are available in the desktop app' });
     } else if (loadingFonts) {
-      items.push({ type: 'helper', text: 'Loading installed fonts...' });
+      items.push({ type: 'helper', text: 'Loading installed fonts…' });
     } else if (fontLoadFailed) {
       items.push({ type: 'helper', text: 'Installed fonts unavailable. Reopen to retry.' });
     }
@@ -526,12 +532,12 @@ const FontSelect = ({
       onFocus={() => { activeFontIndexRef.current = index; }}
       style={{ contain: 'layout paint style' }}
       className={cn(
-        'mx-1 flex w-[calc(100%-0.5rem)] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-xs leading-5 truncate focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0',
+        'mx-1.5 flex h-8 w-[calc(100%-0.75rem)] items-center justify-between gap-3 rounded-md px-3 text-left text-sm leading-5 truncate transition-colors duration-75 focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0',
         darkMode
-          ? 'text-gray-200 hover:bg-gray-600 hover:text-white focus:bg-gray-600 focus:text-white'
-          : 'text-gray-800 hover:bg-gray-100 focus:bg-gray-200',
+          ? 'text-gray-100 hover:bg-white/[0.07] focus:bg-white/[0.09]'
+          : 'text-gray-900 hover:bg-black/[0.04] focus:bg-black/[0.06]',
         normalizedValue && normalizedValue.toLowerCase() === font.toLowerCase()
-          ? (darkMode ? 'bg-gray-600' : 'bg-gray-100')
+          ? (darkMode ? 'bg-white/[0.05]' : 'bg-black/[0.03]')
           : ''
       )}
     >
@@ -546,7 +552,7 @@ const FontSelect = ({
         {font}
       </span>
       {normalizedValue && normalizedValue.toLowerCase() === font.toLowerCase() && (
-        <Check className="w-4 h-4 shrink-0" />
+        <Check className={cn('h-4 w-4 shrink-0', darkMode ? 'text-blue-400' : 'text-blue-600')} />
       )}
     </button>
   ), [darkMode, handleSelect, normalizedValue, handleFontItemKeyDown]);
@@ -598,7 +604,7 @@ const FontSelect = ({
             <div style={rowStyle} {...ariaAttributes}>
               <div className={cn(
                 labelClasses,
-                darkMode ? 'bg-gray-700 text-gray-400' : 'bg-white text-gray-500'
+                darkMode ? 'bg-[#232327]' : 'bg-white'
               )} style={{
                 marginRight: `-${SCROLL_PADDING_PX}px`,
                 width: `calc(100% + ${SCROLL_PADDING_PX}px)`
@@ -609,8 +615,8 @@ const FontSelect = ({
           );
         case 'divider':
           return (
-            <div style={rowStyle} {...ariaAttributes} className="py-2">
-              <div className={cn('h-px w-full', darkMode ? 'bg-gray-600/60' : 'bg-gray-200')} />
+            <div style={rowStyle} {...ariaAttributes} className="px-3 py-2">
+              <div className={cn('h-px w-full', darkMode ? 'bg-white/[0.07]' : 'bg-black/[0.07]')} />
             </div>
           );
         case 'helper':
@@ -622,7 +628,7 @@ const FontSelect = ({
         case 'empty':
           return (
             <div style={rowStyle} {...ariaAttributes}>
-              <div className={`px-3 py-2 text-xs ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+              <div className={helperTextClasses}>
                 {item.text}
               </div>
             </div>
@@ -630,7 +636,7 @@ const FontSelect = ({
         case 'font':
         default:
           return (
-            <div style={rowStyle} {...ariaAttributes}>
+            <div style={rowStyle} {...ariaAttributes} className="flex items-center">
               {renderFontItem(item.font, index)}
             </div>
           );
@@ -661,8 +667,8 @@ const FontSelect = ({
 
   const containerClasses = containerClassName || 'relative flex-1 min-w-0';
   const panelStateClass = isMenuExiting || menuState === 'opening'
-    ? 'translate-y-8 opacity-0 scale-95'
-    : 'translate-y-0 opacity-100 scale-100';
+    ? 'opacity-0 scale-[0.98]'
+    : 'opacity-100 scale-100';
 
   return (
     <div className={cn(containerClasses)} ref={containerRef}>
@@ -672,18 +678,18 @@ const FontSelect = ({
         aria-expanded={isMenuVisible}
         onClick={handleToggleMenu}
         className={cn(
-          'flex h-9 min-w-0 items-center justify-between whitespace-nowrap rounded-md border px-3 py-2 text-xs leading-5 shadow-sm',
-          triggerClassName || 'w-full',
+          'flex h-9 min-w-0 items-center justify-between gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs leading-5 transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/40',
           darkMode
-            ? 'border-gray-600 bg-gray-700 text-gray-200'
-            : 'border-gray-300 bg-white text-gray-800'
+            ? 'border-white/10 bg-white/[0.04] text-gray-100 hover:border-white/20 aria-expanded:border-blue-400/60'
+            : 'border-black/15 bg-white text-gray-900 hover:border-black/25 aria-expanded:border-blue-500/60',
+          triggerClassName || 'w-full'
         )}
         onKeyDown={handleMenuKeyDown}
         style={{ outline: 'none' }}
         ref={triggerRef}
       >
         <span className="min-w-0 flex-1 truncate text-left" title={value || placeholder}>{value || placeholder}</span>
-        <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
+        <ChevronDown className={cn('h-4 w-4 shrink-0 opacity-60 transition-transform duration-150', isMenuInteractive && 'rotate-180')} />
       </button>
 
       {isMenuVisible && createPortal(
@@ -691,27 +697,33 @@ const FontSelect = ({
           ref={menuRef}
           onKeyDown={handleMenuKeyDown}
           className={cn(
-            'fixed z-2100 rounded-2xl border shadow-lg transition-all duration-200 ease-out transform',
+            'fixed z-2100 overflow-hidden rounded-xl border transition-[opacity,scale] duration-150 ease-out',
+            menuCoords?.side === 'top' ? 'origin-bottom' : 'origin-top',
             panelStateClass,
             darkMode
-              ? 'bg-gray-700 border-gray-600 text-gray-200'
-              : 'bg-white border-gray-300 text-gray-800'
+              ? 'border-white/10 bg-[#232327] text-gray-100 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.6)]'
+              : 'border-black/10 bg-white text-gray-900 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.18)]'
           )}
-          style={{
-            width: menuCoords?.width || triggerRef.current?.getBoundingClientRect()?.width || '100%',
-            left: menuCoords?.left ?? triggerRef.current?.getBoundingClientRect()?.left ?? 0,
-            top: menuCoords?.top ?? (triggerRef.current?.getBoundingClientRect()?.bottom ?? 0) + 6
+          style={menuCoords ? {
+            width: menuCoords.width,
+            left: menuCoords.left,
+            top: menuCoords.top,
+            bottom: menuCoords.bottom,
+          } : {
+            width: Math.max(triggerRef.current?.getBoundingClientRect()?.width || 0, MENU_MIN_WIDTH),
+            left: triggerRef.current?.getBoundingClientRect()?.left ?? 0,
+            top: (triggerRef.current?.getBoundingClientRect()?.bottom ?? 0) + 6,
           }}
         >
           <div className={cn(
-            'p-3 pb-3 border-b rounded-t-2xl',
-            darkMode ? 'bg-gray-700 border-gray-600' : 'bg-white border-gray-200'
+            'border-b',
+            darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
           )}>
             <div className="relative">
               <Search
                 className={cn(
-                  'pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2',
-                  darkMode ? 'text-gray-400' : 'text-gray-500'
+                  'pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2',
+                  darkMode ? 'text-gray-500' : 'text-gray-400'
                 )}
                 aria-hidden="true"
               />
@@ -721,11 +733,12 @@ const FontSelect = ({
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search fonts"
                 onFocus={() => { activeFontIndexRef.current = null; }}
+                aria-label="Search fonts"
                 className={cn(
-                  'h-9 rounded-full pl-9 pr-9 text-xs shadow-none placeholder:text-xs focus-visible:outline-none focus-visible:ring-0',
+                  'h-11 rounded-none border-0 bg-transparent pl-10 pr-10 text-sm shadow-none placeholder:text-sm focus-visible:outline-none focus-visible:ring-0 md:text-sm',
                   darkMode
-                    ? 'border-gray-600 bg-gray-800/85 text-white placeholder:text-gray-400 focus-visible:border-gray-300'
-                    : 'border-gray-300 bg-gray-50 text-gray-800 placeholder:text-gray-500 focus-visible:border-gray-400'
+                    ? 'text-gray-100 placeholder:text-gray-500'
+                    : 'text-gray-900 placeholder:text-gray-400'
                 )}
                 onKeyDown={handleSearchKeyDown}
               />
@@ -734,8 +747,8 @@ const FontSelect = ({
                   type="button"
                   onClick={() => setSearchTerm('')}
                   className={cn(
-                    'absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1',
-                    darkMode ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-500 hover:bg-gray-200'
+                    'absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 transition-colors',
+                    darkMode ? 'text-gray-400 hover:bg-white/10 hover:text-gray-200' : 'text-gray-500 hover:bg-black/[0.06] hover:text-gray-800'
                   )}
                   aria-label="Clear search"
                 >
@@ -747,19 +760,19 @@ const FontSelect = ({
 
           <List
             className={cn(
-              'max-h-80 overflow-y-auto pr-1 pb-2',
+              'overflow-y-auto pr-1 pb-1.5',
               darkMode
-                ? 'scrollbar-thumb-gray-500 scrollbar-track-gray-700'
-                : 'scrollbar-thumb-gray-500 scrollbar-track-gray-200',
+                ? 'scrollbar-thumb-gray-600 scrollbar-track-transparent'
+                : 'scrollbar-thumb-gray-300 scrollbar-track-transparent',
               'scrollbar-thin'
             )}
             style={{
-              maxHeight: `${DROPDOWN_MAX_HEIGHT}px`,
+              maxHeight: `${menuCoords?.listHeight ?? LIST_PREFERRED_HEIGHT}px`,
               scrollbarGutter: 'stable',
               width: '100%',
               overflowX: 'hidden'
             }}
-            defaultHeight={DROPDOWN_MAX_HEIGHT}
+            defaultHeight={menuCoords?.listHeight ?? LIST_PREFERRED_HEIGHT}
             listRef={listRef}
             rowCount={listItems.length}
             rowHeight={getRowHeight}
@@ -772,7 +785,7 @@ const FontSelect = ({
                 className={cn(
                   labelClasses,
                   'sticky top-0 z-20 pointer-events-none block w-full',
-                  darkMode ? 'bg-gray-700 text-gray-400' : 'bg-white text-gray-500'
+                  panelSurfaceClass
                 )}
                 style={{
                   left: 0,

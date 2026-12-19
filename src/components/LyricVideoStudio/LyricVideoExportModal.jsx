@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Captions,
-  Download,
   ExternalLink,
   FileAudio,
   FolderOpen,
@@ -309,9 +308,8 @@ export default function LyricVideoExportModal({
       title: 'MP4 Export',
       headerDescription: 'Render lyric video frames, encode with FFmpeg, and mux the selected audio.',
       variant: 'info',
-      icon: <Download className="h-6 w-6" aria-hidden />,
       size: 'lg',
-      className: 'h-[min(680px,calc(100vh-120px))]',
+      className: 'h-[clamp(36rem,80vh,52rem)]',
       scrollBehavior: 'scroll',
       allowBackdropClose: false,
       dismissible: !isExporting,

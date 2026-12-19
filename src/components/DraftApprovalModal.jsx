@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
-import { X, CheckCircle, XCircle, FileText, User, Clock } from 'lucide-react';
+import { X, CheckCircle, XCircle, User, Clock } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useControlSocket } from '../context/ControlSocketProvider';
@@ -247,27 +247,26 @@ const DraftApprovalModal = ({ darkMode }) => {
             style={{ top: topMenuHeight }}>
             {/* Backdrop */}
             <div
-                className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
+                className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
                 onClick={handleDismiss}
             />
 
             {/* Modal */}
             <div className={`
-        relative w-full max-w-2xl mx-4 max-h-[90vh] rounded-2xl border shadow-2xl overflow-hidden
-        ${darkMode ? 'bg-gray-900 text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'}
+        relative w-full max-w-[clamp(42rem,36vw,48rem)] mx-4 max-h-[90vh] rounded-xl border shadow-2xl overflow-hidden
+        ${darkMode ? 'bg-[#1c1c1f] text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'}
         transition-all duration-200 ease-out
-        ${(exiting || entering) ? 'opacity-0 translate-y-8 scale-95' : 'opacity-100 translate-y-0 scale-100'}
+        ${(exiting || entering) ? 'opacity-0 scale-[0.97]' : 'opacity-100 scale-100'}
       `}>
                 {/* Header */}
                 <div className={`
           px-6 py-4 border-b flex items-center justify-between
-          ${darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#fafafa]'}
+          ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}
         `}>
                     <div className="flex items-center gap-3">
-                        <FileText className="w-6 h-6 text-blue-500" />
                         <div>
-                            <h2 className="text-xl font-bold">Lyrics Draft Approval</h2>
-                            <p className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                            <h2 className="text-base font-semibold leading-6">Lyrics Draft Approval</h2>
+                            <p className={`mt-0.5 text-[13px] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                                 {draftQueue.length > 1 ? `${draftQueue.length} drafts pending` : 'Review and approve'}
                             </p>
                         </div>
@@ -277,9 +276,9 @@ const DraftApprovalModal = ({ darkMode }) => {
                         variant="ghost"
                         size="icon"
                         disabled={isProcessing}
-                        className={darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}
+                        className={`-mr-2 h-8 w-8 ${darkMode ? 'text-gray-400 hover:bg-white/10 hover:text-gray-100' : 'text-gray-400 hover:bg-black/5 hover:text-gray-700'}`}
                     >
-                        <X className="w-6 h-6" />
+                        <X className="h-4 w-4" />
                     </Button>
                 </div>
 

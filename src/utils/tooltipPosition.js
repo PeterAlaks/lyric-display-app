@@ -94,3 +94,43 @@ export function getTooltipPosition({
     placement,
   };
 }
+
+// Places a dropdown menu (a header plus a scrolling list) against its trigger. It opens below
+// when the full list fits there, otherwise on the side with more room, shrinking the list to fit.
+// Above the trigger it is anchored by its bottom edge so a short, filtered list stays attached.
+export function getAnchoredMenuPlacement({
+  anchorRect,
+  viewportWidth,
+  viewportHeight,
+  minWidth = 0,
+  headerHeight = 0,
+  preferredListHeight,
+  minListHeight = 0,
+  gap = 6,
+  padding = 8,
+}) {
+  const safeViewportWidth = finiteOr(viewportWidth, 0);
+  const safeViewportHeight = finiteOr(viewportHeight, 0);
+  const maxWidth = Math.max(0, safeViewportWidth - padding * 2);
+  const width = Math.min(Math.max(finiteOr(anchorRect.width, 0), minWidth), maxWidth);
+
+  let left = finiteOr(anchorRect.left, padding);
+  if (left + width > safeViewportWidth - padding) {
+    left = finiteOr(anchorRect.right, left + width) - width;
+  }
+  left = clamp(left, padding, Math.max(padding, safeViewportWidth - padding - width));
+
+  const spaceBelow = safeViewportHeight - anchorRect.bottom - gap - padding;
+  const spaceAbove = anchorRect.top - gap - padding;
+  const fullHeight = headerHeight + preferredListHeight;
+  const side = spaceBelow >= fullHeight || spaceBelow >= spaceAbove ? 'bottom' : 'top';
+  const available = side === 'bottom' ? spaceBelow : spaceAbove;
+  const listHeight = Math.max(
+    Math.min(minListHeight, preferredListHeight),
+    Math.min(preferredListHeight, available - headerHeight)
+  );
+
+  return side === 'bottom'
+    ? { side, left, width, top: anchorRect.bottom + gap, listHeight }
+    : { side, left, width, bottom: safeViewportHeight - anchorRect.top + gap, listHeight };
+}

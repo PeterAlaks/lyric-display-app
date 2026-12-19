@@ -7,8 +7,7 @@
 import React, { useState } from 'react';
 import {
   Settings, FileText, Radio, Play, Sliders,
-  AlertTriangle, RotateCcw, Loader2,
-  ChevronRight, HardDrive, Cast, Palette, Wand2
+  Loader2, HardDrive, Cast, Palette, Wand2, Wrench
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,6 +41,7 @@ import NdiPreferencesSection from './UserPreferencesModal/NdiPreferencesSection'
 import NdiTelemetryPreferencesPage from './UserPreferencesModal/NdiTelemetryPreferencesPage';
 import SectionTagPhrasesPreferencesPage from './UserPreferencesModal/SectionTagPhrasesPreferencesPage';
 import UserPreferencesLayout from './UserPreferencesModal/UserPreferencesLayout';
+import { SettingsGroup, SettingsLinkRow, SettingsNotice, SettingsRow } from '@/components/ui/settings-group';
 import { normalizeLineSplittingConfig } from '../../shared/lyricsParsing/preferenceOptions.js';
 import { normalizeCcliNumber } from '../../shared/lyricsParsing/songMetadata.js';
 import { DEFAULT_PASTE_LINES_PER_SLIDE, MAX_PASTE_LINES_PER_SLIDE } from '../utils/songDocumentEditing.js';
@@ -56,26 +56,28 @@ import {
 
 // Category definitions
 const CATEGORIES = [
-  { id: 'general', label: 'General', icon: Settings },
-  { id: 'appearance', label: 'Appearance', icon: Palette },
-  { id: 'fileHandling', label: 'File Handling', icon: HardDrive },
+  { id: 'general', label: 'General', icon: Settings, group: 'Workspace' },
+  { id: 'appearance', label: 'Appearance', icon: Palette, group: 'Workspace' },
+  { id: 'fileHandling', label: 'File Handling', icon: HardDrive, group: 'Workspace' },
+  { id: 'autoplay', label: 'Autoplay', icon: Play, group: 'Workspace' },
   {
     id: 'parsing',
     label: 'Lyrics Parsing',
     icon: FileText,
+    group: 'Lyrics',
     info: 'Controls how imported lyrics are arranged for display. When line splitting is on, it runs first; eligible short lines can then be combined into groups using the limits below.',
   },
-  { id: 'formatting', label: 'Lyrics Formatting', icon: Wand2 },
+  { id: 'formatting', label: 'Lyrics Formatting', icon: Wand2, group: 'Lyrics' },
   {
     id: 'lineSplitting',
     label: 'Line Splitting',
     icon: Sliders,
+    group: 'Lyrics',
     info: 'Breaks long imported lyrics at natural word boundaries for easier reading. Minimum sets when a break may happen, Target guides the preferred length, and Maximum prevents lines from running too long.',
   },
-  { id: 'externalControl', label: 'External Control', icon: Radio },
-  { id: 'ndi', label: 'NDI', icon: Cast },
-  { id: 'autoplay', label: 'Autoplay', icon: Play },
-  { id: 'advanced', label: 'Advanced', icon: AlertTriangle },
+  { id: 'externalControl', label: 'External Control', icon: Radio, group: 'Connections' },
+  { id: 'ndi', label: 'NDI', icon: Cast, group: 'Connections' },
+  { id: 'advanced', label: 'Advanced', icon: Wrench, group: 'System' },
 ];
 
 const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
@@ -193,26 +195,24 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-125">
+      <div className="flex h-full items-center justify-center">
         <Loader2 className={`w-8 h-8 animate-spin ${darkMode ? 'text-gray-400' : 'text-gray-500'}`} />
       </div>
     );
   }
 
   const inputClass = darkMode
-    ? 'bg-gray-700 border-gray-600 text-gray-300'
-    : 'bg-white border-gray-300';
+    ? 'border-white/10 bg-white/[0.04] text-gray-100'
+    : 'border-black/15 bg-white';
   const selectContentClass = darkMode
-    ? 'bg-gray-700 border-gray-600 text-gray-200'
-    : 'bg-white border-gray-300';
+    ? 'border-white/10 bg-[#232327] text-gray-100'
+    : 'border-black/10 bg-white';
 
-  const labelClass = darkMode ? 'text-gray-300' : 'text-gray-700';
+  const labelClass = darkMode ? 'text-gray-100' : 'text-gray-900';
   const mutedClass = darkMode ? 'text-gray-400' : 'text-gray-500';
-  const panelBg = darkMode ? 'bg-gray-800' : 'bg-[#fafafa]';
-  const activeCategoryBg = darkMode ? 'bg-gray-700' : 'bg-white';
   const preferenceFieldLabelClass = `block mb-1.5 text-sm font-medium ${labelClass}`;
-  const preferenceToggleRowClass = "flex items-center justify-between gap-6 [&>button]:shrink-0";
-  const preferenceToggleTextClass = "min-w-0 flex-1";
+  const numberFieldClass = `w-24 ${inputClass}`;
+  const selectFieldClass = `w-56 ${inputClass}`;
   const previewLinesLocked = Boolean(liveSafety?.enabled);
   const splitMinimum = Number(preferences?.lineSplitting?.minLength ?? 40);
   const splitTarget = Number(preferences?.lineSplitting?.targetLength ?? 60);
@@ -378,6 +378,7 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
     if (isDisplayTransitionsPage) {
       return (
         <DisplayTransitionsPreferencesPage
+          darkMode={darkMode}
           getNumberPreferenceInputProps={getNumberPreferenceInputProps}
           inputClass={inputClass}
           labelClass={labelClass}
@@ -481,157 +482,163 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
     switch (activeCategory) {
       case 'general':
         return (
-          <div className="space-y-6">
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Live Safety Mode</label>
-                <p className={`text-xs ${mutedClass}`}>Limit secondary controllers to line navigation during service</p>
-              </div>
-              <Switch
-                checked={Boolean(liveSafety?.enabled)}
-                disabled={!isAuthenticated || !ready}
-                onCheckedChange={(checked) => {
-                  updatePreference('general', 'liveSafetyMode', checked);
-                  setLiveSafetyEnabled(checked, { persistPreference: false });
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+          <div className="space-y-8">
+            <SettingsGroup title="Live operation" darkMode={darkMode}>
+              <SettingsRow
+                label="Live Safety Mode"
+                description="Limit secondary controllers to line navigation during service"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={Boolean(liveSafety?.enabled)}
+                  disabled={!isAuthenticated || !ready}
+                  onCheckedChange={(checked) => {
+                    updatePreference('general', 'liveSafetyMode', checked);
+                    setLiveSafetyEnabled(checked, { persistPreference: false });
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div
-              className={`${preferenceToggleRowClass} ${previewLinesLocked ? 'cursor-not-allowed' : ''}`}
-              aria-disabled={previewLinesLocked}
-            >
-              <div className={`${preferenceToggleTextClass} ${previewLinesLocked ? 'opacity-50' : ''}`}>
-                <label className={`text-sm font-medium ${labelClass}`}>Preview Lyric Lines</label>
-                <p className={`text-xs ${mutedClass}`}>
-                  First click previews a lyric line; double-click or Enter sends it live.
-                  {previewLinesLocked ? ' Live Safety requires this setting.' : ''}
-                </p>
-              </div>
-              <Switch
-                checked={previewLinesLocked || (preferences.general?.previewLines ?? false)}
+              <SettingsRow
+                label="Preview Lyric Lines"
+                description={`First click previews a lyric line; double-click or Enter sends it live.${previewLinesLocked ? ' Live Safety requires this setting.' : ''}`}
                 disabled={previewLinesLocked}
-                onCheckedChange={(checked) => {
-                  updatePreference('general', 'previewLines', checked);
-                  useLyricsStore.getState().setPreviewLinesEnabled(checked);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+                className={previewLinesLocked ? 'cursor-not-allowed' : ''}
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={previewLinesLocked || (preferences.general?.previewLines ?? false)}
+                  disabled={previewLinesLocked}
+                  onCheckedChange={(checked) => {
+                    updatePreference('general', 'previewLines', checked);
+                    useLyricsStore.getState().setPreviewLinesEnabled(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Confirm on Close</label>
-                <p className={`text-xs ${mutedClass}`}>Show confirmation when closing with unsaved changes</p>
-              </div>
-              <Switch
-                checked={preferences.general?.confirmOnClose ?? true}
-                onCheckedChange={(checked) => updatePreference('general', 'confirmOnClose', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
+              <SettingsRow
+                label="Skip Section Titles with Arrow Keys"
+                description="Move between lyric lines while keeping section headers available in the editor"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.general?.skipSectionTitlesOnKeyboard ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('general', 'skipSectionTitlesOnKeyboard', checked);
+                    useLyricsStore.getState().setSkipSectionTitlesOnKeyboard(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
 
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Auto-check for updates on startup</label>
-                <p className={`text-xs ${mutedClass}`}>Automatically check for all available updates</p>
-              </div>
-              <Switch
-                checked={preferences.general?.autoCheckForUpdates ?? true}
-                onCheckedChange={(checked) => updatePreference('general', 'autoCheckForUpdates', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
+            <SettingsGroup title="Application" darkMode={darkMode}>
+              <SettingsRow
+                label="Confirm on Close"
+                description="Show confirmation when closing with unsaved changes"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.general?.confirmOnClose ?? true}
+                  onCheckedChange={(checked) => updatePreference('general', 'confirmOnClose', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Toast Sounds</label>
-                <p className={`text-xs ${mutedClass}`}>Play notification sounds when toast messages appear</p>
-              </div>
-              <Switch
-                checked={!(preferences.general?.toastSoundsMuted ?? false)}
-                onCheckedChange={(checked) => {
-                  const muted = !checked;
-                  updatePreference('general', 'toastSoundsMuted', muted);
+              <SettingsRow
+                label="Check for Updates on Startup"
+                description="Automatically check for all available updates"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.general?.autoCheckForUpdates ?? true}
+                  onCheckedChange={(checked) => updatePreference('general', 'autoCheckForUpdates', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
 
-                  useLyricsStore.getState().setToastSoundsMuted(muted);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+            <SettingsGroup
+              title="Notifications"
+              darkMode={darkMode}
+              footer={(preferences.general?.toastSoundsMuted ?? false)
+                ? null
+                : "If your stream captures this computer's audio, send toast sounds to headphones or another device your stream does not capture."}
+            >
+              <SettingsRow
+                label="Toast Sounds"
+                description="Play notification sounds when toast messages appear"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={!(preferences.general?.toastSoundsMuted ?? false)}
+                  onCheckedChange={(checked) => {
+                    const muted = !checked;
+                    updatePreference('general', 'toastSoundsMuted', muted);
 
-            {!(preferences.general?.toastSoundsMuted ?? false) && (() => {
-              const savedDeviceId = preferences.general?.toastSoundDeviceId || '';
-              const savedDeviceAvailable = !savedDeviceId || toastSoundDevices.some((device) => device.deviceId === savedDeviceId);
-              return (
-                <div className="space-y-2">
-                  <label className={preferenceFieldLabelClass}>Toast Sound Output</label>
-                  <Select
-                    value={savedDeviceId || 'default'}
-                    onValueChange={(value) => {
-                      const deviceId = value === 'default' ? '' : value;
-                      updatePreference('general', 'toastSoundDeviceId', deviceId);
-                      setToastSoundOutputDevice(deviceId);
-                    }}
-                  >
-                    <SelectTrigger className={inputClass}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className={selectContentClass}>
-                      <SelectItem value="default">System default device</SelectItem>
-                      {toastSoundDevices.map((device) => (
-                        <SelectItem key={device.deviceId} value={device.deviceId}>{device.label}</SelectItem>
-                      ))}
-                      {!savedDeviceAvailable && (
-                        <SelectItem value={savedDeviceId}>Unavailable device (using system default)</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                  <p className={`text-xs ${mutedClass}`}>
-                    If your stream captures this computer's audio, send toast sounds to headphones or another device your stream does not capture.
-                  </p>
-                </div>
-              );
-            })()}
+                    useLyricsStore.getState().setToastSoundsMuted(muted);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Skip Section Titles with Arrow Keys</label>
-                <p className={`text-xs ${mutedClass}`}>Move between lyric lines while keeping section headers available in the editor</p>
-              </div>
-              <Switch
-                checked={preferences.general?.skipSectionTitlesOnKeyboard ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('general', 'skipSectionTitlesOnKeyboard', checked);
-                  useLyricsStore.getState().setSkipSectionTitlesOnKeyboard(checked);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+              {!(preferences.general?.toastSoundsMuted ?? false) && (() => {
+                const savedDeviceId = preferences.general?.toastSoundDeviceId || '';
+                const savedDeviceAvailable = !savedDeviceId || toastSoundDevices.some((device) => device.deviceId === savedDeviceId);
+                return (
+                  <SettingsRow label="Toast Sound Output" darkMode={darkMode}>
+                    <Select
+                      value={savedDeviceId || 'default'}
+                      onValueChange={(value) => {
+                        const deviceId = value === 'default' ? '' : value;
+                        updatePreference('general', 'toastSoundDeviceId', deviceId);
+                        setToastSoundOutputDevice(deviceId);
+                      }}
+                    >
+                      <SelectTrigger className={`w-64 ${inputClass}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className={selectContentClass}>
+                        <SelectItem value="default">System default device</SelectItem>
+                        {toastSoundDevices.map((device) => (
+                          <SelectItem key={device.deviceId} value={device.deviceId}>{device.label}</SelectItem>
+                        ))}
+                        {!savedDeviceAvailable && (
+                          <SelectItem value={savedDeviceId}>Unavailable device (using system default)</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </SettingsRow>
+                );
+              })()}
+            </SettingsGroup>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass} htmlFor="ccli-license-number">CCLI License Number</label>
-              <Input
-                id="ccli-license-number"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="e.g. 1234567"
-                value={preferences.general?.ccliLicenseNumber ?? ''}
-                onChange={(event) => updatePreference('general', 'ccliLicenseNumber', normalizeCcliNumber(event.target.value))}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Added to song credits on outputs where Song Credits is turned on (Output settings → Song Credits).
-              </p>
-            </div>
+            <SettingsGroup title="Licensing" darkMode={darkMode}>
+              <SettingsRow
+                label="CCLI License Number"
+                description="Added to song credits on outputs where Song Credits is turned on (Output settings → Song Credits)."
+                darkMode={darkMode}
+              >
+                <Input
+                  id="ccli-license-number"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="e.g. 1234567"
+                  value={preferences.general?.ccliLicenseNumber ?? ''}
+                  onChange={(event) => updatePreference('general', 'ccliLicenseNumber', normalizeCcliNumber(event.target.value))}
+                  className={`w-40 ${inputClass}`}
+                />
+              </SettingsRow>
+            </SettingsGroup>
           </div>
         );
 
@@ -666,525 +673,524 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
         };
 
         return (
-          <div className="space-y-6">
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>App Theme</label>
-              <Select
-                value={currentThemeMode}
-                onValueChange={handleThemeModeChange}
+          <div className="space-y-8">
+            <SettingsGroup
+              title="Theme"
+              darkMode={darkMode}
+              footer={currentThemeMode === 'system'
+                ? 'While System Default is selected, the dark mode toggle in the control panel and the View menu are disabled and the app follows your operating system.'
+                : null}
+            >
+              <SettingsRow
+                label="App Theme"
+                description="System Default follows your operating system's theme setting."
+                darkMode={darkMode}
               >
-                <SelectTrigger className={inputClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className={selectContentClass}>
-                  <SelectItem value="light">Light Mode</SelectItem>
-                  <SelectItem value="dark">Dark Mode</SelectItem>
-                  <SelectItem value="system">System Default</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className={`text-xs ${mutedClass}`}>
-                Choose the application color theme. "System Default" follows your operating system's theme setting.
-              </p>
-              {currentThemeMode === 'system' && (
-                <div className={`flex items-start gap-2 p-3 rounded-lg mt-3 ${darkMode ? 'bg-blue-900/20 border border-blue-600/30' : 'bg-blue-50 border border-blue-200'}`}>
-                  <p className={`text-xs ${darkMode ? 'text-blue-300' : 'text-blue-700'}`}>
-                    When using System Default, the dark mode toggle in the control panel and the View menu will be disabled. The app will automatically switch between light and dark mode based on your system preferences.
-                  </p>
-                </div>
-              )}
-            </div>
+                <Select
+                  value={currentThemeMode}
+                  onValueChange={handleThemeModeChange}
+                >
+                  <SelectTrigger className={`w-44 ${inputClass}`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className={selectContentClass}>
+                    <SelectItem value="light">Light</SelectItem>
+                    <SelectItem value="dark">Dark</SelectItem>
+                    <SelectItem value="system">System Default</SelectItem>
+                  </SelectContent>
+                </Select>
+              </SettingsRow>
+            </SettingsGroup>
 
-            <button
-              type="button"
-              onClick={openDisplayTransitionsPage}
-              className={`-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-4 rounded-lg px-3 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-gray-700/60' : 'hover:bg-gray-100'}`}
-              aria-label="Configure display transitions"
-            >
-              <div className="min-w-0 flex-1">
-                <span className={`text-sm font-medium ${labelClass}`}>Display Transitions</span>
-                <p className={`text-xs ${mutedClass}`}>Configure timer, background media, and output visibility animations</p>
-              </div>
-              <span className={`shrink-0 text-xs ${mutedClass}`}>Manage</span>
-              <ChevronRight className={`h-4 w-4 shrink-0 ${mutedClass}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={openPreviewPage}
-              className={`-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-4 rounded-lg px-3 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-gray-700/60' : 'hover:bg-gray-100'}`}
-              aria-label="Configure Preview"
-            >
-              <div className="min-w-0 flex-1">
-                <span className={`text-sm font-medium ${labelClass}`}>Preview</span>
-                <p className={`text-xs ${mutedClass}`}>Arrange preview feeds and configure the operator grid</p>
-              </div>
-              <span className={`shrink-0 text-xs ${mutedClass}`}>Manage</span>
-              <ChevronRight className={`h-4 w-4 shrink-0 ${mutedClass}`} />
-            </button>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Show Tooltips</label>
-                <p className={`text-xs ${mutedClass}`}>Display helpful tooltips when hovering over controls</p>
-              </div>
-              <Switch
-                checked={preferences.appearance?.showTooltips ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('appearance', 'showTooltips', checked);
-                  // Update the store immediately for runtime sync
-                  useLyricsStore.getState().setShowTooltips(checked);
-                }}
-                size="medium"
-                variant="control"
+            <SettingsGroup title="Display" darkMode={darkMode}>
+              <SettingsLinkRow
+                label="Display Transitions"
+                description="Configure timer, background media, and output visibility animations"
+                onClick={openDisplayTransitionsPage}
+                ariaLabel="Configure display transitions"
+                darkMode={darkMode}
               />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Show Tutorial Popovers</label>
-                <p className={`text-xs ${mutedClass}`}>Show short guidance popovers for helpful app markers and features</p>
-              </div>
-              <Switch
-                checked={preferences.appearance?.showTutorialPopovers ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('appearance', 'showTutorialPopovers', checked);
-                  useLyricsStore.getState().setShowTutorialPopovers(checked);
-                  window.dispatchEvent(new CustomEvent('tutorial-popovers-preference-updated', {
-                    detail: { showTutorialPopovers: checked }
-                  }));
-                }}
-                size="medium"
-                variant="control"
+              <SettingsLinkRow
+                label="Preview"
+                description="Arrange preview feeds and configure the operator grid"
+                onClick={openPreviewPage}
+                ariaLabel="Configure Preview"
+                darkMode={darkMode}
               />
-            </div>
+            </SettingsGroup>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Show Canvas Quick Actions</label>
-                <p className={`text-xs ${mutedClass}`}>Show Add Translation and Add Timestamp buttons near the cursor in the song editor</p>
-              </div>
-              <Switch
-                checked={preferences.appearance?.showCanvasFloatingToolbar ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('appearance', 'showCanvasFloatingToolbar', checked);
-                  useLyricsStore.getState().setShowCanvasFloatingToolbar(checked);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+            <SettingsGroup title="Guidance" darkMode={darkMode}>
+              <SettingsRow
+                label="Show Tooltips"
+                description="Display helpful tooltips when hovering over controls"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.appearance?.showTooltips ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('appearance', 'showTooltips', checked);
+                    // Update the store immediately for runtime sync
+                    useLyricsStore.getState().setShowTooltips(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Show Tutorial Popovers"
+                description="Show short guidance popovers for helpful app markers and features"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.appearance?.showTutorialPopovers ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('appearance', 'showTutorialPopovers', checked);
+                    useLyricsStore.getState().setShowTutorialPopovers(checked);
+                    window.dispatchEvent(new CustomEvent('tutorial-popovers-preference-updated', {
+                      detail: { showTutorialPopovers: checked }
+                    }));
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Show Canvas Quick Actions"
+                description="Show Add Translation and Add Timestamp buttons near the cursor in the song editor"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.appearance?.showCanvasFloatingToolbar ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('appearance', 'showCanvasFloatingToolbar', checked);
+                    useLyricsStore.getState().setShowCanvasFloatingToolbar(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
           </div>
         );
       }
 
       case 'parsing':
         return (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Auto Line Grouping</label>
-                <p className={`text-xs ${mutedClass}`}>Automatically group consecutive short lines together</p>
-              </div>
-              <Switch
-                checked={preferences.parsing?.enableAutoLineGrouping ?? true}
-                onCheckedChange={(checked) => updatePreference('parsing', 'enableAutoLineGrouping', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Maximum Number of Lines per Group</label>
-              <Input
-                type="number"
-                min="2"
-                max="12"
-                {...getNumberPreferenceInputProps('parsing', 'maxLinesPerGroup', {
-                  min: 2,
-                  max: 12,
-                  fallbackValue: 2,
-                  parse: 'int',
-                })}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Used by automatic parsing and manual grouping in the lyrics list
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Translation Grouping</label>
-                <p className={`text-xs ${mutedClass}`}>Group bracketed lines as translations with main lines</p>
-              </div>
-              <Switch
-                checked={preferences.parsing?.enableTranslationGrouping ?? true}
-                onCheckedChange={(checked) => updatePreference('parsing', 'enableTranslationGrouping', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Max Line Length for Grouping</label>
-              <Input
-                type="number"
-                min="20"
-                max="100"
-                {...getNumberPreferenceInputProps('parsing', 'maxLineLength', {
-                  min: 20,
-                  max: 100,
-                  fallbackValue: 45,
-                  parse: 'int',
-                })}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Eligibility limit for automatic parsing and manual grouping in the lyrics list
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Cross Blank Line Grouping</label>
-                <p className={`text-xs ${mutedClass}`}>Allow grouping lines separated by blank lines</p>
-              </div>
-              <Switch
-                checked={preferences.parsing?.enableCrossBlankLineGrouping ?? true}
-                onCheckedChange={(checked) => updatePreference('parsing', 'enableCrossBlankLineGrouping', checked)}
-                disabled={!(preferences.parsing?.enableAutoLineGrouping ?? true)}
-                size="medium"
-                variant="control"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Structure Tag Handling</label>
-              <Select
-                value={preferences.parsing?.structureTagMode ?? 'isolate'}
-                onValueChange={(val) => updatePreference('parsing', 'structureTagMode', val)}
+          <div className="space-y-8">
+            <SettingsGroup title="Line grouping" darkMode={darkMode}>
+              <SettingsRow
+                label="Auto Line Grouping"
+                description="Automatically group consecutive short lines together"
+                darkMode={darkMode}
               >
-                <SelectTrigger className={inputClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className={selectContentClass}>
-                  <SelectItem value="isolate">Isolate (separate line)</SelectItem>
-                  <SelectItem value="strip">Strip (remove tags)</SelectItem>
-                  <SelectItem value="keep">Keep (leave as-is)</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className={`text-xs ${mutedClass}`}>
-                How to handle [Verse], [Chorus], etc. tags
-              </p>
-            </div>
+                <Switch
+                  checked={preferences.parsing?.enableAutoLineGrouping ?? true}
+                  onCheckedChange={(checked) => updatePreference('parsing', 'enableAutoLineGrouping', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <button
-              type="button"
-              onClick={openSectionTagPhrasesPage}
-              className={`-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-4 rounded-lg px-3 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-gray-700/60' : 'hover:bg-gray-100'}`}
-              aria-label={`Manage ${sectionTagPhrases.length} recognized section tag phrases`}
-            >
-              <div className="min-w-0 flex-1">
-                <span className={`text-sm font-medium ${labelClass}`}>Recognized Section Tags</span>
-                <p className={`text-xs ${mutedClass}`}>Choose phrases treated as Verse, Chorus, Bridge, and other headings</p>
-              </div>
-              <span className={`shrink-0 text-xs ${mutedClass}`}>{sectionTagPhrases.length}</span>
-              <ChevronRight className={`h-4 w-4 shrink-0 ${mutedClass}`} />
-            </button>
+              <SettingsRow
+                label="Maximum Lines per Group"
+                description="Used by automatic parsing and manual grouping in the lyrics list"
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="2"
+                  max="12"
+                  {...getNumberPreferenceInputProps('parsing', 'maxLinesPerGroup', {
+                    min: 2,
+                    max: 12,
+                    fallbackValue: 2,
+                    parse: 'int',
+                  })}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Max Line Length for Grouping"
+                description="Eligibility limit for automatic parsing and manual grouping in the lyrics list"
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="20"
+                  max="100"
+                  {...getNumberPreferenceInputProps('parsing', 'maxLineLength', {
+                    min: 20,
+                    max: 100,
+                    fallbackValue: 45,
+                    parse: 'int',
+                  })}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Cross Blank Line Grouping"
+                description="Allow grouping lines separated by blank lines"
+                disabled={!(preferences.parsing?.enableAutoLineGrouping ?? true)}
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.parsing?.enableCrossBlankLineGrouping ?? true}
+                  onCheckedChange={(checked) => updatePreference('parsing', 'enableCrossBlankLineGrouping', checked)}
+                  disabled={!(preferences.parsing?.enableAutoLineGrouping ?? true)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Translation Grouping"
+                description="Group bracketed lines as translations with main lines"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.parsing?.enableTranslationGrouping ?? true}
+                  onCheckedChange={(checked) => updatePreference('parsing', 'enableTranslationGrouping', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup title="Section tags" darkMode={darkMode}>
+              <SettingsRow
+                label="Structure Tag Handling"
+                description="How to handle [Verse], [Chorus], and similar tags"
+                darkMode={darkMode}
+              >
+                <Select
+                  value={preferences.parsing?.structureTagMode ?? 'isolate'}
+                  onValueChange={(val) => updatePreference('parsing', 'structureTagMode', val)}
+                >
+                  <SelectTrigger className={selectFieldClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className={selectContentClass}>
+                    <SelectItem value="isolate">Isolate (separate line)</SelectItem>
+                    <SelectItem value="strip">Strip (remove tags)</SelectItem>
+                    <SelectItem value="keep">Keep (leave as-is)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </SettingsRow>
+
+              <SettingsLinkRow
+                label="Recognized Section Tags"
+                description="Choose phrases treated as Verse, Chorus, Bridge, and other headings"
+                meta={sectionTagPhrases.length}
+                onClick={openSectionTagPhrasesPage}
+                ariaLabel={`Manage ${sectionTagPhrases.length} recognized section tag phrases`}
+                darkMode={darkMode}
+              />
+            </SettingsGroup>
           </div>
         );
 
       case 'formatting':
         return (
-          <div className="space-y-6">
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Auto Cleanup on Paste</label>
-                <p className={`text-xs ${mutedClass}`}>Automatically format and clean up lyrics when pasting into the song canvas</p>
-              </div>
-              <Switch
-                checked={preferences.formatting?.enableCleanupOnPaste ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('formatting', 'enableCleanupOnPaste', checked);
-                  useLyricsStore.getState().setCanvasCleanupOnPaste(checked);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+          <div className="space-y-8">
+            <SettingsGroup title="Pasting" darkMode={darkMode}>
+              <SettingsRow
+                label="Auto Cleanup on Paste"
+                description="Automatically format and clean up lyrics when pasting into the song canvas"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.formatting?.enableCleanupOnPaste ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('formatting', 'enableCleanupOnPaste', checked);
+                    useLyricsStore.getState().setCanvasCleanupOnPaste(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Lines per Slide When Pasting</label>
-              <Input
-                type="number"
-                min="1"
-                max={String(MAX_PASTE_LINES_PER_SLIDE)}
-                {...getNumberPreferenceInputProps('formatting', 'pasteLinesPerSlide', {
-                  min: 1,
-                  max: MAX_PASTE_LINES_PER_SLIDE,
-                  fallbackValue: DEFAULT_PASTE_LINES_PER_SLIDE,
-                  parse: 'int',
-                }, (value) => {
-                  updatePreference('formatting', 'pasteLinesPerSlide', value);
-                  useLyricsStore.getState().setPasteLinesPerSlide(value);
-                })}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                In the structured song editor, pasted lyrics fill each slide with up to this many lines. A blank line always starts a new slide.
-              </p>
-            </div>
+              <SettingsRow
+                label="Lines per Slide When Pasting"
+                description="In the structured song editor, pasted lyrics fill each slide with up to this many lines. A blank line always starts a new slide."
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="1"
+                  max={String(MAX_PASTE_LINES_PER_SLIDE)}
+                  {...getNumberPreferenceInputProps('formatting', 'pasteLinesPerSlide', {
+                    min: 1,
+                    max: MAX_PASTE_LINES_PER_SLIDE,
+                    fallbackValue: DEFAULT_PASTE_LINES_PER_SLIDE,
+                    parse: 'int',
+                  }, (value) => {
+                    updatePreference('formatting', 'pasteLinesPerSlide', value);
+                    useLyricsStore.getState().setPasteLinesPerSlide(value);
+                  })}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
+            </SettingsGroup>
 
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Capitalize First Letter</label>
-                <p className={`text-xs ${mutedClass}`}>Automatically capitalize the first letter of each lyric line during cleanup</p>
-              </div>
-              <Switch
-                checked={preferences.formatting?.capitalizeFirstLetter ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('formatting', 'capitalizeFirstLetter', checked);
-                  useLyricsStore.getState().setFormattingCapitalizeFirstLetter(checked);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+            <SettingsGroup title="Capitalization" darkMode={darkMode}>
+              <SettingsRow
+                label="Capitalize First Letter"
+                description="Automatically capitalize the first letter of each lyric line during cleanup"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.formatting?.capitalizeFirstLetter ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('formatting', 'capitalizeFirstLetter', checked);
+                    useLyricsStore.getState().setFormattingCapitalizeFirstLetter(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Capitalize Religious Terms</label>
-                <p className={`text-xs ${mutedClass}`}>Auto-capitalize words like Jesus, God, Holy Spirit, Hallelujah, etc.</p>
-              </div>
-              <Switch
-                checked={preferences.formatting?.capitalizeReligiousTerms ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('formatting', 'capitalizeReligiousTerms', checked);
-                  useLyricsStore.getState().setFormattingCapitalizeReligiousTerms(checked);
-                }}
-                size="medium"
-                variant="control"
-              />
-            </div>
+              <SettingsRow
+                label="Capitalize Religious Terms"
+                description="Auto-capitalize words like Jesus, God, Holy Spirit, Hallelujah, etc."
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.formatting?.capitalizeReligiousTerms ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('formatting', 'capitalizeReligiousTerms', checked);
+                    useLyricsStore.getState().setFormattingCapitalizeReligiousTerms(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <button
-              type="button"
-              onClick={openCapitalizedWordsPage}
-              className={`-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-4 rounded-lg px-3 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-gray-700/60' : 'hover:bg-gray-100'}`}
-              aria-label={`Manage ${capitalizedWords.length} capitalized ${capitalizedWords.length === 1 ? 'word' : 'words'}`}
-            >
-              <div className="min-w-0 flex-1">
-                <span className={`text-sm font-medium ${labelClass}`}>Capitalized Words</span>
-                <p className={`text-xs ${mutedClass}`}>Choose the words and phrases this formatting rule applies to</p>
-              </div>
-              <span className={`shrink-0 text-xs ${mutedClass}`}>{capitalizedWords.length}</span>
-              <ChevronRight className={`h-4 w-4 shrink-0 ${mutedClass}`} />
-            </button>
-
-            <div className={preferenceToggleRowClass}>
-              <div className={preferenceToggleTextClass}>
-                <label className={`text-sm font-medium ${labelClass}`}>Normalize Typographic Characters</label>
-                <p className={`text-xs ${mutedClass}`}>Convert smart quotes, em dashes, and other typographic characters to plain equivalents</p>
-              </div>
-              <Switch
-                checked={preferences.formatting?.normalizeTypographicChars ?? true}
-                onCheckedChange={(checked) => {
-                  updatePreference('formatting', 'normalizeTypographicChars', checked);
-                  useLyricsStore.getState().setFormattingNormalizeTypographicChars(checked);
-                }}
-                size="medium"
-                variant="control"
+              <SettingsLinkRow
+                label="Capitalized Words"
+                description="Choose the words and phrases this formatting rule applies to"
+                meta={capitalizedWords.length}
+                onClick={openCapitalizedWordsPage}
+                ariaLabel={`Manage ${capitalizedWords.length} capitalized ${capitalizedWords.length === 1 ? 'word' : 'words'}`}
+                darkMode={darkMode}
               />
-            </div>
+            </SettingsGroup>
+
+            <SettingsGroup title="Characters" darkMode={darkMode}>
+              <SettingsRow
+                label="Normalize Typographic Characters"
+                description="Convert smart quotes, em dashes, and other typographic characters to plain equivalents"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.formatting?.normalizeTypographicChars ?? true}
+                  onCheckedChange={(checked) => {
+                    updatePreference('formatting', 'normalizeTypographicChars', checked);
+                    useLyricsStore.getState().setFormattingNormalizeTypographicChars(checked);
+                  }}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
           </div>
         );
 
-      case 'lineSplitting':
+      case 'lineSplitting': {
+        const lineSplittingDisabled = !preferences.lineSplitting?.enabled;
         return (
-          <div className="space-y-6">
+          <div className="space-y-8">
             {hasInvalidSplitRelationship && (
-              <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${darkMode ? 'border-amber-700 bg-amber-950/30 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>The current values overlap. Parsing will safely constrain the target between the configured minimum and maximum.</span>
-              </div>
+              <SettingsNotice tone="warning" darkMode={darkMode}>
+                The current values overlap. Parsing will safely constrain the target between the configured minimum and maximum.
+              </SettingsNotice>
             )}
 
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Enable Line Splitting</label>
-                <p className={`text-xs ${mutedClass}`}>Automatically split long lines for better display</p>
-              </div>
-              <Switch
-                checked={preferences.lineSplitting?.enabled ?? true}
-                onCheckedChange={(checked) => updatePreference('lineSplitting', 'enabled', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
+            <SettingsGroup darkMode={darkMode}>
+              <SettingsRow
+                label="Enable Line Splitting"
+                description="Automatically split long lines for better display"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.lineSplitting?.enabled ?? true}
+                  onCheckedChange={(checked) => updatePreference('lineSplitting', 'enabled', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Target Line Length</label>
-              <Input
-                type="number"
-                min="30"
-                max="120"
-                {...getNumberPreferenceInputProps('lineSplitting', 'targetLength', {
-                  min: 30,
-                  max: 120,
-                  fallbackValue: 60,
-                  parse: 'int',
-                }, (value) => commitLineSplittingPreference('targetLength', value))}
-                className={inputClass}
-                disabled={!preferences.lineSplitting?.enabled}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Ideal character count per line; related limits are reconciled when changed
-              </p>
-            </div>
+            <SettingsGroup title="Line length" footer="All values are measured in characters." darkMode={darkMode}>
+              <SettingsRow
+                label="Target Line Length"
+                description="Ideal character count per line; related limits are reconciled when changed"
+                disabled={lineSplittingDisabled}
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="30"
+                  max="120"
+                  {...getNumberPreferenceInputProps('lineSplitting', 'targetLength', {
+                    min: 30,
+                    max: 120,
+                    fallbackValue: 60,
+                    parse: 'int',
+                  }, (value) => commitLineSplittingPreference('targetLength', value))}
+                  className={numberFieldClass}
+                  disabled={lineSplittingDisabled}
+                />
+              </SettingsRow>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Minimum Line Length</label>
-              <Input
-                type="number"
-                min="20"
-                max="80"
-                {...getNumberPreferenceInputProps('lineSplitting', 'minLength', {
-                  min: 20,
-                  max: 80,
-                  fallbackValue: 40,
-                  parse: 'int',
-                }, (value) => commitLineSplittingPreference('minLength', value))}
-                className={inputClass}
-                disabled={!preferences.lineSplitting?.enabled}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Minimum characters before allowing a line break
-              </p>
-            </div>
+              <SettingsRow
+                label="Minimum Line Length"
+                description="Minimum characters before allowing a line break"
+                disabled={lineSplittingDisabled}
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="20"
+                  max="80"
+                  {...getNumberPreferenceInputProps('lineSplitting', 'minLength', {
+                    min: 20,
+                    max: 80,
+                    fallbackValue: 40,
+                    parse: 'int',
+                  }, (value) => commitLineSplittingPreference('minLength', value))}
+                  className={numberFieldClass}
+                  disabled={lineSplittingDisabled}
+                />
+              </SettingsRow>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Maximum Line Length</label>
-              <Input
-                type="number"
-                min="50"
-                max="150"
-                {...getNumberPreferenceInputProps('lineSplitting', 'maxLength', {
-                  min: 50,
-                  max: 150,
-                  fallbackValue: 80,
-                  parse: 'int',
-                }, (value) => commitLineSplittingPreference('maxLength', value))}
-                className={inputClass}
-                disabled={!preferences.lineSplitting?.enabled}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Maximum characters before forcing a line break
-              </p>
-            </div>
+              <SettingsRow
+                label="Maximum Line Length"
+                description="Maximum characters before forcing a line break"
+                disabled={lineSplittingDisabled}
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="50"
+                  max="150"
+                  {...getNumberPreferenceInputProps('lineSplitting', 'maxLength', {
+                    min: 50,
+                    max: 150,
+                    fallbackValue: 80,
+                    parse: 'int',
+                  }, (value) => commitLineSplittingPreference('maxLength', value))}
+                  className={numberFieldClass}
+                  disabled={lineSplittingDisabled}
+                />
+              </SettingsRow>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Overflow Tolerance</label>
-              <Input
-                type="number"
-                min="5"
-                max="30"
-                {...getNumberPreferenceInputProps('lineSplitting', 'overflowTolerance', {
-                  min: 5,
-                  max: 30,
-                  fallbackValue: 15,
-                  parse: 'int',
-                }, (value) => commitLineSplittingPreference('overflowTolerance', value))}
-                className={inputClass}
-                disabled={!preferences.lineSplitting?.enabled}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Extra characters allowed when finding a good break point
-              </p>
-            </div>
+              <SettingsRow
+                label="Overflow Tolerance"
+                description="Extra characters allowed when finding a good break point"
+                disabled={lineSplittingDisabled}
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="5"
+                  max="30"
+                  {...getNumberPreferenceInputProps('lineSplitting', 'overflowTolerance', {
+                    min: 5,
+                    max: 30,
+                    fallbackValue: 15,
+                    parse: 'int',
+                  }, (value) => commitLineSplittingPreference('overflowTolerance', value))}
+                  className={numberFieldClass}
+                  disabled={lineSplittingDisabled}
+                />
+              </SettingsRow>
+            </SettingsGroup>
           </div>
         );
+      }
 
       case 'fileHandling':
         return (
-          <div className="space-y-6">
-            <button
-              type="button"
-              onClick={openIndexedLyricsFoldersPage}
-              className={`-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-4 rounded-lg px-3 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-gray-700/60' : 'hover:bg-gray-100'}`}
-              aria-label="Manage indexed lyrics folders"
-            >
-              <div className="min-w-0 flex-1">
-                <span className={`text-sm font-medium ${labelClass}`}>Indexed Lyrics Folders</span>
-                <p className={`text-xs ${mutedClass}`}>Choose the folders searched by the Load Lyrics navigator</p>
-              </div>
-              <span className={`shrink-0 text-xs ${mutedClass}`}>Manage</span>
-              <ChevronRight className={`h-4 w-4 shrink-0 ${mutedClass}`} />
-            </button>
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Max Recent Files</label>
-              <Input
-                type="number"
-                min="5"
-                max="50"
-                {...getNumberPreferenceInputProps('fileHandling', 'maxRecentFiles', {
-                  min: 5,
-                  max: 50,
-                  fallbackValue: 10,
-                  parse: 'int',
-                })}
-                className={inputClass}
+          <div className="space-y-8">
+            <SettingsGroup title="Library" darkMode={darkMode}>
+              <SettingsLinkRow
+                label="Indexed Lyrics Folders"
+                description="Choose the folders searched by the Load Lyrics navigator"
+                onClick={openIndexedLyricsFoldersPage}
+                ariaLabel="Manage indexed lyrics folders"
+                darkMode={darkMode}
               />
-              <p className={`text-xs ${mutedClass}`}>
-                Maximum number of files to show in the recent files list
-              </p>
-            </div>
+            </SettingsGroup>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Max Setlist Files</label>
-              <Input
-                type="number"
-                min={MIN_SETLIST_ITEMS}
-                max={MAX_SETLIST_ITEMS}
-                {...getNumberPreferenceInputProps('fileHandling', 'maxSetlistFiles', {
-                  min: MIN_SETLIST_ITEMS,
-                  max: MAX_SETLIST_ITEMS,
-                  fallbackValue: DEFAULT_SETLIST_ITEMS,
-                  parse: 'int',
-                })}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Maximum number of songs allowed in a setlist ({MIN_SETLIST_ITEMS}-{MAX_SETLIST_ITEMS})
-              </p>
-              {(preferences.fileHandling?.maxSetlistFiles ?? DEFAULT_SETLIST_ITEMS) > SETLIST_PERFORMANCE_WARNING_ITEMS && (
-                <div className={`flex items-start gap-2 p-2 rounded ${darkMode ? 'bg-yellow-900/20 border border-yellow-600/30' : 'bg-yellow-50 border border-yellow-200'}`}>
-                  <AlertTriangle className={`w-4 h-4 mt-0.5 shrink-0 ${darkMode ? 'text-yellow-400' : 'text-yellow-600'}`} />
-                  <p className={`text-xs ${darkMode ? 'text-yellow-300' : 'text-yellow-700'}`}>
-                    Large setlists may impact performance when loading or switching between songs
-                  </p>
-                </div>
-              )}
-            </div>
+            <SettingsGroup title="Limits" darkMode={darkMode}>
+              <SettingsRow
+                label="Max Recent Files"
+                description="Maximum number of files to show in the recent files list"
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="5"
+                  max="50"
+                  {...getNumberPreferenceInputProps('fileHandling', 'maxRecentFiles', {
+                    min: 5,
+                    max: 50,
+                    fallbackValue: 10,
+                    parse: 'int',
+                  })}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
 
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Max File Size (MB)</label>
-              <Input
-                type="number"
-                min="1"
-                max="10"
-                step="0.5"
-                {...getNumberPreferenceInputProps('fileHandling', 'maxFileSize', {
-                  min: 1,
-                  max: 10,
-                  fallbackValue: 2,
-                  parse: 'float',
-                })}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Maximum size for lyrics files (larger files may slow down parsing)
-              </p>
-            </div>
+              <SettingsRow
+                label="Max Setlist Files"
+                description={`Maximum number of songs allowed in a setlist (${MIN_SETLIST_ITEMS}-${MAX_SETLIST_ITEMS})`}
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min={MIN_SETLIST_ITEMS}
+                  max={MAX_SETLIST_ITEMS}
+                  {...getNumberPreferenceInputProps('fileHandling', 'maxSetlistFiles', {
+                    min: MIN_SETLIST_ITEMS,
+                    max: MAX_SETLIST_ITEMS,
+                    fallbackValue: DEFAULT_SETLIST_ITEMS,
+                    parse: 'int',
+                  })}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Max File Size (MB)"
+                description="Maximum size for lyrics files (larger files may slow down parsing)"
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="1"
+                  max="10"
+                  step="0.5"
+                  {...getNumberPreferenceInputProps('fileHandling', 'maxFileSize', {
+                    min: 1,
+                    max: 10,
+                    fallbackValue: 2,
+                    parse: 'float',
+                  })}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
+            </SettingsGroup>
+
+            {(preferences.fileHandling?.maxSetlistFiles ?? DEFAULT_SETLIST_ITEMS) > SETLIST_PERFORMANCE_WARNING_ITEMS && (
+              <SettingsNotice tone="warning" darkMode={darkMode}>
+                Large setlists may impact performance when loading or switching between songs.
+              </SettingsNotice>
+            )}
           </div>
         );
 
@@ -1263,64 +1269,66 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
         };
 
         return (
-          <div className="space-y-6">
-            <div className="space-y-2">
-              <label className={preferenceFieldLabelClass}>Default Interval (seconds)</label>
-              <Input
-                type="number"
-                min="1"
-                max="60"
-                {...getNumberPreferenceInputProps('autoplay', 'defaultInterval', {
-                  min: 1,
-                  max: 60,
-                  fallbackValue: 5,
-                  parse: 'int',
-                }, (value) => updateAutoplaySetting('defaultInterval', value))}
-                className={inputClass}
-              />
-              <p className={`text-xs ${mutedClass}`}>
-                Default time between automatic line transitions
-              </p>
-            </div>
+          <div className="space-y-8">
+            <SettingsGroup title="Defaults" darkMode={darkMode}>
+              <SettingsRow
+                label="Default Interval (seconds)"
+                description="Default time between automatic line transitions"
+                darkMode={darkMode}
+              >
+                <Input
+                  type="number"
+                  min="1"
+                  max="60"
+                  {...getNumberPreferenceInputProps('autoplay', 'defaultInterval', {
+                    min: 1,
+                    max: 60,
+                    fallbackValue: 5,
+                    parse: 'int',
+                  }, (value) => updateAutoplaySetting('defaultInterval', value))}
+                  className={numberFieldClass}
+                />
+              </SettingsRow>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Loop at End</label>
-                <p className={`text-xs ${mutedClass}`}>Return to first line after reaching the end</p>
-              </div>
-              <Switch
-                checked={preferences.autoplay?.defaultLoop ?? true}
-                onCheckedChange={(checked) => updateAutoplaySetting('defaultLoop', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
+              <SettingsRow
+                label="Loop at End"
+                description="Return to first line after reaching the end"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.autoplay?.defaultLoop ?? true}
+                  onCheckedChange={(checked) => updateAutoplaySetting('defaultLoop', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Start from First Line</label>
-                <p className={`text-xs ${mutedClass}`}>Begin autoplay and intelligent autoplay from the first line instead of the selected line</p>
-              </div>
-              <Switch
-                checked={preferences.autoplay?.defaultStartFromFirst ?? true}
-                onCheckedChange={(checked) => updateAutoplaySetting('defaultStartFromFirst', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
+              <SettingsRow
+                label="Start from First Line"
+                description="Begin autoplay and intelligent autoplay from the first line instead of the selected line"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.autoplay?.defaultStartFromFirst ?? true}
+                  onCheckedChange={(checked) => updateAutoplaySetting('defaultStartFromFirst', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <label className={`text-sm font-medium ${labelClass}`}>Skip Blank Lines</label>
-                <p className={`text-xs ${mutedClass}`}>Automatically skip empty lines during playback</p>
-              </div>
-              <Switch
-                checked={preferences.autoplay?.defaultSkipBlankLines ?? true}
-                onCheckedChange={(checked) => updateAutoplaySetting('defaultSkipBlankLines', checked)}
-                size="medium"
-                variant="control"
-              />
-            </div>
+              <SettingsRow
+                label="Skip Blank Lines"
+                description="Automatically skip empty lines during playback"
+                darkMode={darkMode}
+              >
+                <Switch
+                  checked={preferences.autoplay?.defaultSkipBlankLines ?? true}
+                  onCheckedChange={(checked) => updateAutoplaySetting('defaultSkipBlankLines', checked)}
+                  size="small"
+                  variant="control"
+                />
+              </SettingsRow>
+            </SettingsGroup>
           </div>
         );
 
@@ -1359,7 +1367,6 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
   return (
     <UserPreferencesLayout
       activeCategory={activeCategory}
-      activeCategoryBg={activeCategoryBg}
       categories={CATEGORIES}
       companionRunning={companionRunning}
       companionStarting={companionStarting}
@@ -1387,7 +1394,6 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
       mutedClass={mutedClass}
       ndiCheckingUpdate={ndiCheckingUpdate}
       ndiStatus={ndiStatus}
-      panelBg={panelBg}
       saveError={saveError || indexedFolderPersistence.saveError}
       saving={saving || indexedFolderPersistence.saving}
       setActiveCategory={handleCategoryChange}

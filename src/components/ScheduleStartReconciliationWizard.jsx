@@ -287,7 +287,7 @@ const ScheduleStartReconciliationWizard = ({
       <div className={`border-b py-3 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}>
         <ol className="grid w-full grid-cols-3" aria-label="Schedule synchronization progress">
           {['Event start', 'Current position', 'Review'].map((label, index) => (
-            <li key={label} className={`flex min-w-0 items-center justify-center gap-2 px-1 text-center text-[10px] font-semibold ${index <= step ? (darkMode ? 'text-blue-300' : 'text-blue-700') : muted}`}>
+            <li key={label} className={`flex min-w-0 items-center justify-center gap-2 px-1 text-center text-xs font-semibold ${index <= step ? (darkMode ? 'text-blue-300' : 'text-blue-700') : muted}`}>
               <span className={`flex h-5 w-5 items-center justify-center rounded-full ${index <= step ? 'bg-blue-600 text-white' : (darkMode ? 'bg-slate-800' : 'bg-slate-100')}`}>{index + 1}</span>
               <span className="truncate">{label}</span>
             </li>
@@ -305,11 +305,11 @@ const ScheduleStartReconciliationWizard = ({
         {step === 0 && (
           <div className="mx-auto max-w-2xl space-y-5">
             <section className={`rounded-2xl border p-4 ${inset}`}>
-              <p className={`text-[10px] font-semibold uppercase tracking-wide ${muted}`}>Scheduled start has passed</p>
+              <p className={`text-[11px] font-semibold uppercase tracking-wide ${muted}`}>Scheduled start has passed</p>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <div><p className={`text-[10px] ${muted}`}>Scheduled</p><p className="mt-1 text-sm font-semibold">{formatDateTime(scheduledStartAt)}</p></div>
-                <div><p className={`text-[10px] ${muted}`}>Current time</p><p className="mt-1 text-sm font-semibold">{formatDateTime(now)}</p></div>
-                <div><p className={`text-[10px] ${muted}`}>Difference</p><p className="mt-1 text-sm font-semibold text-amber-600 dark:text-amber-300">{formatOffset(now - scheduledStartAt)} late</p></div>
+                <div><p className={`text-xs ${muted}`}>Scheduled</p><p className="mt-1 text-sm font-semibold">{formatDateTime(scheduledStartAt)}</p></div>
+                <div><p className={`text-xs ${muted}`}>Current time</p><p className="mt-1 text-sm font-semibold">{formatDateTime(now)}</p></div>
+                <div><p className={`text-xs ${muted}`}>Difference</p><p className="mt-1 text-sm font-semibold text-amber-600 dark:text-amber-300">{formatOffset(now - scheduledStartAt)} late</p></div>
               </div>
             </section>
 
@@ -320,13 +320,13 @@ const ScheduleStartReconciliationWizard = ({
 
             <div className="grid gap-2 sm:grid-cols-3">
               <button type="button" onClick={() => chooseStartAnswer('on-time')} className={`rounded-xl border p-4 text-left transition-colors ${optionClass}`}>
-                <Check className="h-4 w-4 text-emerald-500" /><p className="mt-3 text-xs font-semibold">Yes, on time</p><p className={`mt-1 text-[10px] ${muted}`}>{formatClock(scheduledStartAt)}</p>
+                <Check className="h-4 w-4 text-emerald-500" /><p className="mt-3 text-xs font-semibold">Yes, on time</p><p className={`mt-1 text-xs ${muted}`}>{formatClock(scheduledStartAt)}</p>
               </button>
               <button type="button" onClick={() => chooseStartAnswer('other')} className={`rounded-xl border p-4 text-left transition-colors ${startAnswer === 'other' ? selectedClass : optionClass}`}>
-                <Clock3 className="h-4 w-4 text-blue-500" /><p className="mt-3 text-xs font-semibold">Another time</p><p className={`mt-1 text-[10px] ${muted}`}>Enter the actual start</p>
+                <Clock3 className="h-4 w-4 text-blue-500" /><p className="mt-3 text-xs font-semibold">Another time</p><p className={`mt-1 text-xs ${muted}`}>Enter the actual start</p>
               </button>
               <button type="button" onClick={() => chooseStartAnswer('not-started')} className={`rounded-xl border p-4 text-left transition-colors ${optionClass}`}>
-                <RotateCcw className="h-4 w-4 text-slate-500" /><p className="mt-3 text-xs font-semibold">Not started yet</p><p className={`mt-1 text-[10px] ${muted}`}>Begin from item one now</p>
+                <RotateCcw className="h-4 w-4 text-slate-500" /><p className="mt-3 text-xs font-semibold">Not started yet</p><p className={`mt-1 text-xs ${muted}`}>Begin from item one now</p>
               </button>
             </div>
 
@@ -343,7 +343,7 @@ const ScheduleStartReconciliationWizard = ({
                     ariaLabel="Actual event start"
                   />
                 </label>
-                {Number.isFinite(parsedActualStartAt) && !actualStartError && <p className={`mt-2 text-[10px] ${muted}`}>{formatDateTime(parsedActualStartAt)}</p>}
+                {Number.isFinite(parsedActualStartAt) && !actualStartError && <p className={`mt-2 text-xs ${muted}`}>{formatDateTime(parsedActualStartAt)}</p>}
                 <div className="mt-4 flex justify-end"><Button size="sm" onClick={continueWithActualStart}>Continue <ArrowRight className="h-4 w-4" /></Button></div>
               </section>
             )}
@@ -365,12 +365,12 @@ const ScheduleStartReconciliationWizard = ({
                 return (
                   <React.Fragment key={item.id}>
                     <button type="button" role="radio" aria-checked={selected} onClick={() => choosePosition(value)} className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${selected ? selectedClass : optionClass}`}>
-                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${darkMode ? 'bg-slate-800' : 'bg-slate-100'}`}>{index + 1}</span>
-                      <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{item.label}</span><span className={`mt-0.5 block text-[9px] ${muted}`}>{isTimedScheduleItem(item) ? formatDuration(item.durationMs) : 'Manual item'}{timing?.startAt ? ` · expected ${formatClock(timing.startAt)}` : ''}</span></span>
-                      {value === getSuggestedChoice(position) && <span className="rounded-full bg-blue-600/10 px-2 py-1 text-[9px] font-semibold text-blue-600 dark:text-blue-300">Suggested</span>}
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${darkMode ? 'bg-slate-800' : 'bg-slate-100'}`}>{index + 1}</span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{item.label}</span><span className={`mt-0.5 block text-[11px] ${muted}`}>{isTimedScheduleItem(item) ? formatDuration(item.durationMs) : 'Manual item'}{timing?.startAt ? ` · expected ${formatClock(timing.startAt)}` : ''}</span></span>
+                      {value === getSuggestedChoice(position) && <span className="rounded-full bg-blue-600/10 px-2 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-300">Suggested</span>}
                     </button>
                     {index < schedule.items.length - 1 && transitionMs > 0 && position.timeline.segments.some((segment) => segment.type === 'transition' && segment.fromItemIndex === index) && (
-                      <button type="button" role="radio" aria-checked={selectedChoice === transitionChoiceValue(index)} onClick={() => choosePosition(transitionChoiceValue(index))} className={`ml-8 flex w-[calc(100%-2rem)] items-center gap-2 rounded-lg border px-3 py-2 text-left text-[10px] transition-colors ${selectedChoice === transitionChoiceValue(index) ? selectedClass : optionClass}`}>
+                      <button type="button" role="radio" aria-checked={selectedChoice === transitionChoiceValue(index)} onClick={() => choosePosition(transitionChoiceValue(index))} className={`ml-8 flex w-[calc(100%-2rem)] items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${selectedChoice === transitionChoiceValue(index) ? selectedClass : optionClass}`}>
                         <ArrowRight className="h-3 w-3" /> Transition to {schedule.items[index + 1].label}
                       </button>
                     )}
@@ -386,15 +386,15 @@ const ScheduleStartReconciliationWizard = ({
               <section className={`rounded-xl border p-4 ${surface}`}>
                 <h4 className="text-xs font-semibold">When did {selectedType === 'transition' ? 'this transition' : `“${selectedItem?.label}”`} begin?</h4>
                 <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                  <button type="button" disabled={!plannedTimingUsable} onClick={() => { setSelectionTouched(true); setTimingMode('planned'); }} className={`rounded-lg border px-3 py-2 text-left text-[10px] disabled:cursor-not-allowed disabled:opacity-40 ${timingMode === 'planned' ? selectedClass : optionClass}`}><span className="block font-semibold">Use planned progress</span>{plannedStartAvailable && <span className={muted}>{plannedTimingUsable ? formatClock(selectedSegment.startAt) : 'Not valid for the current time'}</span>}</button>
-                  <button type="button" onClick={() => { setSelectionTouched(true); setTimingMode('now'); }} className={`rounded-lg border px-3 py-2 text-left text-[10px] ${timingMode === 'now' ? selectedClass : optionClass}`}><span className="block font-semibold">Just now</span><span className={muted}>Start from zero</span></button>
-                  <button type="button" onClick={() => { setSelectionTouched(true); setTimingMode('custom'); if (!customItemTime) setCustomItemTime(timeOfDay(now)); }} className={`rounded-lg border px-3 py-2 text-left text-[10px] ${timingMode === 'custom' ? selectedClass : optionClass}`}><span className="block font-semibold">Another time</span><span className={muted}>Enter exact time</span></button>
+                  <button type="button" disabled={!plannedTimingUsable} onClick={() => { setSelectionTouched(true); setTimingMode('planned'); }} className={`rounded-lg border px-3 py-2 text-left text-xs disabled:cursor-not-allowed disabled:opacity-40 ${timingMode === 'planned' ? selectedClass : optionClass}`}><span className="block font-semibold">Use planned progress</span>{plannedStartAvailable && <span className={muted}>{plannedTimingUsable ? formatClock(selectedSegment.startAt) : 'Not valid for the current time'}</span>}</button>
+                  <button type="button" onClick={() => { setSelectionTouched(true); setTimingMode('now'); }} className={`rounded-lg border px-3 py-2 text-left text-xs ${timingMode === 'now' ? selectedClass : optionClass}`}><span className="block font-semibold">Just now</span><span className={muted}>Start from zero</span></button>
+                  <button type="button" onClick={() => { setSelectionTouched(true); setTimingMode('custom'); if (!customItemTime) setCustomItemTime(timeOfDay(now)); }} className={`rounded-lg border px-3 py-2 text-left text-xs ${timingMode === 'custom' ? selectedClass : optionClass}`}><span className="block font-semibold">Another time</span><span className={muted}>Enter exact time</span></button>
                 </div>
                 {timingMode === 'custom' && (
                   <div className="mt-3"><TimePicker value={customItemTime} onChange={setCustomItemTime} hourFormat={hourFormat} darkMode={darkMode} allowClear={false} ariaLabel="Current item start" /></div>
                 )}
                 {Number.isFinite(phaseRemainingMs) && (
-                  <p className={`mt-3 text-[10px] font-medium ${phaseRemainingMs < 0 ? 'text-amber-600 dark:text-amber-300' : muted}`}>
+                  <p className={`mt-3 text-xs font-medium ${phaseRemainingMs < 0 ? 'text-amber-600 dark:text-amber-300' : muted}`}>
                     {phaseRemainingMs < 0 ? `${formatDuration(Math.abs(phaseRemainingMs))} overtime at confirmation` : `${formatDuration(phaseRemainingMs)} remaining at the current time`}
                   </p>
                 )}
@@ -417,10 +417,10 @@ const ScheduleStartReconciliationWizard = ({
                 ['Projected finish', reviewProjection ? `${formatDateTime(reviewProjection.projectedEndAt)}${reviewProjection.isEstimate ? ' or later' : ''}` : 'Already complete'],
                 ['Ideal-end position', selectedChoice === 'finished' ? 'Complete' : projectionVarianceLabel],
               ].map(([label, value]) => (
-                <div key={label} className={`grid grid-cols-[140px_1fr] gap-4 border-b px-4 py-3 last:border-b-0 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}><dt className={`text-[10px] font-medium ${muted}`}>{label}</dt><dd className="text-xs font-semibold">{value}</dd></div>
+                <div key={label} className={`grid grid-cols-[140px_1fr] gap-4 border-b px-4 py-3 last:border-b-0 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}><dt className={`text-xs font-medium ${muted}`}>{label}</dt><dd className="text-xs font-semibold">{value}</dd></div>
               ))}
             </dl>
-            {selectedChoice !== 'finished' && assumedCompletedCount > 0 && <p className={`text-[10px] leading-relaxed ${muted}`}>{assumedCompletedCount} earlier schedule {assumedCompletedCount === 1 ? 'item is' : 'items are'} recorded as assumed completed. Missed alerts will not replay.</p>}
+            {selectedChoice !== 'finished' && assumedCompletedCount > 0 && <p className={`text-xs leading-relaxed ${muted}`}>{assumedCompletedCount} earlier schedule {assumedCompletedCount === 1 ? 'item is' : 'items are'} recorded as assumed completed. Missed alerts will not replay.</p>}
           </div>
         )}
       </div>

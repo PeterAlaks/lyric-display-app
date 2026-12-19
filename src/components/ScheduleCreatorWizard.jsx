@@ -192,15 +192,15 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
   }, [pendingScrollItemId, step]);
 
   const inputClass = darkMode
-    ? 'h-9 border-slate-700 bg-slate-950/55 text-[11px] text-slate-100 shadow-sm placeholder:text-slate-500 focus-visible:ring-blue-500/40 md:text-[11px]'
-    : 'h-9 border-slate-300 bg-white text-[11px] text-slate-900 shadow-sm placeholder:text-slate-400 focus-visible:ring-blue-500/30 md:text-[11px]';
+    ? 'h-9 border-slate-700 bg-slate-950/55 text-xs text-slate-100 shadow-sm placeholder:text-slate-500 focus-visible:ring-blue-500/40 md:text-xs'
+    : 'h-9 border-slate-300 bg-white text-xs text-slate-900 shadow-sm placeholder:text-slate-400 focus-visible:ring-blue-500/30 md:text-xs';
   const mutedText = darkMode ? 'text-slate-400' : 'text-slate-500';
   const panelClass = darkMode
     ? 'border-slate-700/80 bg-slate-900/55 shadow-black/10'
     : 'border-slate-200 bg-white shadow-slate-950/5';
   const insetClass = darkMode ? 'border-slate-700/70 bg-slate-950/35' : 'border-slate-200 bg-slate-50/85';
   const outlineButtonClass = darkMode ? 'border-slate-600 bg-slate-800 text-slate-100 hover:border-slate-500 hover:bg-slate-700' : 'border-slate-300 bg-white hover:bg-slate-50';
-  const fieldLabelClass = `block text-[11px] font-semibold tracking-wide ${darkMode ? 'text-slate-300' : 'text-slate-600'}`;
+  const fieldLabelClass = `block text-xs font-semibold tracking-wide ${darkMode ? 'text-slate-300' : 'text-slate-600'}`;
   const cardHeaderClass = darkMode ? 'border-slate-700/70 bg-slate-950/20' : 'border-slate-200 bg-slate-50/70';
   const hairlineBorder = darkMode ? 'border-slate-800' : 'border-slate-200';
   const hairlineDivide = darkMode ? 'divide-slate-800' : 'divide-slate-200';
@@ -210,8 +210,8 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
     ? 'h-8 min-w-0 flex-1 border border-transparent bg-transparent px-2 text-xs font-medium text-slate-100 shadow-none focus-visible:border-slate-700 focus-visible:bg-slate-950/50 focus-visible:ring-1 focus-visible:ring-blue-500/30 md:text-xs'
     : 'h-8 min-w-0 flex-1 border border-transparent bg-transparent px-2 text-xs font-medium text-slate-900 shadow-none focus-visible:border-slate-200 focus-visible:bg-white focus-visible:ring-1 focus-visible:ring-blue-500/30 md:text-xs';
   const microFieldClass = darkMode
-    ? 'border-slate-700/70 bg-slate-950/30 px-2 text-[10px] text-slate-300 shadow-none placeholder:text-slate-600 focus-visible:border-blue-400 focus-visible:ring-1 focus-visible:ring-blue-500/30 md:text-[10px]'
-    : 'border-slate-200 bg-white px-2 text-[10px] text-slate-600 shadow-none placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500/20 md:text-[10px]';
+    ? 'border-slate-700/70 bg-slate-950/30 px-2 text-xs text-slate-300 shadow-none placeholder:text-slate-600 focus-visible:border-blue-400 focus-visible:ring-1 focus-visible:ring-blue-500/30 md:text-xs'
+    : 'border-slate-200 bg-white px-2 text-xs text-slate-600 shadow-none placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500/20 md:text-xs';
   const durationFieldClass = `${microFieldClass} h-8 w-20 text-center font-medium`;
   const titleValid = Boolean(draft.title.trim());
   const labelsValid = draft.items.every((item) => item.label.trim());
@@ -551,7 +551,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
             <GripVertical className="h-4 w-4" />
           </button>
 
-          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${numberBadgeClass}`}>{index + 1}</span>
+          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${numberBadgeClass}`}>{index + 1}</span>
 
           <Input
             value={item.label}
@@ -567,7 +567,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
             disabled={isDragOverlay}
             aria-pressed={timed}
             title={timed ? 'Timed item — click to make manual' : 'Manual item — click to set a duration'}
-            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${timed
+            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${timed
               ? (darkMode ? 'bg-blue-500/15 text-blue-300 hover:bg-blue-500/25' : 'bg-blue-50 text-blue-700 hover:bg-blue-100')
               : (darkMode ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25' : 'bg-amber-50 text-amber-700 hover:bg-amber-100')}`}
           >
@@ -589,14 +589,14 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2">
           {itemStartTime && (
-            <span className={`flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-medium ${darkMode ? 'border-slate-700 bg-slate-800/70 text-slate-300' : 'border-slate-200 bg-slate-100/80 text-slate-600'}`}>
+            <span className={`flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium ${darkMode ? 'border-slate-700 bg-slate-800/70 text-slate-300' : 'border-slate-200 bg-slate-100/80 text-slate-600'}`}>
               <CalendarClock className="h-3 w-3" /> Starts {formatTimeLabel(itemStartTime)}
             </span>
           )}
 
           {timed ? (
             <div className="flex items-center gap-2">
-              <span className={`text-[10px] font-medium ${mutedText}`}>Duration</span>
+              <span className={`text-xs font-medium ${mutedText}`}>Duration</span>
               <label className="flex items-center gap-1">
                 <Input
                   type="number"
@@ -608,7 +608,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                   aria-label={`${item.label} hours`}
                   readOnly={isDragOverlay}
                 />
-                <span className={`text-[10px] ${mutedText}`}>h</span>
+                <span className={`text-xs ${mutedText}`}>h</span>
               </label>
               <label className="flex items-center gap-1">
                 <Input
@@ -621,11 +621,11 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                   aria-label={`${item.label} minutes`}
                   readOnly={isDragOverlay}
                 />
-                <span className={`text-[10px] ${mutedText}`}>m</span>
+                <span className={`text-xs ${mutedText}`}>m</span>
               </label>
             </div>
           ) : (
-            <span className={`flex items-center gap-1.5 text-[10px] ${mutedText}`}>
+            <span className={`flex items-center gap-1.5 text-xs ${mutedText}`}>
               <Hand className="h-3 w-3 shrink-0" /> Manual advancement
             </span>
           )}
@@ -660,7 +660,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                   disabled={!available}
                   aria-current={current ? 'step' : undefined}
                   aria-label={`${stepMeta.label}${complete ? ' (complete)' : current ? ' (current step)' : ''}`}
-                  className={`flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed ${current
+                  className={`flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed ${current
                     ? 'bg-blue-600 text-white shadow-sm'
                     : complete
                       ? (darkMode ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100')
@@ -678,7 +678,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
       </div>
 
       <div ref={scrollContainerRef} className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-4 py-6 scrollbar-gutter-stable sm:px-6">
-        <div className="mx-auto w-full max-w-180">
+        <div className="w-full">
           {error && (
             <div className={`mb-5 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs leading-relaxed ${darkMode ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-red-200 bg-red-50 text-red-700'}`} role="alert">
               <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
@@ -714,7 +714,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                     ariaLabel="Event date"
                     placeholder="Select event date"
                   />
-                  {undatedStartHasPassedToday && <p className={`text-[9px] leading-relaxed ${darkMode ? 'text-amber-300' : 'text-amber-700'}`}>This time has passed today. Leave the date empty to synchronize today’s event, or choose a future date.</p>}
+                  {undatedStartHasPassedToday && <p className={`text-[11px] leading-relaxed ${darkMode ? 'text-amber-300' : 'text-amber-700'}`}>This time has passed today. Leave the date empty to synchronize today’s event, or choose a future date.</p>}
                 </div>
                 <div className="space-y-1.5">
                   <span className={fieldLabelClass}>Ideal end time <span className={`font-normal ${mutedText}`}>(optional)</span></span>
@@ -757,7 +757,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                         </span>
                         <span>
                           <span className="block text-xs font-semibold">{method.label}</span>
-                          <span className={`mt-0.5 block text-[10px] leading-snug ${mutedText}`}>{method.description}</span>
+                          <span className={`mt-0.5 block text-xs leading-snug ${mutedText}`}>{method.description}</span>
                         </span>
                       </button>
                     );
@@ -768,7 +768,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                   <Textarea
                     value={pasteText}
                     onChange={(event) => { setPasteText(event.target.value); setError(''); }}
-                    className={`min-h-36 resize-y rounded-xl px-3.5 py-3 text-[11px] leading-relaxed ${inputClass}`}
+                    className={`min-h-36 resize-y rounded-xl px-3.5 py-3 text-xs leading-relaxed ${inputClass}`}
                     placeholder={'Paste schedule here\n\ne.g.\n1. Opening prayer\n2. Praise and worship — 30 mins\n3. Announcements — 10 min'}
                     aria-label="Paste schedule text"
                   />
@@ -779,7 +779,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                     </div>
                     <div className="min-w-0">
                       <h5 className="text-xs font-semibold">Create a schedule manually</h5>
-                      <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>Start with one blank item, then add and reorder the rest.</p>
+                      <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>Start with one blank item, then add and reorder the rest.</p>
                     </div>
                   </div>
                 ) : IMPORT_OPTIONS[importMethod] ? (
@@ -791,7 +791,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-semibold">{selectedFile.name}</p>
-                          <p className={`mt-0.5 text-[10px] ${mutedText}`}>{busy ? 'Reading schedule…' : (pendingImport ? 'Ready to continue' : 'Could not use this file')}</p>
+                          <p className={`mt-0.5 text-xs ${mutedText}`}>{busy ? 'Reading schedule…' : (pendingImport ? 'Ready to continue' : 'Could not use this file')}</p>
                         </div>
                         <button
                           type="button"
@@ -889,7 +889,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                 <button type="button" onClick={addItem} className={`flex w-full flex-col items-center rounded-2xl border border-dashed px-6 py-12 transition-colors ${darkMode ? 'border-slate-700 text-slate-300 hover:border-slate-600 hover:bg-slate-800/40' : 'border-slate-300 text-slate-600 hover:border-slate-400 hover:bg-slate-50'}`}>
                   <span className={`mb-3 flex h-11 w-11 items-center justify-center rounded-full ${darkMode ? 'bg-slate-800' : 'bg-slate-100'}`}><Plus className="h-5 w-5" /></span>
                   <span className="text-xs font-semibold">Add the first schedule item</span>
-                  <span className={`mt-1 text-[11px] ${mutedText}`}>Or go back and import one from a file</span>
+                  <span className={`mt-1 text-xs ${mutedText}`}>Or go back and import one from a file</span>
                 </button>
               )}
             </div>
@@ -903,7 +903,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                     <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${darkMode ? 'bg-blue-500/10 text-blue-300' : 'bg-blue-50 text-blue-600'}`}><CirclePlay className="h-4 w-4" /></div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold">Auto-start the next timed item</p>
-                      <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>Manual items always wait for the operator.</p>
+                      <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>Manual items always wait for the operator.</p>
                     </div>
                     <Switch checked={draft.autoStartNext} onCheckedChange={(checked) => updateDraft({ autoStartNext: checked })} size="small" variant="control" />
                   </div>
@@ -912,7 +912,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                     <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${darkMode ? 'bg-cyan-500/10 text-cyan-300' : 'bg-cyan-50 text-cyan-600'}`}><Clock3 className="h-4 w-4" /></div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold">Show global time during manual items</p>
-                      <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>Displays the global time during schedule items without set duration.</p>
+                      <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>Displays the global time during schedule items without set duration.</p>
                     </div>
                     <Switch checked={draft.showGlobalTimeDuringManualItems} onCheckedChange={(checked) => updateDraft({ showGlobalTimeDuringManualItems: checked })} size="small" variant="control" />
                   </div>
@@ -921,7 +921,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                     <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${darkMode ? 'bg-emerald-500/10 text-emerald-300' : 'bg-emerald-50 text-emerald-600'}`}><Clock3 className="h-4 w-4" /></div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold">Show global clock during schedule pause</p>
-                      <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>Replace the paused timer with the current time until the schedule resumes.</p>
+                      <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>Replace the paused timer with the current time until the schedule resumes.</p>
                     </div>
                     <Switch checked={Boolean(draft.showGlobalClockDuringPause)} onCheckedChange={(checked) => updateDraft({ showGlobalClockDuringPause: checked })} size="small" variant="control" />
                   </div>
@@ -931,7 +931,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                       <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${darkMode ? 'bg-violet-500/10 text-violet-300' : 'bg-violet-50 text-violet-600'}`}><TimerReset className="h-4 w-4" /></div>
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold">Transition indicator</p>
-                        <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>Show a short up-next countdown between schedule items.</p>
+                        <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>Show a short up-next countdown between schedule items.</p>
                       </div>
                       <Switch checked={draft.indicator.enabled} onCheckedChange={(checked) => updateDraft({ indicator: { ...draft.indicator, enabled: checked } })} size="small" variant="control" />
                     </div>
@@ -949,7 +949,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                     <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${darkMode ? 'bg-amber-500/10 text-amber-300' : 'bg-amber-50 text-amber-600'}`}><BellRing className="h-4 w-4" /></div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold">Timing alerts</p>
-                      <p className={`mt-1 text-[11px] leading-relaxed ${mutedText}`}>Notify the operator when a manual item begins or the projected finish runs late.</p>
+                      <p className={`mt-1 text-xs leading-relaxed ${mutedText}`}>Notify the operator when a manual item begins or the projected finish runs late.</p>
                     </div>
                     <Switch checked={draft.notificationsEnabled} onCheckedChange={handleNotificationsChange} size="small" variant="control" />
                   </div>
@@ -964,10 +964,10 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                 <section className={`overflow-hidden rounded-[15px] ${darkMode ? 'bg-slate-900' : 'bg-white'}`}>
                   <div className={`flex items-start justify-between gap-4 border-b p-4 ${cardHeaderClass}`}>
                     <div className="min-w-0">
-                      <p className={`text-[10px] font-semibold uppercase tracking-[0.14em] ${mutedText}`}>Ready to apply</p>
+                      <p className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${mutedText}`}>Ready to apply</p>
                       <h4 className="mt-1 truncate text-base font-semibold tracking-tight">{draft.title}</h4>
                       <p className={`mt-1 text-xs ${mutedText}`}>{draft.items.length} items · {timedItems.length} timed · {manualItems} manual</p>
-                      {draft.eventStartTime && <p className={`mt-1 text-[10px] ${mutedText}`}>{draft.eventDate ? formatDateLabel(draft.eventDate) : 'Time-only schedule'} at {formatTimeLabel(draft.eventStartTime)}</p>}
+                      {draft.eventStartTime && <p className={`mt-1 text-xs ${mutedText}`}>{draft.eventDate ? formatDateLabel(draft.eventDate) : 'Time-only schedule'} at {formatTimeLabel(draft.eventStartTime)}</p>}
                     </div>
                     <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${darkMode ? 'bg-blue-500/10 text-blue-300' : 'bg-blue-50 text-blue-600'}`}><CalendarClock className="h-5 w-5" /></div>
                   </div>
@@ -980,7 +980,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
                       ['Transition', draft.indicator.enabled ? `${draft.indicator.durationSeconds}s` : 'Off', TimerReset],
                     ].map(([label, value, Icon]) => (
                       <div key={label} className="p-4">
-                        <dt className={`flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide ${mutedText}`}>
+                        <dt className={`flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide ${mutedText}`}>
                           <Icon className="h-3 w-3" /> {label}
                         </dt>
                         <dd className="mt-1.5 text-sm font-semibold">{value}</dd>
@@ -1017,7 +1017,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
           <Button type="button" size="sm" variant="ghost" onClick={step === 0 ? () => onClose?.({ dismissed: true }) : () => setStep((current) => current - 1)}>
             {step === 0 ? 'Cancel' : <><ArrowLeft className="h-4 w-4" /> Back</>}
           </Button>
-          <span className={`hidden text-[10px] font-medium sm:block ${mutedText}`}>Step {step + 1} of {STEPS.length}</span>
+          <span className={`hidden text-xs font-medium sm:block ${mutedText}`}>Step {step + 1} of {STEPS.length}</span>
           {step < STEPS.length - 1 ? (
             <Button type="button" size="sm" onClick={handleContinue} disabled={!canContinue || busy}>
               Continue <ArrowRight className="h-4 w-4" />

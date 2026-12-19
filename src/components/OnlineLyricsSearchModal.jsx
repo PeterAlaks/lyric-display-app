@@ -512,11 +512,11 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
     || (isLibrariesMode && (!hasElectronBridge || !isOnline || loadingFullResults));
 
   const modalClasses = [
-    'rounded-xl border shadow-2xl w-[94vw] max-w-5xl mx-4',
-    'flex max-h-[calc(100vh-2rem)] h-[min(86vh,760px)] flex-col overflow-hidden sm:min-h-155',
+    'rounded-xl border shadow-2xl w-[94vw] max-w-[clamp(64rem,56vw,74rem)] mx-4',
+    'flex max-h-[calc(100vh-2rem)] h-[clamp(38rem,84vh,62rem)] flex-col overflow-hidden sm:min-h-155',
     darkMode ? 'bg-gray-900 text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10',
     'transition-all duration-200 ease-out',
-    (exiting || entering) ? 'opacity-0 translate-y-8 scale-95' : 'opacity-100 translate-y-0 scale-100',
+    (exiting || entering) ? 'opacity-0 scale-[0.97]' : 'opacity-100 scale-100',
   ].join(' ');
 
   const topMenuHeight = typeof document !== 'undefined'
@@ -528,13 +528,13 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
       className="fixed inset-0 z-50 flex items-center justify-center"
       style={{ top: topMenuHeight }}>
       <div
-        className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200 ${(exiting || entering) ? 'opacity-0' : 'opacity-100'}`}
+        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${(exiting || entering) ? 'opacity-0' : 'opacity-100'}`}
         onClick={handleCloseModal}
       />
       <div className={modalClasses}>
-        <div className={`flex items-center justify-between border-b px-5 py-4 ${darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#fafafa]'}`}>
+        <div className={`flex items-center justify-between border-b px-6 py-4 ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}`}>
           <div className="min-w-0">
-            <h2 className={`truncate text-lg font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`}>Online Lyrics Search</h2>
+            <h2 className={`truncate text-base font-semibold leading-6 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Online Lyrics Search</h2>
             <div className={`mt-1 flex items-center gap-2 text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
               {isOnline ? <Wifi className="h-3.5 w-3.5 text-green-500" /> : <WifiOff className="h-3.5 w-3.5 text-red-500" />}
               <span>{isOnline ? 'Online' : 'Offline'}</span>

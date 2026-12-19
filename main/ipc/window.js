@@ -1,4 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron';
+import { saveWindowZoomPreference } from '../themePreferences.js';
+import { stepWindowZoomFactor } from '../windowSecurity.js';
 
 /**
  * Register window control IPC handlers
@@ -115,12 +117,9 @@ export function registerWindowHandlers({ getMainWindow, updateUndoRedoState }) {
     if (!win || win.isDestroyed()) return { success: false, error: 'No window' };
     try {
       const wc = win.webContents;
-      const current = wc.getZoomFactor();
-      let next = current;
-      if (direction === 'in') next = Math.min(current + 0.1, 3);
-      else if (direction === 'out') next = Math.max(current - 0.1, 0.3);
-      else if (direction === 'reset') next = 1;
+      const next = stepWindowZoomFactor(wc.getZoomFactor(), direction);
       wc.setZoomFactor(next);
+      saveWindowZoomPreference(win.__zoomProfileKey, next);
       return { success: true, zoomFactor: next };
     } catch (error) {
       return { success: false, error: error.message };

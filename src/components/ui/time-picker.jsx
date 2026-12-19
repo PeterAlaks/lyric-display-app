@@ -179,7 +179,7 @@ const TimePicker = React.forwardRef(({
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           className={cn(
-            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-[11px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50',
+            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50',
             invalid
               ? (darkMode ? 'border-red-400/60 bg-red-500/5 focus-visible:ring-red-400/40' : 'border-red-400 bg-red-50/30 focus-visible:ring-red-400/30')
               : (darkMode ? 'border-slate-700 bg-slate-950/55 focus-visible:ring-blue-500/40' : 'border-slate-300 bg-white focus-visible:ring-blue-500/30'),
@@ -214,7 +214,7 @@ const TimePicker = React.forwardRef(({
                 aria-selected={hourFormat === format}
                 onClick={() => changeHourFormat(format)}
                 className={cn(
-                  'tab-switcher-item-squircle relative z-10 rounded-xl px-2.5 py-1.5 text-[10px] font-semibold transition-colors',
+                  'tab-switcher-item-squircle relative z-10 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors',
                   hourFormat === format
                     ? (darkMode ? 'text-white' : 'text-slate-900')
                     : mutedClass
@@ -257,7 +257,7 @@ const TimePicker = React.forwardRef(({
                     type="button"
                     onClick={() => commitParts({ ...parts, period })}
                     className={cn(
-                      'rounded text-[9px] font-bold transition-colors',
+                      'rounded text-[11px] font-bold transition-colors',
                       parts.period === period
                         ? 'bg-blue-600 text-white shadow-sm'
                         : mutedClass
@@ -272,22 +272,22 @@ const TimePicker = React.forwardRef(({
 
           <div className="min-h-4">
             {invalid ? (
-              <p className={cn('text-[10px] leading-relaxed', darkMode ? 'text-red-300' : 'text-red-600')}>{invalidMessage}</p>
+              <p className={cn('text-xs leading-relaxed', darkMode ? 'text-red-300' : 'text-red-600')}>{invalidMessage}</p>
             ) : preview ? (
-              <p className={cn('text-[10px] leading-relaxed', mutedClass)}>{preview}</p>
+              <p className={cn('text-xs leading-relaxed', mutedClass)}>{preview}</p>
             ) : (
-              <p className={cn('text-[10px] leading-relaxed', mutedClass)}>Choose an hour and minute.</p>
+              <p className={cn('text-xs leading-relaxed', mutedClass)}>Choose an hour and minute.</p>
             )}
           </div>
         </div>
 
         <div className={cn('flex items-center justify-between border-t px-3 py-2.5', darkMode ? 'border-slate-800' : 'border-slate-200')}>
           {allowClear && value ? (
-            <Button type="button" size="sm" variant="ghost" onClick={() => onChange?.('')} className={cn('h-7 px-2 text-[10px]', mutedClass)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => onChange?.('')} className={cn('h-7 px-2 text-xs', mutedClass)}>
               <X className="h-3 w-3" /> Clear
             </Button>
           ) : <span />}
-          <Button type="button" size="sm" onClick={() => setOpen(false)} disabled={invalid || !value} className="h-7 px-2.5 text-[10px]">
+          <Button type="button" size="sm" onClick={() => setOpen(false)} disabled={invalid || !value} className="h-7 px-2.5 text-xs">
             <Check className="h-3 w-3" /> Done
           </Button>
         </div>

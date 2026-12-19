@@ -37,7 +37,6 @@ const HelpButton = ({ darkMode, showModal }) => (
       onClick={() => {
         showModal({
           title: 'Song Canvas Help',
-          headerDescription: 'Professional lyrics editor with powerful formatting tools',
           component: 'SongCanvasHelp',
           variant: 'info',
           size: 'large',
@@ -199,7 +198,7 @@ const ToolbarDropdown = ({
 
       {open && (
         <div
-          className={`absolute top-full z-50 mt-2 max-h-80 w-max min-w-52 max-w-72 overflow-y-auto rounded-xl border py-1 text-[13px] shadow-xl backdrop-blur-xl ${align === 'right' ? 'right-0' : 'left-0'} ${menuClass}`}
+          className={`absolute top-full z-50 mt-2 max-h-80 w-max min-w-52 max-w-72 overflow-y-auto rounded-lg border py-1 text-[13px] shadow-lg ${align === 'right' ? 'right-0' : 'left-0'} ${menuClass}`}
           role="menu"
         >
           {items.map((item, index) => item.separator ? (
@@ -217,7 +216,7 @@ const ToolbarDropdown = ({
                 item.onSelect();
                 setOpenMenu(null);
               }}
-              className={`mx-1 flex w-[calc(100%-0.5rem)] items-center gap-2.5 rounded-xl px-3 py-2.5 text-left outline-none transition-colors ${item.emphasis ? 'font-semibold' : ''} ${item.disabled ? 'cursor-not-allowed opacity-45' : itemClass}`}
+              className={`mx-1 flex w-[calc(100%-0.5rem)] items-center gap-2.5 rounded-md px-3 py-2 text-left outline-none transition-colors ${item.emphasis ? 'font-semibold' : ''} ${item.disabled ? 'cursor-not-allowed opacity-45' : itemClass}`}
               role="menuitem"
             >
               {item.icon ? <item.icon className="h-4 w-4 shrink-0 opacity-75" /> : null}
@@ -386,8 +385,7 @@ const SongCanvasHeader = ({
   ];
 
   return (
-    <header className={`relative border-b px-4 py-3 md:px-5 md:py-4 ${darkMode ? 'border-gray-800 bg-gray-900' : 'border-slate-200 bg-white'}`}>
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-blue-500/70 to-transparent" />
+    <header className={`relative border-b px-4 py-3 md:px-5 md:py-4 ${darkMode ? 'border-white/[0.07] bg-gray-900' : 'border-black/[0.07] bg-white'}`}>
 
       <div className="mb-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 md:mb-4">
         <div className="justify-self-start">
@@ -403,7 +401,7 @@ const SongCanvasHeader = ({
         </div>
 
         <div className="flex w-full max-w-lg min-w-0 items-center justify-self-start gap-2.5 px-1">
-          <FileText className={`hidden h-5 w-5 shrink-0 sm:block ${darkMode ? 'text-blue-300' : 'text-blue-600'}`} />
+          <FileText className={`hidden h-5 w-5 shrink-0 sm:block ${darkMode ? 'text-gray-500' : 'text-gray-400'}`} />
           <div className="min-w-0 flex-1">
             <label htmlFor="lyrics-file-name" className="sr-only">Lyrics file name</label>
             <Input
@@ -424,7 +422,7 @@ const SongCanvasHeader = ({
             />
           </div>
           {isTitlePrefilled && (
-            <span className={`hidden shrink-0 text-[10px] italic sm:inline ${darkMode ? 'text-blue-300/70' : 'text-blue-600/70'}`}>Auto-filled</span>
+            <span className={`hidden shrink-0 text-xs sm:inline ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>Auto-filled</span>
           )}
         </div>
 

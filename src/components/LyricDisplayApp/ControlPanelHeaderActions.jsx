@@ -81,9 +81,8 @@ export default function ControlPanelHeaderActions({
                 headerDescription: 'Preview output, stage, time, and custom displays regardless of live visibility.',
                 component: 'PreviewOutputs',
                 variant: 'info',
-                size: 'large',
+                size: 'xl',
                 dismissLabel: 'Close',
-                className: 'max-w-4xl'
               });
             }}
           >
@@ -117,7 +116,6 @@ export default function ControlPanelHeaderActions({
             onClick={() => {
               showModal({
                 title: 'Preferences',
-                headerDescription: 'Configure application settings and preferences',
                 component: 'UserPreferences',
                 variant: 'info',
                 size: 'lg',

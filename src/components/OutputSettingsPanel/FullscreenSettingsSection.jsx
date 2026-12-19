@@ -1,27 +1,43 @@
 import React from 'react';
-import { ScreenShare, Settings2 } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip } from '@/components/ui/tooltip';
 import { PaintPicker } from '@/components/ui/paint-picker';
-import { AdvancedCollapse, AdvancedToggle, LabelWithIcon } from '../OutputSettingsShared';
+import { cn } from '@/lib/utils';
+import {
+  DisclosureSetting,
+  OutputSettingsGroup,
+  SettingNote,
+  SettingRow,
+  outputButtonClass,
+  outputFieldClass,
+  outputMenuClass,
+  outputSwatchClass,
+} from '../OutputSettingsShared';
 import { sanitizeIntegerInput, sanitizeNumberInput } from '../../utils/numberInput';
 
 const FULLSCREEN_ELEMENT_POSITIONS = [
-  ['top-left', 'Top Left'],
-  ['top-center', 'Top Centre'],
-  ['top-right', 'Top Right'],
-  ['center-left', 'Centre Left'],
+  ['top-left', 'Top left'],
+  ['top-center', 'Top centre'],
+  ['top-right', 'Top right'],
+  ['center-left', 'Centre left'],
   ['center', 'Centre'],
-  ['center-right', 'Centre Right'],
-  ['bottom-left', 'Bottom Left'],
-  ['bottom-center', 'Bottom Centre'],
-  ['bottom-right', 'Bottom Right'],
+  ['center-right', 'Centre right'],
+  ['bottom-left', 'Bottom left'],
+  ['bottom-center', 'Bottom centre'],
+  ['bottom-right', 'Bottom right'],
 ];
 
-const FULLSCREEN_ELEMENT_NUMBER_CLASS = 'w-17 shrink-0';
+const LoadedMediaNote = ({ darkMode, name, sub = false }) => (
+  <SettingNote darkMode={darkMode} sub={sub}>
+    <span className="block truncate" title={name}>
+      <span className={darkMode ? 'text-gray-300' : 'text-gray-700'}>Loaded:</span> {name}
+    </span>
+  </SettingNote>
+);
 
 const FullscreenBackgroundOpacityInput = ({ darkMode, settings, update }) => {
   const currentOpacity = settings.fullScreenBackgroundOpacity ?? 10;
@@ -63,10 +79,7 @@ const FullscreenBackgroundOpacityInput = ({ darkMode, settings, update }) => {
         step="0.1"
         inputMode="decimal"
         aria-label="Full screen background opacity"
-        className={`w-16 shrink-0 ${darkMode
-          ? 'bg-gray-700 border-gray-600 text-gray-200'
-          : 'bg-white border-gray-300'
-        }`}
+        className={cn('w-20', outputFieldClass(darkMode))}
       />
     </Tooltip>
   );
@@ -91,256 +104,235 @@ const FullscreenSettingsSection = ({
   fullScreenElementMediaName,
   handleFullScreenElementToggle,
   openVisualizerSettings,
-}) => (
-  <div data-output-setting-group data-expanded={fullScreenAdvancedExpanded}>
-    <div className="flex w-full items-center justify-between gap-4" data-output-setting-row>
-      <Tooltip content="Configure full screen background and overlay settings" side="right">
-        <LabelWithIcon icon={ScreenShare} text="Full Screen Mode" darkMode={darkMode} />
-      </Tooltip>
-      <Tooltip content={fullScreenAdvancedExpanded ? 'Hide settings' : 'Show settings'} side="top">
-        <AdvancedToggle
-          expanded={fullScreenAdvancedExpanded}
-          onToggle={() => setFullScreenAdvancedExpanded(!fullScreenAdvancedExpanded)}
-          darkMode={darkMode}
-          ariaLabel="Toggle full screen advanced settings"
-        />
-      </Tooltip>
-    </div>
+}) => {
+  const fieldClass = outputFieldClass(darkMode);
+  const elementEnabled = Boolean(settings.fullScreenElementEnabled);
 
-    <AdvancedCollapse
-      expanded={fullScreenAdvancedExpanded}
-      openMarginTop={0}
-    >
-      <div className="flex items-center justify-between gap-2" data-output-setting-subrow>
-        <Select
-          value={fullScreenBackgroundTypeValue}
-          onValueChange={handleFullScreenBackgroundTypeChange}
-        >
-          <SelectTrigger
-            className={`w-34 shrink-0 ${darkMode
-              ? 'bg-gray-700 border-gray-600 text-gray-200'
-              : 'bg-white border-gray-300'
-              }`}
+  return (
+    <OutputSettingsGroup darkMode={darkMode}>
+      <DisclosureSetting
+        expanded={fullScreenAdvancedExpanded}
+        darkMode={darkMode}
+        row={(
+          <SettingRow
+            label="Full screen"
+            tooltip="Configure full screen background and overlay settings"
+            darkMode={darkMode}
+            disclosure={{
+              expanded: fullScreenAdvancedExpanded,
+              onToggle: () => setFullScreenAdvancedExpanded(!fullScreenAdvancedExpanded),
+            }}
+          />
+        )}
+      >
+        <SettingRow sub label="Background" tooltip="What fills the screen behind the lyrics" darkMode={darkMode}>
+          <Select
+            value={fullScreenBackgroundTypeValue}
+            onValueChange={handleFullScreenBackgroundTypeChange}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}>
-            <SelectItem value="color">Colour</SelectItem>
-            <SelectItem value="media">Image / Video</SelectItem>
-            <SelectItem value="visualizer">Visualizer</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <FullscreenBackgroundOpacityInput
-          darkMode={darkMode}
-          settings={settings}
-          update={update}
-        />
+            <SelectTrigger className={cn('w-36', fieldClass)} aria-label="Full screen background type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className={outputMenuClass(darkMode)}>
+              <SelectItem value="color">Colour</SelectItem>
+              <SelectItem value="media">Image / Video</SelectItem>
+              <SelectItem value="visualizer">Visualizer</SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingRow>
 
         {fullScreenBackgroundTypeValue === 'color' ? (
-          <PaintPicker
-            value={fullScreenBackgroundPaintValue}
-            fallbackColor={fullScreenBackgroundColorValue}
-            onChange={handleFullScreenPaintChange}
-            darkMode={darkMode}
-            className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}
-          />
+          <SettingRow sub label="Fill" tooltip="Solid colour or gradient" darkMode={darkMode}>
+            <PaintPicker
+              value={fullScreenBackgroundPaintValue}
+              fallbackColor={fullScreenBackgroundColorValue}
+              onChange={handleFullScreenPaintChange}
+              darkMode={darkMode}
+              aria-label="Full screen background fill"
+              className={outputSwatchClass(darkMode)}
+            />
+          </SettingRow>
         ) : fullScreenBackgroundTypeValue === 'media' ? (
-          <div className="flex min-w-0 items-center justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={openMediaLibrary}
-              className={`h-9 px-4 shrink-0 text-xs font-semibold ${darkMode ? 'bg-gray-700 border-gray-500 text-gray-100 hover:bg-gray-600 hover:text-white hover:border-gray-400' : ''}`}
-            >
-              {hasBackgroundMedia ? 'Change Media' : 'Choose Media'}
-            </Button>
+          <div>
+            <SettingRow sub label="Media" darkMode={darkMode}>
+              <Button variant="outline" onClick={openMediaLibrary} className={outputButtonClass(darkMode)}>
+                {hasBackgroundMedia ? 'Change Media' : 'Choose Media'}
+              </Button>
+            </SettingRow>
+            {hasBackgroundMedia && (
+              <div className="-mt-2">
+                <LoadedMediaNote darkMode={darkMode} name={uploadedMediaName} sub />
+              </div>
+            )}
           </div>
         ) : (
-          <Tooltip content="Configure visualizer" side="top">
-            <Button
-              variant="outline"
-              onClick={openVisualizerSettings}
-              aria-label="Configure visualizer"
-              className={`h-9 shrink-0 gap-2 px-4 text-xs font-semibold ${darkMode ? 'bg-gray-700 border-gray-500 text-gray-100 hover:bg-gray-600 hover:text-white hover:border-gray-400' : ''}`}
-            >
-              <Settings2 className="h-4 w-4" />
-              Configure
-            </Button>
-          </Tooltip>
+          <SettingRow sub label="Visualizer" darkMode={darkMode}>
+            <Tooltip content="Configure visualizer" side="top">
+              <Button
+                variant="outline"
+                onClick={openVisualizerSettings}
+                aria-label="Configure visualizer"
+                className={cn(outputButtonClass(darkMode), 'gap-1.5 [&_svg]:size-3.5')}
+              >
+                <Settings2 aria-hidden />
+                Configure
+              </Button>
+            </Tooltip>
+          </SettingRow>
         )}
-      </div>
 
-      {fullScreenBackgroundTypeValue === 'media' && hasBackgroundMedia && (
-        <div className="mb-2 flex justify-start px-3 pb-2 pt-2.5">
-          <span
-            className={`max-w-full truncate text-[11px] ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}
-            title={uploadedMediaName}
-          >
-            <strong className={darkMode ? 'text-gray-300' : 'text-gray-700'}>Loaded media:</strong> {uploadedMediaName}
-          </span>
-        </div>
-      )}
+        <SettingRow sub label="Opacity" tooltip="Full screen background opacity (0–10)" darkMode={darkMode}>
+          <FullscreenBackgroundOpacityInput
+            darkMode={darkMode}
+            settings={settings}
+            update={update}
+          />
+        </SettingRow>
 
-      <div className="flex items-center justify-between" data-output-setting-subrow>
-        <Tooltip content="Show fullscreen background even when the output is toggled off" side="right">
-          <label className={`text-[13px] leading-5 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Always Show Background</label>
-        </Tooltip>
-        <Switch
-          checked={Boolean(settings.alwaysShowBackground)}
-          onCheckedChange={(checked) => update('alwaysShowBackground', checked)}
-          aria-label="Toggle always show background"
-          size="small"
-          variant="control"
-        />
-      </div>
-
-      <div className="flex items-center justify-between" data-output-setting-subrow>
-        <Tooltip content="Add an image element over the full screen background and under the lyrics" side="right">
-          <label className={`text-[13px] leading-5 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Add Image/Element Overlay</label>
-        </Tooltip>
-        <div className="flex items-center gap-3">
-          {settings.fullScreenElementEnabled && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => openFullScreenElementMediaLibrary()}
-              className={`h-8 px-3 text-xs font-semibold ${darkMode ? 'bg-gray-700 border-gray-500 text-gray-100 hover:bg-gray-600 hover:text-white hover:border-gray-400' : ''}`}
-            >
-              {hasFullScreenElementMedia ? 'Change Media' : 'Choose Media'}
-            </Button>
-          )}
+        <SettingRow
+          sub
+          label="Always show background"
+          tooltip="Show fullscreen background even when the output is toggled off"
+          darkMode={darkMode}
+        >
           <Switch
-            checked={Boolean(settings.fullScreenElementEnabled)}
-            onCheckedChange={handleFullScreenElementToggle}
-            aria-label="Toggle full screen image element"
+            checked={Boolean(settings.alwaysShowBackground)}
+            onCheckedChange={(checked) => update('alwaysShowBackground', checked)}
+            aria-label="Toggle always show background"
             size="small"
             variant="control"
           />
-        </div>
-      </div>
+        </SettingRow>
 
-      {settings.fullScreenElementEnabled && (
-        <div className="space-y-2 pt-2">
+        <DisclosureSetting
+          expanded={elementEnabled}
+          darkMode={darkMode}
+          row={(
+            <SettingRow
+              sub
+              label="Image overlay"
+              tooltip="Add an image element over the full screen background and under the lyrics"
+              darkMode={darkMode}
+            >
+              {elementEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => openFullScreenElementMediaLibrary()}
+                  className={outputButtonClass(darkMode)}
+                >
+                  {hasFullScreenElementMedia ? 'Change Media' : 'Choose Media'}
+                </Button>
+              )}
+              <Switch
+                checked={elementEnabled}
+                onCheckedChange={handleFullScreenElementToggle}
+                aria-label="Toggle full screen image element"
+                size="small"
+                variant="control"
+              />
+            </SettingRow>
+          )}
+        >
           {hasFullScreenElementMedia && (
-            <div className="flex justify-start px-3 pb-2 pt-0.5">
-              <span
-                className={`max-w-full truncate text-[11px] ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}
-                title={fullScreenElementMediaName}
-              >
-                <strong className={darkMode ? 'text-gray-300' : 'text-gray-700'}>Loaded media:</strong> {fullScreenElementMediaName}
-              </span>
-            </div>
+            <LoadedMediaNote darkMode={darkMode} name={fullScreenElementMediaName} sub />
           )}
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-4" data-output-setting-subrow>
-              <label className={`min-w-35 shrink-0 text-[13px] leading-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>Position</label>
-              <Select
-                value={settings.fullScreenElementPosition ?? 'center'}
-                onValueChange={(val) => update('fullScreenElementPosition', val)}
-              >
-                <SelectTrigger
-                  className={`w-full min-w-0 ${darkMode
-                    ? 'bg-gray-700 border-gray-600 text-gray-200'
-                    : 'bg-white border-gray-300'
-                    }`}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}>
-                  {FULLSCREEN_ELEMENT_POSITIONS.map(([value, label]) => (
-                    <SelectItem key={value} value={value}>{label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <SettingRow sub label="Position" darkMode={darkMode}>
+            <Select
+              value={settings.fullScreenElementPosition ?? 'center'}
+              onValueChange={(val) => update('fullScreenElementPosition', val)}
+            >
+              <SelectTrigger className={cn('w-36', fieldClass)} aria-label="Image overlay position">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className={outputMenuClass(darkMode)}>
+                {FULLSCREEN_ELEMENT_POSITIONS.map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
 
-            <div className="flex items-center justify-between gap-2" data-output-setting-subrow>
-              <div className="flex min-w-0 items-center gap-1.5">
-                <label className={`text-[13px] leading-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>Scale</label>
-                <Input
-                  type="number"
-                  value={settings.fullScreenElementScale ?? 25}
-                  onChange={(e) => update(
-                    'fullScreenElementScale',
-                    sanitizeNumberInput(e.target.value, settings.fullScreenElementScale ?? 25, { min: 1, max: 100 })
-                  )}
-                  min="1"
-                  max="100"
-                  step="1"
-                  className={`${FULLSCREEN_ELEMENT_NUMBER_CLASS} ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-                />
-              </div>
+          <SettingRow sub label="Scale (%)" darkMode={darkMode}>
+            <Input
+              type="number"
+              value={settings.fullScreenElementScale ?? 25}
+              onChange={(e) => update(
+                'fullScreenElementScale',
+                sanitizeNumberInput(e.target.value, settings.fullScreenElementScale ?? 25, { min: 1, max: 100 })
+              )}
+              min="1"
+              max="100"
+              step="1"
+              aria-label="Image overlay scale"
+              className={cn('w-20', fieldClass)}
+            />
+          </SettingRow>
 
-              <div className="flex min-w-0 items-center gap-1.5">
-                <label className={`text-[13px] leading-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>Opacity</label>
-                <Input
-                  type="number"
-                  value={settings.fullScreenElementOpacity ?? 2.5}
-                  onChange={(e) => update(
-                    'fullScreenElementOpacity',
-                    sanitizeNumberInput(e.target.value, settings.fullScreenElementOpacity ?? 2.5, { min: 1, max: 10 })
-                  )}
-                  min="1"
-                  max="10"
-                  step="0.1"
-                  inputMode="decimal"
-                  className={`${FULLSCREEN_ELEMENT_NUMBER_CLASS} ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-                />
-              </div>
+          <SettingRow sub label="Opacity" darkMode={darkMode}>
+            <Input
+              type="number"
+              value={settings.fullScreenElementOpacity ?? 2.5}
+              onChange={(e) => update(
+                'fullScreenElementOpacity',
+                sanitizeNumberInput(e.target.value, settings.fullScreenElementOpacity ?? 2.5, { min: 1, max: 10 })
+              )}
+              min="1"
+              max="10"
+              step="0.1"
+              inputMode="decimal"
+              aria-label="Image overlay opacity"
+              className={cn('w-20', fieldClass)}
+            />
+          </SettingRow>
 
-              <div className="flex min-w-0 items-center gap-1.5">
-                <label className={`text-[13px] leading-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>Blur</label>
-                <Input
-                  type="number"
-                  value={settings.fullScreenElementBlur ?? 0}
-                  onChange={(e) => update(
-                    'fullScreenElementBlur',
-                    sanitizeNumberInput(e.target.value, settings.fullScreenElementBlur ?? 0, { min: 0, max: 100 })
-                  )}
-                  min="0"
-                  max="100"
-                  step="0.5"
-                  className={`${FULLSCREEN_ELEMENT_NUMBER_CLASS} ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-                />
-              </div>
-            </div>
+          <SettingRow sub label="Blur" darkMode={darkMode}>
+            <Input
+              type="number"
+              value={settings.fullScreenElementBlur ?? 0}
+              onChange={(e) => update(
+                'fullScreenElementBlur',
+                sanitizeNumberInput(e.target.value, settings.fullScreenElementBlur ?? 0, { min: 0, max: 100 })
+              )}
+              min="0"
+              max="100"
+              step="0.5"
+              aria-label="Image overlay blur"
+              className={cn('w-20', fieldClass)}
+            />
+          </SettingRow>
 
-            <div className="flex items-center justify-between gap-4" data-output-setting-subrow>
-              <label className={`min-w-35 shrink-0 text-[13px] leading-5 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>X & Y Margins</label>
-              <div className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={settings.fullScreenElementPaddingX ?? 0}
-                  onChange={(e) => update(
-                    'fullScreenElementPaddingX',
-                    sanitizeIntegerInput(e.target.value, settings.fullScreenElementPaddingX ?? 0, { min: 0, max: 500 })
-                  )}
-                  min="0"
-                  max="500"
-                  aria-label="Image element X margin"
-                  className={`${FULLSCREEN_ELEMENT_NUMBER_CLASS} ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-                />
-                <Input
-                  type="number"
-                  value={settings.fullScreenElementPaddingY ?? 0}
-                  onChange={(e) => update(
-                    'fullScreenElementPaddingY',
-                    sanitizeIntegerInput(e.target.value, settings.fullScreenElementPaddingY ?? 0, { min: 0, max: 500 })
-                  )}
-                  min="0"
-                  max="500"
-                  aria-label="Image element Y margin"
-                  className={`${FULLSCREEN_ELEMENT_NUMBER_CLASS} ${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}`}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </AdvancedCollapse>
-
-  </div>
-);
+          <SettingRow sub label="X & Y margins" darkMode={darkMode}>
+            <Input
+              type="number"
+              value={settings.fullScreenElementPaddingX ?? 0}
+              onChange={(e) => update(
+                'fullScreenElementPaddingX',
+                sanitizeIntegerInput(e.target.value, settings.fullScreenElementPaddingX ?? 0, { min: 0, max: 500 })
+              )}
+              min="0"
+              max="500"
+              aria-label="Image element X margin"
+              className={cn('w-20', fieldClass)}
+            />
+            <Input
+              type="number"
+              value={settings.fullScreenElementPaddingY ?? 0}
+              onChange={(e) => update(
+                'fullScreenElementPaddingY',
+                sanitizeIntegerInput(e.target.value, settings.fullScreenElementPaddingY ?? 0, { min: 0, max: 500 })
+              )}
+              min="0"
+              max="500"
+              aria-label="Image element Y margin"
+              className={cn('w-20', fieldClass)}
+            />
+          </SettingRow>
+        </DisclosureSetting>
+      </DisclosureSetting>
+    </OutputSettingsGroup>
+  );
+};
 
 export default FullscreenSettingsSection;

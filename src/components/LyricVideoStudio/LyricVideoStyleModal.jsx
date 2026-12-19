@@ -35,7 +35,7 @@ function LyricVideoStyleEditor({ initialSettings, onSettingsChange }) {
         localMode
         hideFullScreenSettings
         hideBackgroundSettings
-        title="LYRIC VIDEO STYLE"
+        title="Lyric video style"
       />
     </div>
   );

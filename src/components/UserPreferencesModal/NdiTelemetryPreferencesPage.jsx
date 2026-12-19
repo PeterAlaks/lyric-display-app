@@ -36,7 +36,7 @@ const NdiTelemetryPreferencesPage = ({
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-6 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Button
             type="button"
@@ -44,18 +44,18 @@ const NdiTelemetryPreferencesPage = ({
             variant="ghost"
             onClick={onBack}
             aria-label="Back to NDI preferences"
-            className="h-7 w-7 shrink-0"
+            className="-ml-1.5 h-8 w-8 shrink-0"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
-            <h3 className={`truncate text-base font-semibold ${labelClass}`}>Runtime Telemetry</h3>
-            <p className={`text-[11px] ${mutedClass}`}>
+            <h3 className={`truncate text-xl font-semibold tracking-[-0.01em] ${labelClass}`}>Runtime Telemetry</h3>
+            <p className={`text-[13px] ${mutedClass}`}>
               NDI render and send performance
             </p>
           </div>
         </div>
-        <span className={`shrink-0 text-[11px] ${mutedClass}`}>
+        <span className={`shrink-0 text-[13px] ${mutedClass}`}>
           {companionRunning
             ? (telemetryAgeSeconds === null ? 'Waiting for data' : `Updated ${telemetryAgeSeconds}s ago`)
             : 'Companion stopped'}
@@ -164,7 +164,7 @@ const NdiTelemetryPreferencesPage = ({
               </div>
             );
           })}
-          <p className={`text-[11px] ${mutedClass}`}>
+          <p className={`text-[13px] ${mutedClass}`}>
             Content FPS counts new frames while the page is animating; it reads 0 on a held slide. Repeated frames keep receivers fed while content is static.
           </p>
         </div>

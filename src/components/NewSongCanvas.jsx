@@ -644,8 +644,8 @@ const NewSongCanvas = () => {
 
   return (
     <div className={`flex h-full flex-col font-sans ${darkMode
-      ? 'dark bg-[radial-gradient(circle_at_top,#1c1c20_0%,#18181b_46%,#0c0c0e_100%)]'
-      : 'bg-[radial-gradient(circle_at_top,#ffffff_0%,#fafafa_55%,#eef2ff_100%)]'
+      ? 'dark bg-gray-900'
+      : 'bg-gray-50'
       }`}>
       <SongCanvasHeader
         editorSwitcher={showEditorSwitcher
@@ -709,9 +709,9 @@ const NewSongCanvas = () => {
       <div className="min-h-0 flex-1 px-4 pb-4 pt-4 md:px-5 md:pb-5">
         <div
           ref={editorContainerRef}
-          className={`relative h-full overflow-hidden rounded-2xl border shadow-xl transition-[border-color,box-shadow,background-color] duration-200 focus-within:ring-2 ${darkMode
-            ? 'border-gray-700/80 bg-gray-900/75 shadow-black/20 focus-within:border-blue-500/50 focus-within:ring-blue-500/10'
-            : 'border-slate-200/90 bg-white/95 shadow-slate-900/8 focus-within:border-blue-400/60 focus-within:ring-blue-500/10'
+          className={`relative h-full overflow-hidden rounded-lg border transition-[border-color,box-shadow] duration-200 focus-within:ring-2 ${darkMode
+            ? 'border-white/[0.08] bg-[#1c1c1f] focus-within:border-blue-500/50 focus-within:ring-blue-500/10'
+            : 'border-black/10 bg-white focus-within:border-blue-500/50 focus-within:ring-blue-500/10'
             }`}
           onContextMenu={handleCanvasContextMenu}
           onTouchStart={handleTouchStart}
@@ -736,17 +736,17 @@ const NewSongCanvas = () => {
             onKeyUp={handleTextareaSelect}
             onSelect={handleTextareaSelect}
             placeholder="Start typing your lyrics here, or paste existing content..."
-            className={`h-full w-full resize-none rounded-2xl px-5 pb-12 pt-5 font-mono text-base leading-[1.85] outline-none ${darkMode
-              ? 'bg-gray-900/65 text-gray-100 caret-blue-300 placeholder-gray-600'
-              : 'bg-white/90 text-slate-900 caret-blue-600 placeholder-slate-400'
+            className={`h-full w-full resize-none rounded-lg px-5 pb-12 pt-5 font-mono text-base leading-[1.85] outline-none ${darkMode
+              ? 'bg-transparent text-gray-100 caret-blue-300 placeholder-gray-600'
+              : 'bg-transparent text-gray-900 caret-blue-600 placeholder-gray-400'
               }`}
             spellCheck={false}
           />
 
           <div
-            className={`pointer-events-none absolute bottom-0 left-1/2 z-20 flex w-48 -translate-x-1/2 items-center justify-center gap-1.5 whitespace-nowrap rounded-t-lg border border-b-0 px-3 py-1.5 text-[11px] font-medium shadow-[0_-5px_18px_rgba(15,23,42,0.08)] backdrop-blur-md ${darkMode
-              ? 'border-gray-700/90 bg-gray-950/75 text-gray-300'
-              : 'border-slate-200/90 bg-white/80 text-slate-600'
+            className={`pointer-events-none absolute bottom-0 left-1/2 z-20 flex w-48 -translate-x-1/2 items-center justify-center gap-1.5 whitespace-nowrap rounded-t-md border border-b-0 px-3 py-1 text-xs font-medium ${darkMode
+              ? 'border-white/[0.08] bg-[#232327] text-gray-400'
+              : 'border-black/10 bg-gray-50 text-gray-500'
               }`}
             role="status"
           >

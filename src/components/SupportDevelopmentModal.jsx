@@ -83,7 +83,7 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
       {/* Backdrop */}
       <div
         className={cn(
-          'absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200',
+          'absolute inset-0 bg-black/40 transition-opacity duration-200',
           overlayStateClass
         )}
         onClick={handleClose}
@@ -92,8 +92,8 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
       {/* Modal Panel */}
       <div
         className={cn(
-          'relative transform rounded-2xl border shadow-2xl transition-all duration-200 overflow-hidden',
-          'w-full max-w-4xl',
+          'relative transform rounded-xl border shadow-2xl transition-all duration-200 overflow-hidden',
+          'w-full max-w-[clamp(56rem,50vw,66rem)]',
           isDark
             ? 'bg-gray-900 text-gray-50 border-white/10'
             : 'bg-white text-gray-900 border-black/10',

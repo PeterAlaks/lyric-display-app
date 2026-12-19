@@ -120,7 +120,7 @@ const DatePicker = React.forwardRef(({
           disabled={disabled}
           aria-label={ariaLabel}
           className={cn(
-            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-[11px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50',
+            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50',
             darkMode
               ? 'border-slate-700 bg-slate-950/55 focus-visible:ring-blue-500/40'
               : 'border-slate-300 bg-white focus-visible:ring-blue-500/30',
@@ -147,7 +147,7 @@ const DatePicker = React.forwardRef(({
 
         <div className="p-3">
           <div className="grid grid-cols-7 gap-1" aria-hidden="true">
-            {weekdayLabels.map((label, index) => <span key={`${label}-${index}`} className={cn('py-1 text-center text-[9px] font-semibold uppercase', mutedClass)}>{label}</span>)}
+            {weekdayLabels.map((label, index) => <span key={`${label}-${index}`} className={cn('py-1 text-center text-[11px] font-semibold uppercase', mutedClass)}>{label}</span>)}
           </div>
           <div className="mt-1 grid grid-cols-7 gap-1" role="grid" aria-label={new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(visibleMonth)}>
             {days.map((date) => {
@@ -166,7 +166,7 @@ const DatePicker = React.forwardRef(({
                   disabled={Boolean(unavailable)}
                   onClick={() => chooseDate(date)}
                   className={cn(
-                    'relative flex h-8 items-center justify-center rounded-lg text-[10px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed disabled:opacity-25',
+                    'relative flex h-8 items-center justify-center rounded-lg text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed disabled:opacity-25',
                     selected
                       ? 'bg-blue-600 text-white shadow-sm hover:bg-blue-600'
                       : (darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'),
@@ -184,11 +184,11 @@ const DatePicker = React.forwardRef(({
 
         <div className={cn('flex items-center justify-between border-t px-3 py-2.5', darkMode ? 'border-slate-800' : 'border-slate-200')}>
           {allowClear && value ? (
-            <Button type="button" size="sm" variant="ghost" onClick={() => { onChange?.(''); setOpen(false); }} className={cn('h-7 px-2 text-[10px]', mutedClass)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => { onChange?.(''); setOpen(false); }} className={cn('h-7 px-2 text-xs', mutedClass)}>
               <X className="h-3 w-3" /> Clear
             </Button>
           ) : <span />}
-          <Button type="button" size="sm" variant="ghost" onClick={chooseToday} className="h-7 px-2.5 text-[10px]">
+          <Button type="button" size="sm" variant="ghost" onClick={chooseToday} className="h-7 px-2.5 text-xs">
             Today
           </Button>
         </div>

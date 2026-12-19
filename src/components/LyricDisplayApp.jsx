@@ -311,8 +311,7 @@ const DesktopControlPanel = () => {
       headerDescription: 'Choose what to show and where it should appear.',
       component: 'ProjectOutput',
       variant: 'info',
-      size: 'lg',
-      className: 'max-w-4xl',
+      size: 'xl',
       actions: [],
       customLayout: true,
     });
@@ -365,7 +364,6 @@ const DesktopControlPanel = () => {
   const handleOpenPreferences = React.useCallback(() => {
     showModal({
       title: 'Preferences',
-      headerDescription: 'Configure application settings and preferences',
       component: 'UserPreferences',
       variant: 'info',
       size: 'lg',
@@ -539,17 +537,18 @@ const DesktopControlPanel = () => {
                 />
                 <span className="inline-flex" aria-live="polite">
                   <span
-                    className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.14em] transition-colors ${isOutputOn
-                      ? 'bg-red-600 text-white shadow-sm shadow-red-950/30'
-                      : darkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-200 text-gray-600'
+                    className={`inline-flex h-6 w-fit items-center gap-1.5 rounded-[5px] border px-2 text-[11px] font-semibold uppercase leading-none tracking-[0.08em] transition-colors ${isOutputOn
+                      ? 'border-red-600 bg-red-600 text-white'
+                      : darkMode ? 'border-white/15 text-gray-400' : 'border-black/15 text-gray-500'
                       }`}
                   >
-                    <span className="relative inline-flex h-2 w-2 items-center justify-center" aria-hidden="true">
-                      {isOutputOn && (
-                        <span className="absolute h-2 w-2 animate-ping rounded-full bg-white/70 motion-reduce:animate-none" />
-                      )}
-                      <span className={`relative h-1.5 w-1.5 rounded-full ${isOutputOn ? 'bg-white' : darkMode ? 'bg-gray-400' : 'bg-gray-500'}`} />
-                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${isOutputOn
+                        ? 'bg-white animate-[pulse_1.6s_ease-in-out_infinite] motion-reduce:animate-none'
+                        : darkMode ? 'bg-gray-500' : 'bg-gray-400'
+                        }`}
+                    />
                     {isOutputOn ? 'Live' : 'Off air'}
                   </span>
                 </span>
@@ -563,7 +562,6 @@ const DesktopControlPanel = () => {
                     onClick={() => {
                       showModal({
                         title: 'Control Panel Help',
-                        headerDescription: 'Master your LyricDisplay workflow with these essential tools',
                         component: 'ControlPanelHelp',
                         variant: 'info',
                         size: 'large',

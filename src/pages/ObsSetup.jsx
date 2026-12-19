@@ -20,12 +20,14 @@ const TRANSFORM_MODE_OPTIONS = [
   { value: 'height', label: 'Scale to height' },
   { value: 'none', label: 'Do not change transform' },
 ];
-const obsInputClass = 'h-9 w-full rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:placeholder:text-gray-500';
-const obsSelectTriggerClass = 'bg-white border-gray-300 text-gray-900 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200';
-const obsSelectContentClass = 'bg-white border-gray-300 text-gray-900 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200';
-const obsPanelClass = 'rounded-lg border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700/70 dark:bg-gray-800/45';
-const obsSurfaceClass = 'rounded-md border border-gray-200 bg-gray-50 p-3 dark:border-gray-700/70 dark:bg-gray-900/35';
-const obsToggleSurfaceClass = 'flex items-center justify-between rounded-md border border-gray-200 px-3 py-2 dark:border-gray-700/70 dark:bg-gray-900/25';
+const obsInputClass = 'h-9 w-full rounded-md border border-black/15 bg-white px-3 text-sm text-gray-900 outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-100 dark:placeholder:text-gray-500';
+const obsSelectTriggerClass = 'border-black/15 bg-white text-gray-900 shadow-none dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-100';
+const obsSelectContentClass = 'border-black/10 bg-white text-gray-900 dark:border-white/10 dark:bg-[#232327] dark:text-gray-100';
+const obsPanelClass = 'overflow-hidden rounded-lg border border-black/10 bg-white dark:border-white/[0.08] dark:bg-white/[0.02]';
+const obsSurfaceClass = 'rounded-md border border-black/[0.07] bg-gray-50 p-3.5 dark:border-white/[0.06] dark:bg-white/[0.03]';
+const obsToggleSurfaceClass = 'flex items-center justify-between gap-3 rounded-md border border-black/10 px-3.5 py-2.5 dark:border-white/[0.08]';
+const obsSecondaryButtonClass = 'text-[13px] shadow-none';
+const obsPrimaryButtonClass = 'shadow-none';
 
 const readProfile = () => {
   try {
@@ -111,16 +113,41 @@ const getDevFrontendBaseUrl = (metadata, kind) => {
 function Field({ label, children, hint, disabled = false }) {
   return (
     <label className={`block ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
-      <span className="mb-1.5 block text-xs font-semibold text-gray-600 dark:text-gray-300">{label}</span>
+      <span className="mb-1.5 block text-[13px] font-medium text-gray-700 dark:text-gray-300">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-xs leading-5 text-gray-500 dark:text-gray-400">{hint}</span>}
     </label>
+  );
+}
+
+function PanelHeader({ title, meta = null, children = null }) {
+  return (
+    <div className="flex h-12 items-center justify-between gap-3 border-b border-black/[0.07] px-5 dark:border-white/[0.07]">
+      <div className="flex min-w-0 items-center gap-3">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {meta}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function ConnectionState({ connected = false }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+      />
+      {connected ? 'Connected' : 'Not connected'}
+    </span>
   );
 }
 
 function HelpButton({ darkMode, showModal }) {
   return (
     <button
+      type="button"
       onClick={() => {
         showModal({
           title: 'OBS WebSocket Help',
@@ -131,11 +158,12 @@ function HelpButton({ darkMode, showModal }) {
           dismissLabel: 'Got it'
         });
       }}
-      className={`p-1.5 rounded-lg transition-colors ${darkMode
-        ? 'hover:bg-gray-700 text-gray-400 hover:text-gray-200'
-        : 'hover:bg-gray-100 text-gray-500 hover:text-gray-700'
+      className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${darkMode
+        ? 'text-gray-400 hover:bg-white/[0.08] hover:text-gray-200'
+        : 'text-gray-500 hover:bg-black/[0.05] hover:text-gray-800'
         }`}
       title="OBS WebSocket Help"
+      aria-label="OBS WebSocket Help"
     >
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -148,21 +176,21 @@ function StatusBox({ status, port }) {
   if (!status?.message) return null;
 
   const styles = {
-    success: 'border-green-200 bg-green-50 text-green-800 dark:border-green-500/30 dark:bg-green-500/10 dark:text-green-300',
-    error: 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300',
-    info: 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300',
+    success: 'border-green-600/25 bg-green-500/[0.06] text-green-800 dark:border-green-400/25 dark:bg-green-500/10 dark:text-green-300',
+    error: 'border-red-600/25 bg-red-500/[0.06] text-red-800 dark:border-red-400/25 dark:bg-red-500/10 dark:text-red-300',
+    info: 'border-black/10 bg-gray-50 text-gray-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-gray-300',
   };
 
   const Icon = status.type === 'success' ? CheckCircle2 : status.type === 'error' ? ShieldAlert : PlugZap;
   const portLabel = port ? String(port) : 'configured port';
 
   return (
-    <div className={`flex items-start gap-2 rounded-md border p-3 text-sm ${styles[status.type] || styles.info}`}>
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+    <div role="status" className={`flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-[13px] leading-5 ${styles[status.type] || styles.info}`}>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div>
         <div>{status.message}</div>
         {status.showObsHelp && (
-          <div className="mt-2 space-y-1 text-xs leading-relaxed">
+          <div className="mt-2 space-y-1 text-xs leading-5">
             <div>In OBS, open <strong>Tools</strong> then <strong>WebSocket Server Settings</strong>.</div>
             <div>Enable the WebSocket server, confirm the port is <strong>{portLabel}</strong>, and copy the server password here if authentication is enabled.</div>
           </div>
@@ -431,258 +459,257 @@ export default function ObsSetup() {
   };
 
   return (
-    <div className="h-full min-h-screen overflow-y-auto bg-[#fafafa] pb-4 text-gray-950 dark:bg-gray-900 dark:text-gray-100">
-      <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col px-4 pb-6 pt-5 sm:px-6">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
-          <div className="flex items-center gap-3">
-            <div>
-              <h1 className="text-xl font-semibold">OBS Source Creator</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Create or update a LyricDisplay Browser Source in OBS.
-              </p>
-            </div>
+    <div className="h-full min-h-screen overflow-y-auto bg-gray-50 text-gray-950 dark:bg-gray-900 dark:text-gray-100">
+      <div className="mx-auto flex min-h-full w-full max-w-[1320px] flex-col px-6 pb-8 pt-6 lg:px-8">
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold tracking-[-0.01em]">OBS Source Creator</h1>
+            <p className="mt-0.5 text-[13px] text-gray-500 dark:text-gray-400">
+              Create or update a LyricDisplay Browser Source in OBS.
+            </p>
           </div>
-          <Button variant="outline" onClick={loadMetadata} disabled={isLoadingMetadata}>
-            <RefreshCcw className="h-4 w-4" />
+          <Button variant="outline" size="sm" className={obsSecondaryButtonClass} onClick={loadMetadata} disabled={isLoadingMetadata}>
+            <RefreshCcw className="h-3.5 w-3.5" />
             Refresh Outputs
           </Button>
         </header>
 
         {metadataError && (
-          <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+          <div className="mb-4 rounded-md border border-red-600/25 bg-red-500/[0.06] px-3.5 py-2.5 text-[13px] text-red-700 dark:border-red-400/25 dark:bg-red-500/10 dark:text-red-300">
             {metadataError}
           </div>
         )}
 
-        <div className="grid flex-1 items-start gap-4 pb-4 lg:grid-cols-[minmax(280px,0.72fr)_minmax(0,1.28fr)]">
-          <section className={`mb-4 lg:mb-0 ${obsPanelClass}`}>
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PlugZap className="h-5 w-5 text-blue-600 dark:text-blue-300" />
-                <h2 className="text-base font-semibold">OBS Connection</h2>
-              </div>
+        <div className="grid flex-1 items-start gap-5 lg:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
+          <section className={obsPanelClass}>
+            <PanelHeader
+              title="OBS Connection"
+              meta={isObsConnected ? <ConnectionState connected /> : <ConnectionState />}
+            >
               <HelpButton darkMode={darkMode} showModal={showModal} />
-            </div>
+            </PanelHeader>
 
-            <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-              <Field
-                label="OBS Host"
-                hint={isNetworkSetup ? 'For network setup, keep this as 127.0.0.1 when this page is open on the OBS computer.' : null}
-              >
-                <input
-                  value={obsHost}
-                  onChange={(event) => setObsHost(event.target.value)}
-                  className={obsInputClass}
-                />
-              </Field>
-              <Field label="Port">
-                <input
-                  type="number"
-                  min="1"
-                  max="65535"
-                  value={obsPort}
-                  onChange={(event) => setObsPort(event.target.value)}
-                  className={obsInputClass}
-                />
-              </Field>
-              <div className="sm:col-span-2">
-                <Field label="Password" hint="Leave blank if OBS WebSocket authentication is disabled. The password is not stored.">
+            <div className="space-y-4 p-5">
+              <div className="grid gap-4 sm:grid-cols-[1fr_7.5rem]">
+                <Field
+                  label="OBS Host"
+                  hint={isNetworkSetup ? 'For network setup, keep this as 127.0.0.1 when this page is open on the OBS computer.' : null}
+                >
                   <input
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
+                    value={obsHost}
+                    onChange={(event) => setObsHost(event.target.value)}
                     className={obsInputClass}
                   />
                 </Field>
+                <Field label="Port">
+                  <input
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value={obsPort}
+                    onChange={(event) => setObsPort(event.target.value)}
+                    className={`${obsInputClass} tabular-nums`}
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Password" hint="Leave blank if OBS WebSocket authentication is disabled. The password is not stored.">
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      className={obsInputClass}
+                    />
+                  </Field>
+                </div>
               </div>
-            </div>
 
-            <div className={`mt-4 space-y-3 ${obsSurfaceClass}`}>
-              <Field label="Source Base URL" hint="Use LAN for an OBS computer on the network. Use Local when OBS is on this computer.">
-                <input
-                  value={sourceBaseUrl}
-                  onChange={(event) => setSourceBaseUrl(event.target.value)}
-                  className={obsInputClass}
-                />
-              </Field>
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" onClick={useLocalBaseUrl}>Use Local</Button>
-                <Button variant="outline" onClick={useNetworkBaseUrl} disabled={!metadata?.baseUrls?.network}>Use LAN</Button>
+              <div className={`space-y-3 ${obsSurfaceClass}`}>
+                <Field label="Source Base URL" hint="Use LAN for an OBS computer on the network. Use Local when OBS is on this computer.">
+                  <input
+                    value={sourceBaseUrl}
+                    onChange={(event) => setSourceBaseUrl(event.target.value)}
+                    className={`${obsInputClass} font-mono text-[13px]`}
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="outline" size="sm" className={obsSecondaryButtonClass} onClick={useLocalBaseUrl}>Use Local</Button>
+                  <Button variant="outline" size="sm" className={obsSecondaryButtonClass} onClick={useNetworkBaseUrl} disabled={!metadata?.baseUrls?.network}>Use LAN</Button>
+                </div>
               </div>
-            </div>
 
-            <Button className="mt-4 w-full" onClick={connectToObs} disabled={isConnecting}>
-              <Monitor className="h-4 w-4" />
-              {isConnecting ? 'Connecting...' : 'Connect to OBS'}
-            </Button>
+              <Button className={`w-full ${obsPrimaryButtonClass}`} onClick={connectToObs} disabled={isConnecting}>
+                <Monitor className="h-4 w-4" />
+                {isConnecting ? 'Connecting...' : 'Connect to OBS'}
+              </Button>
 
-            <div className="mt-4">
               <StatusBox status={status} port={obsPort} />
-            </div>
 
-            <div className={`mt-4 text-sm ${obsSurfaceClass}`}>
-              <div className="mb-2 flex items-center gap-2 font-semibold">
-                <Network className="h-4 w-4" />
-                {isNetworkSetup ? 'Network Setup' : 'Same Computer Setup'}
+              <div className="flex gap-2.5 border-t border-black/[0.07] pt-4 text-[13px] leading-5 dark:border-white/[0.07]">
+                <Network className="mt-0.5 h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
+                <div>
+                  <div className="font-medium text-gray-900 dark:text-gray-100">
+                    {isNetworkSetup ? 'Network setup' : 'Same computer setup'}
+                  </div>
+                  <p className="mt-0.5 text-gray-500 dark:text-gray-400">
+                    {isNetworkSetup
+                      ? 'This page is using a LAN LyricDisplay URL for the OBS Browser Source. OBS WebSocket should stay local to this computer.'
+                      : 'This page is using a local LyricDisplay URL for the OBS Browser Source.'}
+                  </p>
+                </div>
               </div>
-              <p className="text-gray-600 dark:text-gray-400">
-                {isNetworkSetup
-                  ? 'This page is using a LAN LyricDisplay URL for the OBS Browser Source. OBS WebSocket should stay local to this computer.'
-                  : 'This page is using a local LyricDisplay URL for the OBS Browser Source.'}
-              </p>
             </div>
           </section>
 
-          <section className={`relative mb-4 lg:mb-0 ${obsPanelClass}`}>
-            <div className="mb-4 flex items-center gap-2">
-              <ExternalLink className="h-5 w-5 text-blue-600 dark:text-blue-300" />
-              <h2 className="text-base font-semibold">Source Settings</h2>
-            </div>
+          <section className={obsPanelClass}>
+            <PanelHeader title="Source Settings" />
 
-            {!isObsConnected && (
-              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                Connect to OBS before configuring or creating a source.
-              </div>
-            )}
+            <div className="p-5">
+              {!isObsConnected && (
+                <div className="mb-5 rounded-md border border-amber-600/25 bg-amber-500/[0.07] px-3.5 py-2.5 text-[13px] text-amber-800 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-200">
+                  Connect to OBS before configuring or creating a source.
+                </div>
+              )}
 
-            <fieldset disabled={!isObsConnected} className={!isObsConnected ? 'opacity-50' : ''}>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="LyricDisplay Output">
-                <Select value={selectedOutput} onValueChange={handleOutputChange}>
-                  <SelectTrigger className={obsSelectTriggerClass}>
-                    <SelectValue placeholder="Select output" />
-                  </SelectTrigger>
-                  <SelectContent className={obsSelectContentClass}>
-                    {sources.map((source) => (
-                      <SelectItem key={source.id} value={source.id}>{source.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              <fieldset disabled={!isObsConnected} className={!isObsConnected ? 'opacity-50' : ''}>
+                <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+                  <Field label="LyricDisplay Output">
+                    <Select value={selectedOutput} onValueChange={handleOutputChange}>
+                      <SelectTrigger className={obsSelectTriggerClass}>
+                        <SelectValue placeholder="Select output" />
+                      </SelectTrigger>
+                      <SelectContent className={obsSelectContentClass}>
+                        {sources.map((source) => (
+                          <SelectItem key={source.id} value={source.id}>{source.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
 
-              <Field label="OBS Scene">
-                <Select value={selectedScene} onValueChange={setSelectedScene} disabled={scenes.length === 0}>
-                  <SelectTrigger className={obsSelectTriggerClass}>
-                    <SelectValue placeholder={scenes.length ? 'Select scene' : 'Connect first'} />
-                  </SelectTrigger>
-                  <SelectContent className={obsSelectContentClass}>
-                    {scenes.map((scene) => (
-                      <SelectItem key={scene.sceneName} value={scene.sceneName}>{scene.sceneName}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+                  <Field label="OBS Scene">
+                    <Select value={selectedScene} onValueChange={setSelectedScene} disabled={scenes.length === 0}>
+                      <SelectTrigger className={obsSelectTriggerClass}>
+                        <SelectValue placeholder={scenes.length ? 'Select scene' : 'Connect first'} />
+                      </SelectTrigger>
+                      <SelectContent className={obsSelectContentClass}>
+                        {scenes.map((scene) => (
+                          <SelectItem key={scene.sceneName} value={scene.sceneName}>{scene.sceneName}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
 
-              <Field label="Source Name">
-                <input
-                  value={sourceName}
-                  onChange={(event) => setSourceName(event.target.value)}
-                  className={obsInputClass}
-                />
-              </Field>
+                  <Field label="Source Name">
+                    <input
+                      value={sourceName}
+                      onChange={(event) => setSourceName(event.target.value)}
+                      className={obsInputClass}
+                    />
+                  </Field>
 
-              <Field label="Mode">
-                <Select value={mode} onValueChange={setMode}>
-                  <SelectTrigger className={obsSelectTriggerClass}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className={obsSelectContentClass}>
-                    <SelectItem value="transparent">Transparent Overlay</SelectItem>
-                    <SelectItem value="projection">Projection Black Background</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
+                  <Field label="Mode">
+                    <Select value={mode} onValueChange={setMode}>
+                      <SelectTrigger className={obsSelectTriggerClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className={obsSelectContentClass}>
+                        <SelectItem value="transparent">Transparent Overlay</SelectItem>
+                        <SelectItem value="projection">Projection Black Background</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
 
-              <div className={`${obsToggleSurfaceClass} sm:col-span-2`}>
-                <div>
-                  <span className="text-sm font-medium">Use OBS Base Resolution</span>
-                  <div className="text-xs text-gray-500 dark:text-gray-400">
-                    {obsBaseResolution?.width && obsBaseResolution?.height
-                      ? `${obsBaseResolution.width} x ${obsBaseResolution.height}`
-                      : 'Connect to OBS to read the base canvas size.'}
+                  <div className={`${obsToggleSurfaceClass} sm:col-span-2`}>
+                    <div>
+                      <span className="text-sm font-medium">Use OBS Base Resolution</span>
+                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                        {obsBaseResolution?.width && obsBaseResolution?.height
+                          ? `${obsBaseResolution.width} x ${obsBaseResolution.height}`
+                          : 'Connect to OBS to read the base canvas size.'}
+                      </div>
+                    </div>
+                    <Switch checked={useObsBaseResolution} onCheckedChange={setUseObsBaseResolution} size="small" variant="control" />
+                  </div>
+
+                  <Field label="Width" disabled={useObsBaseResolution}>
+                    <input
+                      type="number"
+                      min="320"
+                      max="7680"
+                      value={width}
+                      onChange={(event) => setWidth(event.target.value)}
+                      disabled={useObsBaseResolution}
+                      className={`${obsInputClass} tabular-nums`}
+                    />
+                  </Field>
+
+                  <Field label="Height" disabled={useObsBaseResolution}>
+                    <input
+                      type="number"
+                      min="240"
+                      max="4320"
+                      value={height}
+                      onChange={(event) => setHeight(event.target.value)}
+                      disabled={useObsBaseResolution}
+                      className={`${obsInputClass} tabular-nums`}
+                    />
+                  </Field>
+
+                  <Field label="FPS">
+                    <input
+                      type="number"
+                      min="1"
+                      max="120"
+                      value={fps}
+                      onChange={(event) => setFps(event.target.value)}
+                      className={`${obsInputClass} tabular-nums`}
+                    />
+                  </Field>
+
+                  <Field label="OBS Transform">
+                    <Select value={transformMode} onValueChange={setTransformMode}>
+                      <SelectTrigger className={obsSelectTriggerClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className={obsSelectContentClass}>
+                        {TRANSFORM_MODE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+
+                  <div className={obsToggleSurfaceClass}>
+                    <span className="text-sm font-medium">Lock new source</span>
+                    <Switch checked={lockSource} onCheckedChange={setLockSource} size="small" variant="control" />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 px-1 text-[13px] text-gray-500 dark:text-gray-400">
+                    <span>Source size used for OBS</span>
+                    <span className="font-mono tabular-nums text-gray-900 dark:text-gray-100">{effectiveWidth} x {effectiveHeight}</span>
                   </div>
                 </div>
-                <Switch checked={useObsBaseResolution} onCheckedChange={setUseObsBaseResolution} size="large" variant="control" />
-              </div>
 
-              <Field label="Width" disabled={useObsBaseResolution}>
-                <input
-                  type="number"
-                  min="320"
-                  max="7680"
-                  value={width}
-                  onChange={(event) => setWidth(event.target.value)}
-                  disabled={useObsBaseResolution}
-                  className={obsInputClass}
-                />
-              </Field>
+                <div className={`mt-5 ${obsSurfaceClass}`}>
+                  <div className="mb-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300">Browser Source URL</div>
+                  <div className="break-all font-mono text-xs leading-5 text-gray-900 dark:text-gray-200">{sourceUrl}</div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" className={obsSecondaryButtonClass} onClick={copySourceUrl}>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy URL
+                    </Button>
+                    <Button variant="outline" size="sm" className={obsSecondaryButtonClass} onClick={openSourceUrl}>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open Preview
+                    </Button>
+                  </div>
+                </div>
 
-              <Field label="Height" disabled={useObsBaseResolution}>
-                <input
-                  type="number"
-                  min="240"
-                  max="4320"
-                  value={height}
-                  onChange={(event) => setHeight(event.target.value)}
-                  disabled={useObsBaseResolution}
-                  className={obsInputClass}
-                />
-              </Field>
-
-              <Field label="FPS">
-                <input
-                  type="number"
-                  min="1"
-                  max="120"
-                  value={fps}
-                  onChange={(event) => setFps(event.target.value)}
-                  className={obsInputClass}
-                />
-              </Field>
-
-              <Field label="OBS Transform">
-                <Select value={transformMode} onValueChange={setTransformMode}>
-                  <SelectTrigger className={obsSelectTriggerClass}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className={obsSelectContentClass}>
-                    {TRANSFORM_MODE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <div className={obsToggleSurfaceClass}>
-                <span className="text-sm font-medium">Lock new source</span>
-                <Switch checked={lockSource} onCheckedChange={setLockSource} size="large" variant="control" />
-              </div>
-
-              <div className={`${obsSurfaceClass} text-xs text-gray-600 dark:text-gray-400 sm:col-span-2`}>
-                Source size used for OBS: <span className="font-mono text-gray-900 dark:text-gray-100">{effectiveWidth} x {effectiveHeight}</span>
-              </div>
-            </div>
-
-            <div className={`mt-4 ${obsSurfaceClass}`}>
-              <div className="mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">Browser Source URL</div>
-              <div className="break-all font-mono text-xs text-blue-700 dark:text-blue-300">{sourceUrl}</div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={copySourceUrl}>
-                  <Copy className="h-4 w-4" />
-                  Copy URL
+                <Button className={`mt-5 w-full ${obsPrimaryButtonClass}`} onClick={createSource} disabled={isCreating || !isObsConnected || !selectedScene || !sourceName}>
+                  <CheckCircle2 className="h-4 w-4" />
+                  {isCreating ? 'Creating...' : 'Create or Update OBS Source'}
                 </Button>
-                <Button variant="outline" size="sm" onClick={openSourceUrl}>
-                  <ExternalLink className="h-4 w-4" />
-                  Open Preview
-                </Button>
-              </div>
+              </fieldset>
             </div>
-
-            <Button className="mt-4 w-full" onClick={createSource} disabled={isCreating || !isObsConnected || !selectedScene || !sourceName}>
-              <CheckCircle2 className="h-4 w-4" />
-              {isCreating ? 'Creating...' : 'Create or Update OBS Source'}
-            </Button>
-            </fieldset>
           </section>
         </div>
       </div>

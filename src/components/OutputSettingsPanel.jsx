@@ -15,7 +15,7 @@ import useAdvancedSectionPersistence from '../hooks/OutputSettingsPanel/useAdvan
 import useTypographyAndBands from '../hooks/OutputSettingsPanel/useTypographyAndBands';
 import useFullscreenModeState from '../hooks/OutputSettingsPanel/useFullscreenModeState';
 import useFullscreenElementMedia from '../hooks/OutputSettingsPanel/useFullscreenElementMedia';
-import { Clock, LayoutGrid, Type, PaintBucket, Square, Move, AlignVerticalSpaceAround, TextAlignJustify, SquareMenu, User, X } from 'lucide-react';
+import { Clock, LayoutGrid, User, X } from 'lucide-react';
 import FontSelect from './FontSelect';
 import StageSettingsPanel from './StageSettingsPanel';
 import BackgroundBandSettingsSection from './OutputSettingsPanel/BackgroundBandSettingsSection';
@@ -24,13 +24,26 @@ import FontSizeSettingsSection from './OutputSettingsPanel/FontSizeSettingsSecti
 import FullscreenSettingsSection from './OutputSettingsPanel/FullscreenSettingsSection';
 import PanelHeaderActions from './OutputSettingsPanel/PanelHeaderActions';
 import TransitionSettingsSection from './OutputSettingsPanel/TransitionSettingsSection';
-import TypographySpacingSection from './OutputSettingsPanel/TypographySpacingSection';
+import TypographySpacingSection, { TextBorderSetting } from './OutputSettingsPanel/TypographySpacingSection';
 import ButterchurnVisualizerSettings from './ButterchurnVisualizerSettings';
-import { blurInputOnEnter, AdvancedCollapse, AdvancedToggle, EmphasisRow, AlignmentRow, SettingRow } from './OutputSettingsShared';
+import {
+  AdvancedCollapse,
+  AlignmentRow,
+  DisclosureSetting,
+  EmphasisRow,
+  OutputSettingsGroup,
+  SettingRow,
+  blurInputOnEnter,
+  outputFieldClass,
+  outputMenuClass,
+  outputSwatchClass,
+  outputTextClass,
+} from './OutputSettingsShared';
 import SongCreditsSettingsSection from './OutputSettingsPanel/SongCreditsSettingsSection';
 import { sanitizeIntegerInput, sanitizeNumberInput } from '../utils/numberInput';
 import { outputTemplates } from '../utils/outputTemplates';
-import { SlidingTabIndicator } from './ui/sliding-tab-indicator';
+import { formatOutputLabel } from '../utils/outputLabels';
+import { cn } from '@/lib/utils';
 import { resolveBackendUrl } from '../utils/network';
 import { LYRIC_TRANSITION_ANIMATION_OPTIONS } from '../../shared/transitionSettings.js';
 import {
@@ -42,23 +55,24 @@ import {
 // These wrappers intentionally live at module scope. Dock settings receive live
 // updates while their portal-based pickers are open, so changing a wrapper's
 // component identity during a render would remount the picker and close it.
+// The dock always renders the panel dark.
 const CompactSettingField = ({ label, children }) => (
-  <div className="space-y-1" data-output-compact-setting-field>
-    <div className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{label}</div>
+  <div className="min-w-0 space-y-1.5" data-output-compact-setting-field>
+    <div className="text-xs font-medium text-gray-400">{label}</div>
     {children}
   </div>
 );
 
 const CompactSettingSection = ({ title, children }) => (
-  <section className="output-compact-setting-section text-gray-100">
-    <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-300">{title}</div>
+  <section className="space-y-2.5 text-gray-100">
+    <h4 className="text-[13px] font-semibold text-gray-200">{title}</h4>
     {children}
   </section>
 );
 
 const CompactSettingsGrid = ({ children }) => (
   <div
-    className="grid gap-2"
+    className="grid gap-x-2 gap-y-3"
     style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))' }}
   >
     {children}
@@ -70,13 +84,39 @@ const CompactToggleButton = ({ active, disabled = false, onClick, children, clas
     type="button"
     disabled={disabled}
     onClick={onClick}
-    className={`h-8 rounded-md border px-2 text-xs font-semibold transition-colors ${active
-      ? 'border-blue-500 bg-blue-500/15 text-blue-100'
-      : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
-      } ${disabled ? 'cursor-not-allowed opacity-50' : ''} ${className}`}
+    aria-pressed={Boolean(active)}
+    className={cn(
+      'h-8 rounded-lg border px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+      active
+        ? 'border-white bg-white text-gray-900'
+        : 'border-white/10 bg-white/4 text-gray-300 hover:bg-white/8 hover:text-white',
+      className
+    )}
   >
     {children}
   </button>
+);
+
+const CompactOutputHeader = ({ label, enabled, onToggle }) => (
+  <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/8 bg-white/2 px-3.5 py-2.5">
+    <div className="min-w-0">
+      <div className="truncate text-sm font-semibold leading-5 text-gray-100">{label}</div>
+      <div className="text-xs text-gray-400">{enabled ? 'Enabled' : 'Disabled'}</div>
+    </div>
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={enabled}
+      className={cn(
+        'h-8 shrink-0 rounded-lg px-3 text-xs font-semibold transition-colors',
+        enabled
+          ? 'bg-green-600 text-white hover:bg-green-700'
+          : 'border border-white/10 bg-white/4 text-gray-300 hover:bg-white/8'
+      )}
+    >
+      {enabled ? 'On' : 'Off'}
+    </button>
+  </div>
 );
 
 const LyricsPositionSection = ({
@@ -85,28 +125,21 @@ const LyricsPositionSection = ({
   handleLyricsPositionChange,
 }) => (
   <SettingRow
-    icon={AlignVerticalSpaceAround}
-    label="Lyrics Position"
+    label="Lyrics position"
     tooltip="Choose where lyrics appear vertically on screen"
-    rightClassName="w-full"
     darkMode={darkMode}
   >
     <Select
       value={lyricsPositionValue}
       onValueChange={handleLyricsPositionChange}
     >
-      <SelectTrigger
-        className={`w-full ${darkMode
-          ? 'bg-gray-700 border-gray-600 text-gray-200'
-          : 'bg-white border-gray-300'
-          }`}
-      >
+      <SelectTrigger className={cn('w-40', outputFieldClass(darkMode))} aria-label="Lyrics position">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}>
-        <SelectItem value="upper">Upper Third</SelectItem>
+      <SelectContent className={outputMenuClass(darkMode)}>
+        <SelectItem value="upper">Upper third</SelectItem>
         <SelectItem value="center">Centre</SelectItem>
-        <SelectItem value="lower">Lower Third</SelectItem>
+        <SelectItem value="lower">Lower third</SelectItem>
       </SelectContent>
     </Select>
   </SettingRow>
@@ -114,17 +147,16 @@ const LyricsPositionSection = ({
 
 const FontStyleSection = ({ darkMode, fontStyle, onChange }) => (
   <SettingRow
-    icon={Type}
-    label="Font Style"
+    label="Font"
     tooltip="Select font family for lyric display"
-    rightClassName="w-full"
     darkMode={darkMode}
+    controlsClassName="w-56 min-w-0 shrink"
   >
     <FontSelect
       value={fontStyle}
       onChange={onChange}
       darkMode={darkMode}
-      triggerClassName="w-full"
+      triggerClassName={cn('w-full rounded-lg', outputTextClass)}
       containerClassName="relative w-full"
     />
   </SettingRow>
@@ -134,31 +166,44 @@ const FontColorSection = ({
   darkMode,
   fontColor,
   onChange,
+  translationLineColor,
+  onTranslationColorChange,
   fontColorAdvancedExpanded,
   setFontColorAdvancedExpanded
 }) => (
-  <SettingRow
-    icon={PaintBucket}
-    label="Font Colour"
-    tooltip="Choose the color of your lyrics text"
-    rightClassName="flex items-center gap-2 justify-end w-full"
+  <DisclosureSetting
+    expanded={fontColorAdvancedExpanded}
     darkMode={darkMode}
-  >
-    <Tooltip content={fontColorAdvancedExpanded ? "Hide advanced settings" : "Show advanced settings"} side="top">
-      <AdvancedToggle
-        expanded={fontColorAdvancedExpanded}
-        onToggle={() => setFontColorAdvancedExpanded(!fontColorAdvancedExpanded)}
+    row={(
+      <SettingRow
+        label="Font colour"
+        tooltip="Choose the color of your lyrics text"
         darkMode={darkMode}
-        ariaLabel="Toggle font color advanced settings"
+        disclosure={{
+          expanded: fontColorAdvancedExpanded,
+          onToggle: () => setFontColorAdvancedExpanded(!fontColorAdvancedExpanded),
+        }}
+      >
+        <ColorPicker
+          value={fontColor}
+          onChange={onChange}
+          darkMode={darkMode}
+          aria-label="Font colour"
+          className={outputSwatchClass(darkMode)}
+        />
+      </SettingRow>
+    )}
+  >
+    <SettingRow sub label="Translation colour" tooltip="Colour of translation lines in grouped lyrics" darkMode={darkMode}>
+      <ColorPicker
+        value={translationLineColor}
+        onChange={onTranslationColorChange}
+        darkMode={darkMode}
+        aria-label="Translation colour"
+        className={outputSwatchClass(darkMode)}
       />
-    </Tooltip>
-    <ColorPicker
-      value={fontColor}
-      onChange={onChange}
-      darkMode={darkMode}
-      className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}
-    />
-  </SettingRow>
+    </SettingRow>
+  </DisclosureSetting>
 );
 
 const BackgroundSection = ({
@@ -202,21 +247,18 @@ const BackgroundSection = ({
 
   return (
     <SettingRow
-      icon={Square}
       label="Background"
-      tooltip="Set background band with custom color and opacity behind lyrics"
-      rightClassName="flex items-center gap-2 justify-end w-full"
+      tooltip={fullScreenModeChecked
+        ? backgroundDisabledTooltip
+        : 'Set background band with custom color and opacity behind lyrics'}
       darkMode={darkMode}
+      disabled={fullScreenModeChecked}
+      disclosure={{
+        expanded: backgroundAdvancedExpanded && !fullScreenModeChecked,
+        onToggle: () => setBackgroundAdvancedExpanded(!backgroundAdvancedExpanded),
+        disabled: fullScreenModeChecked,
+      }}
     >
-      <Tooltip content={backgroundAdvancedExpanded ? "Hide advanced settings" : "Show advanced settings"} side="top">
-        <AdvancedToggle
-          expanded={backgroundAdvancedExpanded}
-          onToggle={() => setBackgroundAdvancedExpanded(!backgroundAdvancedExpanded)}
-          disabled={fullScreenModeChecked}
-          darkMode={darkMode}
-          ariaLabel="Toggle background advanced settings"
-        />
-      </Tooltip>
       <PaintPicker
         value={settings.backgroundPaint}
         fallbackColor={settings.backgroundColor ?? '#000000'}
@@ -228,34 +270,33 @@ const BackgroundSection = ({
         }}
         disabled={fullScreenModeChecked}
         darkMode={darkMode}
-        className={`${darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'} ${fullScreenModeChecked ? 'opacity-60 cursor-not-allowed' : ''}`}
+        aria-label="Background band fill"
+        className={outputSwatchClass(darkMode)}
       />
-      <Input
-        type="number"
-        value={opacityInput}
-        onChange={(e) => handleOpacityChange(e.target.value)}
-        onBlur={handleOpacityBlur}
-        min="0"
-        max="10"
-        step="0.1"
-        inputMode="decimal"
-        disabled={fullScreenModeChecked}
-        className={`w-20 ${darkMode
-          ? 'bg-gray-700 border-gray-600 text-gray-200'
-          : 'bg-white border-gray-300'
-          } ${fullScreenModeChecked ? 'opacity-60 cursor-not-allowed' : ''}`}
-        title={fullScreenModeChecked ? backgroundDisabledTooltip : undefined}
-      />
+      <Tooltip content="Background opacity (0-10)" side="top" disabled={fullScreenModeChecked}>
+        <Input
+          type="number"
+          value={opacityInput}
+          onChange={(e) => handleOpacityChange(e.target.value)}
+          onBlur={handleOpacityBlur}
+          min="0"
+          max="10"
+          step="0.1"
+          inputMode="decimal"
+          disabled={fullScreenModeChecked}
+          aria-label="Background opacity"
+          className={cn('w-20', outputFieldClass(darkMode))}
+          title={fullScreenModeChecked ? backgroundDisabledTooltip : undefined}
+        />
+      </Tooltip>
     </SettingRow>
   );
 };
 
 const MarginsSection = ({ darkMode, settings, update }) => (
   <SettingRow
-    icon={Move}
-    label="X & Y Margins"
+    label="X & Y margins"
     tooltip="Adjust horizontal and vertical positioning offset"
-    rightClassName="flex gap-2 items-center"
     darkMode={darkMode}
   >
     <Input
@@ -265,10 +306,8 @@ const MarginsSection = ({ darkMode, settings, update }) => (
         'xMargin',
         sanitizeNumberInput(e.target.value, settings.xMargin ?? 0)
       )}
-      className={`w-20 ${darkMode
-        ? 'bg-gray-700 border-gray-600 text-gray-200'
-        : 'bg-white border-gray-300'
-        }`}
+      aria-label="Horizontal margin"
+      className={cn('w-20', outputFieldClass(darkMode))}
     />
     <Input
       type="number"
@@ -277,10 +316,8 @@ const MarginsSection = ({ darkMode, settings, update }) => (
         'yMargin',
         sanitizeNumberInput(e.target.value, settings.yMargin ?? 0)
       )}
-      className={`w-20 ${darkMode
-        ? 'bg-gray-700 border-gray-600 text-gray-200'
-        : 'bg-white border-gray-300'
-        }`}
+      aria-label="Vertical margin"
+      className={cn('w-20', outputFieldClass(darkMode))}
     />
   </SettingRow>
 );
@@ -412,30 +449,12 @@ const OutputSettingsPanel = ({
     }, [applyStageSettings]);
 
     if (compact) {
-      const compactInputClass = `h-8 text-xs ${darkMode
-        ? 'bg-gray-800 border-gray-700 text-gray-100'
-        : 'bg-white border-gray-300 text-gray-900'
-        }`;
+      const compactInputClass = 'h-8 rounded-lg border-white/10 bg-white/4 text-xs text-gray-100 shadow-none md:text-xs';
       const CompactField = CompactSettingField;
 
       return (
-        <div className="space-y-3" onKeyDown={blurInputOnEnter}>
-          <div className={`flex items-center justify-between rounded-md border px-3 py-2 ${darkMode ? 'border-gray-800 bg-gray-900' : 'border-gray-200 bg-white'}`}>
-            <div>
-              <div className={`text-[13px] font-semibold leading-5 ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>Stage</div>
-              <div className={`text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>{isOutputEnabled ? 'Enabled' : 'Disabled'}</div>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleOutput}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${isOutputEnabled
-                ? 'bg-green-600 text-white hover:bg-green-700'
-                : darkMode ? 'bg-gray-800 text-gray-300 hover:bg-gray-700' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-            >
-              {isOutputEnabled ? 'On' : 'Off'}
-            </button>
-          </div>
+        <div className="space-y-4" onKeyDown={blurInputOnEnter}>
+          <CompactOutputHeader label="Stage" enabled={isOutputEnabled} onToggle={handleToggleOutput} />
 
           <div className="grid grid-cols-2 gap-2">
             <CompactField label="Font Size">
@@ -459,7 +478,7 @@ const OutputSettingsPanel = ({
             </CompactField>
           </div>
 
-          <p className={`text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+          <p className="text-xs leading-5 text-gray-500">
             Full stage template controls are available in the desktop settings panel.
           </p>
         </div>
@@ -646,20 +665,14 @@ const OutputSettingsPanel = ({
   }, [applyDockTemplateSettings]);
 
   if (compact) {
-    const compactInputClass = `h-8 text-xs ${darkMode
-      ? 'bg-gray-800 border-gray-700 text-gray-100'
-      : 'bg-white border-gray-300 text-gray-900'
-      }`;
-    const compactSelectClass = `h-8 text-[11px] leading-4 ${darkMode
-      ? 'bg-gray-800 border-gray-700 text-gray-100'
-      : 'bg-white border-gray-300 text-gray-900'
-      }`;
+    const compactInputClass = 'h-8 rounded-lg border-white/10 bg-white/4 text-xs text-gray-100 shadow-none md:text-xs';
+    const compactSelectClass = 'h-8 rounded-lg border-white/10 bg-white/4 text-xs leading-4 text-gray-100 shadow-none';
     const CompactField = CompactSettingField;
     const CompactSection = CompactSettingSection;
     const CompactGrid = CompactSettingsGrid;
     const ToggleButton = CompactToggleButton;
-    const compactContentClass = darkMode ? 'bg-gray-900 border-gray-700 text-gray-100' : 'bg-white border-gray-300 text-gray-900';
-    const compactItemClass = 'py-1.5 text-[11px] leading-4';
+    const compactContentClass = outputMenuClass(true);
+    const compactItemClass = 'py-1.5 text-xs leading-4';
     const compactSelectContentProps = {
       className: compactContentClass
     };
@@ -683,27 +696,27 @@ const OutputSettingsPanel = ({
         <button
           type="button"
           onClick={() => (saved ? handleUserTemplateApply(template) : handlePresetTemplateApply(template))}
-          className="w-full rounded-md border border-gray-800 bg-gray-950 px-3 py-2 text-left transition-colors hover:border-blue-500/60 hover:bg-gray-900"
+          className="w-full rounded-xl border border-white/8 bg-white/2 px-3 py-2.5 text-left transition-colors hover:border-white/15 hover:bg-white/5"
         >
           <div className="flex min-w-0 items-start gap-2">
-            {Icon && <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-300" />}
+            {Icon && <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" />}
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-semibold text-gray-100">{title || 'Template'}</div>
+              <div className="truncate text-[13px] font-semibold text-gray-100">{title || 'Template'}</div>
               {meta && (
-                <div className="mt-0.5 truncate text-[10px] text-gray-500">{saved ? `Saved ${meta}` : meta}</div>
+                <div className="mt-0.5 truncate text-xs text-gray-400">{saved ? `Saved ${meta}` : meta}</div>
               )}
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {settingsPreview?.fontStyle && (
-                  <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-300">{settingsPreview.fontStyle}</span>
+                  <span className="rounded bg-white/6 px-1.5 py-0.5 text-[11px] text-gray-300">{settingsPreview.fontStyle}</span>
                 )}
                 {settingsPreview?.fontSize && (
-                  <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-300">{settingsPreview.fontSize}px</span>
+                  <span className="rounded bg-white/6 px-1.5 py-0.5 text-[11px] text-gray-300">{settingsPreview.fontSize}px</span>
                 )}
                 {settingsPreview?.lyricsPosition && (
-                  <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-300">{settingsPreview.lyricsPosition}</span>
+                  <span className="rounded bg-white/6 px-1.5 py-0.5 text-[11px] text-gray-300">{settingsPreview.lyricsPosition}</span>
                 )}
                 {settingsPreview?.maxLinesEnabled && (
-                  <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-300">{settingsPreview.maxLines} lines</span>
+                  <span className="rounded bg-white/6 px-1.5 py-0.5 text-[11px] text-gray-300">{settingsPreview.maxLines} lines</span>
                 )}
               </div>
             </div>
@@ -718,35 +731,34 @@ const OutputSettingsPanel = ({
           if (event.target === event.currentTarget) setTemplatePopoverOpen(false);
         }}
       >
-        <div className="flex h-full flex-col overflow-hidden rounded-lg border border-gray-800 bg-gray-950 text-gray-100 shadow-2xl">
-          <div className="flex items-center justify-between border-b border-gray-800 px-4 py-3">
+        <div className="flex h-full flex-col overflow-hidden rounded-lg border border-white/10 bg-[#1c1c1f] text-gray-100 shadow-xl">
+          <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
             <div className="min-w-0">
-              <div className="text-sm font-semibold">Output Templates</div>
-              <div className="text-[11px] text-gray-500">Apply saved or preset output settings.</div>
+              <div className="text-sm font-semibold">Output templates</div>
+              <div className="text-xs text-gray-400">Apply saved or preset output settings.</div>
             </div>
             <button
               type="button"
               onClick={() => setTemplatePopoverOpen(false)}
-              className="ml-3 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-gray-800 text-gray-300 hover:bg-gray-900"
+              className="ml-3 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-white/7 hover:text-gray-100"
               aria-label="Close templates"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="border-b border-gray-800 p-3">
+          <div className="border-b border-white/8 p-3">
             <div
-              className="tab-switcher-squircle relative isolate grid grid-cols-2 gap-1 rounded-2xl bg-gray-900 p-1"
+              className="grid h-9 grid-cols-2 gap-1 rounded-lg bg-[#2e2e33] p-1"
               role="tablist"
               aria-label="Template sources"
             >
-              <SlidingTabIndicator className="bg-gray-800" />
               <button
                 type="button"
                 role="tab"
                 aria-selected={templateTab === 'presets'}
                 onClick={() => setTemplateTab('presets')}
-                className={`tab-switcher-item-squircle relative z-10 flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition-colors ${templateTab === 'presets' ? 'text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors ${templateTab === 'presets' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-200'}`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
                 Presets
@@ -756,12 +768,12 @@ const OutputSettingsPanel = ({
                 role="tab"
                 aria-selected={templateTab === 'saved'}
                 onClick={() => setTemplateTab('saved')}
-                className={`tab-switcher-item-squircle relative z-10 flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition-colors ${templateTab === 'saved' ? 'text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors ${templateTab === 'saved' ? 'bg-white text-gray-900 shadow' : 'text-gray-400 hover:text-gray-200'}`}
               >
                 <User className="h-3.5 w-3.5" />
                 My Templates
                 {userTemplates.length > 0 && (
-                  <span className="rounded-full bg-purple-500/25 px-1.5 text-[10px] text-purple-200">{userTemplates.length}</span>
+                  <span className="rounded bg-black/10 px-1.5 text-[11px] tabular-nums">{userTemplates.length}</span>
                 )}
               </button>
             </div>
@@ -780,7 +792,7 @@ const OutputSettingsPanel = ({
                 Loading templates...
               </div>
             ) : userTemplates.length === 0 ? (
-              <div className="rounded-md border border-dashed border-gray-800 px-3 py-10 text-center text-xs text-gray-500">
+              <div className="rounded-lg border border-dashed border-white/10 px-3 py-10 text-center text-[13px] text-gray-400">
                 Saved output templates will appear here.
               </div>
             ) : (
@@ -797,32 +809,17 @@ const OutputSettingsPanel = ({
     ) : null;
 
     return (
-      <div className="output-settings-panel output-settings-panel--compact space-y-3" data-theme={darkMode ? 'dark' : 'light'} onKeyDown={blurInputOnEnter}>
-        <div className={`flex items-center justify-between rounded-md border px-3 py-2 ${darkMode ? 'border-gray-800 bg-gray-900' : 'border-gray-200 bg-white'}`}>
-          <div>
-            <div className={`text-[13px] font-semibold leading-5 ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>{outputKey.replace('output', 'Output ')}</div>
-            <div className={`text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>{isOutputEnabled ? 'Enabled' : 'Disabled'}</div>
-          </div>
-          <button
-            type="button"
-            onClick={handleToggleOutput}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold ${isOutputEnabled
-              ? 'bg-green-600 text-white hover:bg-green-700'
-              : darkMode ? 'bg-gray-800 text-gray-300 hover:bg-gray-700' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-          >
-            {isOutputEnabled ? 'On' : 'Off'}
-          </button>
-        </div>
+      <div className="output-settings-panel output-settings-panel--compact space-y-6" data-theme={darkMode ? 'dark' : 'light'} onKeyDown={blurInputOnEnter}>
+        <CompactOutputHeader label={formatOutputLabel(outputKey)} enabled={isOutputEnabled} onToggle={handleToggleOutput} />
 
         <CompactSection title="Templates">
           <button
             type="button"
             onClick={() => setTemplatePopoverOpen(true)}
-            className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-gray-800 bg-gray-900 px-3 text-xs font-semibold text-gray-100 transition-colors hover:bg-gray-800"
+            className="flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/4 px-3 text-[13px] font-medium text-gray-100 transition-colors hover:bg-white/8"
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-blue-300" />
-            Load Template
+            <LayoutGrid className="h-3.5 w-3.5 text-gray-400" />
+            Load template
           </button>
           {templateSheet}
         </CompactSection>
@@ -1197,7 +1194,7 @@ const OutputSettingsPanel = ({
           </CompactGrid>
         </CompactSection>
 
-        <p className={`text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+        <p className="text-xs leading-5 text-gray-500">
           Fullscreen media and background controls are available in the desktop app.
         </p>
       </div>
@@ -1223,7 +1220,7 @@ const OutputSettingsPanel = ({
       />
       {!hideFullScreenSettings && (
         <AdvancedCollapse expanded={fullScreenModeChecked} openMarginTop={0}>
-          <div>
+          <div className="pb-3">
             <FullscreenSettingsSection
               darkMode={darkMode}
               fullScreenAdvancedExpanded={fullScreenAdvancedExpanded}
@@ -1247,151 +1244,127 @@ const OutputSettingsPanel = ({
           </div>
         </AdvancedCollapse>
       )}
-      <div className={`space-y-2 ${fullScreenModeChecked && !hideFullScreenSettings ? 'mt-2' : ''}`}>
-      {/* Lyrics Position */}
-      <LyricsPositionSection
-        darkMode={darkMode}
-        lyricsPositionValue={lyricsPositionValue}
-        handleLyricsPositionChange={handleLyricsPositionChange}
-      />
-
-      {/* Font Picker */}
-      <FontStyleSection
-        darkMode={darkMode}
-        fontStyle={settings.fontStyle}
-        onChange={(val) => update('fontStyle', val)}
-      />
-
-      <FontSizeSettingsSection
-        currentFontSize={currentFontSize}
-        darkMode={darkMode}
-        fontSizeAdvancedExpanded={fontSizeAdvancedExpanded}
-        handleTranslationFontSizeChange={handleTranslationFontSizeChange}
-        handleTranslationFontSizeModeChange={handleTranslationFontSizeModeChange}
-        maxLinesEnabled={maxLinesEnabled}
-        setFontSizeAdvancedExpanded={setFontSizeAdvancedExpanded}
-        settings={settings}
-        translationFontSize={translationFontSize}
-        translationFontSizeMode={translationFontSizeMode}
-        update={update}
-      />
-      <div data-output-setting-group data-expanded={fontColorAdvancedExpanded}>
-        {/* Font Color */}
+      <OutputSettingsGroup darkMode={darkMode}>
+        <LyricsPositionSection
+          darkMode={darkMode}
+          lyricsPositionValue={lyricsPositionValue}
+          handleLyricsPositionChange={handleLyricsPositionChange}
+        />
+        <FontStyleSection
+          darkMode={darkMode}
+          fontStyle={settings.fontStyle}
+          onChange={(val) => update('fontStyle', val)}
+        />
+        <FontSizeSettingsSection
+          currentFontSize={currentFontSize}
+          darkMode={darkMode}
+          fontSizeAdvancedExpanded={fontSizeAdvancedExpanded}
+          handleTranslationFontSizeChange={handleTranslationFontSizeChange}
+          handleTranslationFontSizeModeChange={handleTranslationFontSizeModeChange}
+          maxLinesEnabled={maxLinesEnabled}
+          setFontSizeAdvancedExpanded={setFontSizeAdvancedExpanded}
+          settings={settings}
+          translationFontSize={translationFontSize}
+          translationFontSizeMode={translationFontSizeMode}
+          update={update}
+        />
         <FontColorSection
           darkMode={darkMode}
           fontColor={settings.fontColor}
           onChange={(val) => update('fontColor', val)}
+          translationLineColor={translationLineColor}
+          onTranslationColorChange={(val) => update('translationLineColor', val)}
           fontColorAdvancedExpanded={fontColorAdvancedExpanded}
           setFontColorAdvancedExpanded={setFontColorAdvancedExpanded}
         />
-
-        {/* Font Color Advanced Settings Row */}
-        <AdvancedCollapse expanded={fontColorAdvancedExpanded} openMarginTop={0}>
-          <div className="flex items-center justify-between" data-output-setting-subrow>
-            <label className={`text-[13px] leading-5 whitespace-nowrap ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>
-              Translation Colour
-            </label>
-            <ColorPicker
-              value={translationLineColor}
-              onChange={(val) => update('translationLineColor', val)}
+        <EmphasisRow
+          darkMode={darkMode}
+          boldValue={settings.bold}
+          italicValue={settings.italic}
+          underlineValue={settings.underline}
+          allCapsValue={settings.allCaps}
+          onBoldChange={(val) => update('bold', val)}
+          onItalicChange={(val) => update('italic', val)}
+          onUnderlineChange={(val) => update('underline', val)}
+          onAllCapsChange={(val) => update('allCaps', val)}
+        />
+        <AlignmentRow
+          darkMode={darkMode}
+          value={settings.textAlign}
+          onChange={(val) => update('textAlign', val)}
+          tooltip="Text alignment for lyrics display"
+        />
+        <TypographySpacingSection
+          darkMode={darkMode}
+          settings={settings}
+          update={update}
+        />
+        <TextBorderSetting
+          darkMode={darkMode}
+          settings={settings}
+          update={update}
+        />
+        <DropShadowSettingsSection
+          darkMode={darkMode}
+          dropShadowAdvancedExpanded={dropShadowAdvancedExpanded}
+          dropShadowBlur={dropShadowBlur}
+          dropShadowOffsetX={dropShadowOffsetX}
+          dropShadowOffsetY={dropShadowOffsetY}
+          setDropShadowAdvancedExpanded={setDropShadowAdvancedExpanded}
+          settings={settings}
+          update={update}
+        />
+        {!hideBackgroundSettings && (
+          <DisclosureSetting
+            expanded={backgroundAdvancedExpanded && !fullScreenModeChecked}
+            darkMode={darkMode}
+            row={(
+              <BackgroundSection
+                applySettings={applySettings}
+                darkMode={darkMode}
+                settings={settings}
+                update={update}
+                backgroundAdvancedExpanded={backgroundAdvancedExpanded}
+                setBackgroundAdvancedExpanded={setBackgroundAdvancedExpanded}
+                fullScreenModeChecked={fullScreenModeChecked}
+                backgroundDisabledTooltip={backgroundDisabledTooltip}
+              />
+            )}
+          >
+            <BackgroundBandSettingsSection
+              applySettings={applySettings}
+              backgroundBandCustomLines={backgroundBandCustomLines}
+              backgroundBandHeightMode={backgroundBandHeightMode}
+              backgroundBandLockedToMaxLines={backgroundBandLockedToMaxLines}
+              backgroundBandVerticalPadding={backgroundBandVerticalPadding}
               darkMode={darkMode}
-              className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}
+              handleBackgroundHeightModeChange={handleBackgroundHeightModeChange}
+              handleCustomLinesChange={handleCustomLinesChange}
+              maxLinesEnabled={maxLinesEnabled}
+              maxLinesValue={maxLinesValue}
+              settings={settings}
+              update={update}
             />
-          </div>
-        </AdvancedCollapse>
-      </div>
-
-      {/* Bold / Italic / Underline / All Caps */}
-      <EmphasisRow
-        darkMode={darkMode}
-        icon={SquareMenu}
-        boldValue={settings.bold}
-        italicValue={settings.italic}
-        underlineValue={settings.underline}
-        allCapsValue={settings.allCaps}
-        onBoldChange={(val) => update('bold', val)}
-        onItalicChange={(val) => update('italic', val)}
-        onUnderlineChange={(val) => update('underline', val)}
-        onAllCapsChange={(val) => update('allCaps', val)}
-      />
-
-      {/* Text Alignment */}
-      <AlignmentRow
-        darkMode={darkMode}
-        icon={TextAlignJustify}
-        value={settings.textAlign}
-        onChange={(val) => update('textAlign', val)}
-        tooltip="Text alignment for lyrics display"
-      />
-
-      <TypographySpacingSection
-        darkMode={darkMode}
-        settings={settings}
-        update={update}
-      />
-      <DropShadowSettingsSection
-        darkMode={darkMode}
-        dropShadowAdvancedExpanded={dropShadowAdvancedExpanded}
-        dropShadowBlur={dropShadowBlur}
-        dropShadowOffsetX={dropShadowOffsetX}
-        dropShadowOffsetY={dropShadowOffsetY}
-        setDropShadowAdvancedExpanded={setDropShadowAdvancedExpanded}
-        settings={settings}
-        update={update}
-      />
-      {!hideBackgroundSettings && (
-      <div data-output-setting-group data-expanded={backgroundAdvancedExpanded && !fullScreenModeChecked}>
-        {/* Background */}
-        <BackgroundSection
-          applySettings={applySettings}
+          </DisclosureSetting>
+        )}
+        <MarginsSection
           darkMode={darkMode}
           settings={settings}
           update={update}
-          backgroundAdvancedExpanded={backgroundAdvancedExpanded}
-          setBackgroundAdvancedExpanded={setBackgroundAdvancedExpanded}
-          fullScreenModeChecked={fullScreenModeChecked}
-          backgroundDisabledTooltip={backgroundDisabledTooltip}
         />
-
-        <BackgroundBandSettingsSection
-          applySettings={applySettings}
-          backgroundAdvancedExpanded={backgroundAdvancedExpanded}
-          backgroundBandCustomLines={backgroundBandCustomLines}
-          backgroundBandHeightMode={backgroundBandHeightMode}
-          backgroundBandLockedToMaxLines={backgroundBandLockedToMaxLines}
-          backgroundBandVerticalPadding={backgroundBandVerticalPadding}
+        <TransitionSettingsSection
           darkMode={darkMode}
-          fullScreenModeChecked={fullScreenModeChecked}
-          handleBackgroundHeightModeChange={handleBackgroundHeightModeChange}
-          handleCustomLinesChange={handleCustomLinesChange}
-          maxLinesEnabled={maxLinesEnabled}
-          maxLinesValue={maxLinesValue}
+          setTransitionAdvancedExpanded={setTransitionAdvancedExpanded}
+          settings={settings}
+          transitionAdvancedExpanded={transitionAdvancedExpanded}
+          update={update}
+        />
+        <SongCreditsSettingsSection
+          darkMode={darkMode}
           settings={settings}
           update={update}
         />
-      </div>
-      )}
-      {/* X and Y Margins */}
-      <MarginsSection
-        darkMode={darkMode}
-        settings={settings}
-        update={update}
-      />
-
-      <TransitionSettingsSection
-        darkMode={darkMode}
-        setTransitionAdvancedExpanded={setTransitionAdvancedExpanded}
-        settings={settings}
-        transitionAdvancedExpanded={transitionAdvancedExpanded}
-        update={update}
-      />
-
-      <SongCreditsSettingsSection
-        darkMode={darkMode}
-        settings={settings}
-        update={update}
-      />
-      </div>
+      </OutputSettingsGroup>
     </div>
   );
 };

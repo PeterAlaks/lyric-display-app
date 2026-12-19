@@ -837,7 +837,7 @@ function SettingsGrid({ children }) {
 function SettingItem({ label, value, darkMode }) {
     return (
         <div className={`p-2 rounded text-center ${darkMode ? 'bg-gray-800' : 'bg-gray-100'}`}>
-            <div className={`text-[10px] font-semibold mb-0.5 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+            <div className={`text-xs font-semibold mb-0.5 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
                 {label}
             </div>
             <div className={`text-xs font-mono ${darkMode ? 'text-gray-200' : 'text-gray-800'}`}>

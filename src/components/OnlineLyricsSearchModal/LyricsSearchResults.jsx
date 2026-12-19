@@ -55,7 +55,7 @@ const ResultBadges = ({ darkMode, item }) => {
       {badges.map((badge) => (
         <span
           key={badge.key}
-          className={`max-w-52 truncate text-[10px] font-medium ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}
+          className={`max-w-52 truncate text-xs font-medium ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}
           title={badge.label}
         >
           {badge.label}
@@ -126,7 +126,7 @@ export const SuggestionsList = ({
               <ResultBadges darkMode={darkMode} item={item} />
             </div>
             <div className="flex items-center gap-3">
-              <span className={`whitespace-nowrap uppercase tracking-wide ${popover ? 'text-[10px]' : 'text-xs'} ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+              <span className={`whitespace-nowrap uppercase tracking-wide ${popover ? 'text-[11px]' : 'text-xs'} ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                 {providerName}
               </span>
               {isLoading && <Loader2 className="w-4 h-4 animate-spin text-primary" />}

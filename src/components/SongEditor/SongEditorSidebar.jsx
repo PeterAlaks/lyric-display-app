@@ -1,7 +1,8 @@
 import React from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronLeft, ChevronRight, ListOrdered, Minus, Monitor, Plus, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import LyricVisualFrame from '../output/LyricVisualFrame';
 import { splitSongCredits } from '../../../shared/lyricsParsing/songMetadata.js';
 import { getLineOutputText } from '../../utils/parseLyrics';
@@ -33,20 +34,32 @@ const readPreviewPreferences = () => {
 };
 
 const outputChipLabel = (outputId) => /^output(\d+)$/i.exec(outputId)?.[1] || formatOutputLabel(outputId);
-const selectTriggerClass = (darkMode) => `h-7 text-xs ${darkMode ? 'border-gray-700 bg-gray-900/60 text-gray-200' : 'border-gray-200 bg-white text-gray-800'}`;
-const selectContentClass = (darkMode) => (darkMode ? 'border-gray-700 bg-gray-800 text-gray-200' : 'border-gray-200 bg-white');
-
-const panelClass = (darkMode) => `rounded-xl border p-3 ${darkMode ? 'border-gray-700 bg-gray-800/60' : 'border-gray-200 bg-white'}`;
-const headingClass = (darkMode, { spaced = true } = {}) => `${spaced ? 'mb-2 ' : ''}flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`;
-const fieldClass = (darkMode) => `w-full rounded-md border px-2.5 py-1.5 text-sm outline-none focus:ring-2 ${darkMode
-  ? 'border-gray-700 bg-gray-900/60 text-gray-100 placeholder-gray-600 focus:border-blue-500/60 focus:ring-blue-500/15'
-  : 'border-gray-200 bg-white text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:ring-blue-500/10'
+const mutedText = (darkMode) => (darkMode ? 'text-gray-400' : 'text-gray-500');
+const selectTriggerClass = (darkMode) => `h-7 text-xs shadow-none ${darkMode ? 'border-white/10 bg-white/[0.04] text-gray-200' : 'border-black/15 bg-white text-gray-800'}`;
+const selectContentClass = (darkMode) => (darkMode ? 'border-white/10 bg-[#232327] text-gray-200' : 'border-black/10 bg-white');
+const fieldClass = (darkMode) => `h-8 w-full rounded-md border px-2.5 text-[13px] outline-none transition-colors focus:ring-2 ${darkMode
+  ? 'border-white/10 bg-white/[0.04] text-gray-100 placeholder-gray-600 focus:border-blue-500/60 focus:ring-blue-500/15'
+  : 'border-black/15 bg-white text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:ring-blue-500/10'
   }`;
+
+// The inspector is one flush panel: sections are separated by hairlines rather than boxed.
+function InspectorSection({ title, aside, description, darkMode, children }) {
+  return (
+    <section className={cn('border-b px-4 py-4 last:border-b-0', darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]')}>
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <h3 className={cn('text-[13px] font-semibold', darkMode ? 'text-gray-100' : 'text-gray-900')}>{title}</h3>
+        {aside}
+      </div>
+      {description && <p className={cn('mt-0.5 text-xs leading-5', mutedText(darkMode))}>{description}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
 
 function DetailField({ label, value, placeholder, onChange, darkMode, inputMode }) {
   return (
     <label className="block">
-      <span className={`mb-1 block text-[11px] font-medium ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>{label}</span>
+      <span className={cn('mb-1 block text-xs font-medium', darkMode ? 'text-gray-300' : 'text-gray-600')}>{label}</span>
       <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} inputMode={inputMode} className={fieldClass(darkMode)} />
     </label>
   );
@@ -92,7 +105,7 @@ function SlidePreview({ slide, outputSettings, resolution, zoom, onZoomChange, d
     <>
       <div
         ref={boxRef}
-        className="relative overflow-hidden rounded-lg bg-black"
+        className="relative overflow-hidden rounded-md bg-black"
         style={{ aspectRatio: `${resolution.width} / ${resolution.height}` }}
       >
         {placement && (
@@ -126,7 +139,7 @@ function SlidePreview({ slide, outputSettings, resolution, zoom, onZoomChange, d
           </span>
         )}
         {stageOnly && (
-          <span className="absolute left-2 top-2 rounded bg-violet-500/30 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-violet-100">
+          <span className="absolute left-2 top-2 rounded bg-violet-500/30 px-1.5 py-0.5 text-[11px] font-medium text-violet-100">
             Stage display only
           </span>
         )}
@@ -138,7 +151,7 @@ function SlidePreview({ slide, outputSettings, resolution, zoom, onZoomChange, d
             type="button"
             onClick={() => onZoomChange(zoom === 1 ? DEFAULT_PREVIEW_ZOOM : 1)}
             aria-label={zoom === 1 ? 'Zoom to lyrics' : 'Show the whole screen'}
-            className="h-6 min-w-9 px-0.5 text-center font-mono text-[10px] tabular-nums text-white/85 hover:text-white"
+            className="h-6 min-w-10 px-0.5 text-center font-mono text-[11px] tabular-nums text-white/85 hover:text-white"
           >
             {Math.round(zoom * 100)}%
           </button>
@@ -148,7 +161,7 @@ function SlidePreview({ slide, outputSettings, resolution, zoom, onZoomChange, d
         </div>
       </div>
       {cues.length > 1 && (
-        <div className={`mt-1.5 flex items-center justify-between text-[11px] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+        <div className={`mt-2 flex items-center justify-between text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
           <span>This slide plays as {cues.length} cues</span>
           <span className="flex items-center gap-0.5">
             <button type="button" aria-label="Previous cue" disabled={cueIndex === 0} onClick={() => setCueIndex((index) => index - 1)} className="rounded p-0.5 disabled:opacity-30"><ChevronLeft className="h-3.5 w-3.5" /></button>
@@ -164,12 +177,12 @@ function SlidePreview({ slide, outputSettings, resolution, zoom, onZoomChange, d
 // One row of equal-width chips, so up to six outputs share the panel width without wrapping.
 function OutputChips({ outputIds, value, onChange, darkMode }) {
   return (
-    <div className="mt-2 flex items-center gap-2">
-      <span className={`shrink-0 text-[11px] font-medium ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>Output</span>
+    <div className="mt-3 flex items-center gap-3">
+      <span className={`shrink-0 text-xs font-medium ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>Output</span>
       <div
         role="radiogroup"
         aria-label="Output to preview"
-        className={`grid min-w-0 flex-1 gap-0.5 rounded-md p-0.5 ${darkMode ? 'bg-gray-900/70' : 'bg-gray-100'}`}
+        className={`grid min-w-0 flex-1 gap-0.5 rounded-md p-0.5 ${darkMode ? 'bg-white/[0.06]' : 'bg-black/[0.05]'}`}
         style={{ gridTemplateColumns: `repeat(${outputIds.length}, minmax(0, 1fr))` }}
       >
         {outputIds.map((outputId) => {
@@ -184,7 +197,7 @@ function OutputChips({ outputIds, value, onChange, darkMode }) {
                 onClick={() => onChange(outputId)}
                 className={`h-6 min-w-0 truncate rounded px-1 text-xs font-semibold tabular-nums transition-colors ${selected
                   ? 'bg-blue-600 text-white shadow-sm'
-                  : darkMode ? 'text-gray-400 hover:bg-gray-800 hover:text-gray-100' : 'text-gray-500 hover:bg-white hover:text-gray-900'
+                  : darkMode ? 'text-gray-400 hover:bg-white/[0.08] hover:text-gray-100' : 'text-gray-500 hover:bg-white hover:text-gray-900'
                   }`}
               >
                 {outputChipLabel(outputId)}
@@ -229,11 +242,20 @@ export default function SongEditorSidebar({
     onPlayOrderChange(next);
   };
 
+  const orderButtonClass = cn(
+    'rounded p-1 transition-colors',
+    darkMode ? 'text-gray-500 hover:bg-white/[0.08] hover:text-gray-200' : 'text-gray-400 hover:bg-black/[0.05] hover:text-gray-800'
+  );
+
   return (
-    <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto pb-4">
-      <div className={panelClass(darkMode)}>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className={headingClass(darkMode, { spaced: false })}><Monitor className="h-3.5 w-3.5" /> Slide preview</h3>
+    <aside className={cn(
+      'flex min-h-0 flex-col overflow-y-auto border-t lg:border-l lg:border-t-0',
+      darkMode ? 'border-white/[0.07] bg-white/[0.015]' : 'border-black/[0.07] bg-white'
+    )}>
+      <InspectorSection
+        title="Slide preview"
+        darkMode={darkMode}
+        aside={(
           <Select
             value={String(preview.resolutionIndex)}
             onValueChange={(value) => updatePreview({ resolutionIndex: Number(value) })}
@@ -247,7 +269,8 @@ export default function SongEditorSidebar({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        )}
+      >
         <SlidePreview
           slide={selectedSlide}
           outputSettings={previewOutputSettings}
@@ -262,27 +285,44 @@ export default function SongEditorSidebar({
           onChange={(outputId) => updatePreview({ outputId })}
           darkMode={darkMode}
         />
-      </div>
+      </InspectorSection>
 
-      <div className={panelClass(darkMode)}>
-        <h3 className={headingClass(darkMode)}><ListOrdered className="h-3.5 w-3.5" /> Play order</h3>
-        <p className={`mb-2 text-[11px] leading-snug ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
-          The order sections appear in the control panel when this song is loaded. Write a chorus once, then repeat it here instead of typing it again.
-        </p>
+      <InspectorSection
+        title="Play order"
+        description="The order sections appear in the control panel when this song is loaded. Write a chorus once, then repeat it here instead of typing it again."
+        darkMode={darkMode}
+        aside={hasCustomOrder ? (
+          <Tooltip content="Play sections in the order written" side="bottom">
+            <button
+              type="button"
+              onClick={() => onPlayOrderChange(null)}
+              className={cn('inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium transition-colors', darkMode ? 'text-gray-400 hover:bg-white/[0.08] hover:text-gray-200' : 'text-gray-500 hover:bg-black/[0.05] hover:text-gray-800')}
+            >
+              <RotateCcw className="h-3 w-3" /> Reset
+            </button>
+          </Tooltip>
+        ) : null}
+      >
         {playOrder.length === 0 ? (
-          <p className={`text-xs ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>Name your sections to arrange the order they play in.</p>
+          <p className={cn('text-[13px]', mutedText(darkMode))}>Name your sections to arrange the order they play in.</p>
         ) : (
-          <ol className="space-y-1">
+          <ol className="-mx-2">
             {playOrder.map((label, index) => (
-              <li key={`${label}_${index}`} className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs ${darkMode ? 'bg-gray-900/50 text-gray-200' : 'bg-gray-50 text-gray-700'}`}>
-                <span className={`w-5 shrink-0 font-mono text-[10px] tabular-nums ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>{String(index + 1).padStart(2, '0')}</span>
+              <li
+                key={`${label}_${index}`}
+                className={cn(
+                  'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] transition-colors',
+                  darkMode ? 'text-gray-200 hover:bg-white/[0.04]' : 'text-gray-800 hover:bg-black/[0.03]'
+                )}
+              >
+                <span className={cn('w-5 shrink-0 font-mono text-[11px] tabular-nums', darkMode ? 'text-gray-500' : 'text-gray-400')}>{String(index + 1).padStart(2, '0')}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
                 {hasCustomOrder && (
-                  <>
-                    <button type="button" aria-label="Move earlier" onClick={() => moveOrderEntry(index, -1)} className="rounded p-0.5 opacity-60 hover:opacity-100"><ArrowUp className="h-3 w-3" /></button>
-                    <button type="button" aria-label="Move later" onClick={() => moveOrderEntry(index, 1)} className="rounded p-0.5 opacity-60 hover:opacity-100"><ArrowDown className="h-3 w-3" /></button>
-                    <button type="button" aria-label="Remove from play order" onClick={() => onPlayOrderChange(playOrder.filter((_, entry) => entry !== index))} className="rounded p-0.5 opacity-60 hover:opacity-100"><X className="h-3 w-3" /></button>
-                  </>
+                  <span className="flex items-center">
+                    <button type="button" aria-label="Move earlier" onClick={() => moveOrderEntry(index, -1)} className={orderButtonClass}><ArrowUp className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label="Move later" onClick={() => moveOrderEntry(index, 1)} className={orderButtonClass}><ArrowDown className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label="Remove from play order" onClick={() => onPlayOrderChange(playOrder.filter((_, entry) => entry !== index))} className={orderButtonClass}><X className="h-3.5 w-3.5" /></button>
+                  </span>
                 )}
               </li>
             ))}
@@ -301,41 +341,43 @@ export default function SongEditorSidebar({
             </Select>
           </div>
         )}
-        {hasCustomOrder && (
-          <button type="button" onClick={() => onPlayOrderChange(null)} className={`mt-2 inline-flex items-center gap-1 text-[11px] font-medium ${darkMode ? 'text-gray-400 hover:text-gray-200' : 'text-gray-500 hover:text-gray-800'}`}>
-            <RotateCcw className="h-3 w-3" /> Play sections in the order written
-          </button>
-        )}
-      </div>
+      </InspectorSection>
 
-      <div className={panelClass(darkMode)}>
-        <h3 className={headingClass(darkMode)}>Song details</h3>
-        <div className="space-y-2">
+      <InspectorSection title="Song details" description="Shown by outputs with Song Credits turned on." darkMode={darkMode}>
+        <div className="space-y-3">
           <DetailField darkMode={darkMode} label="Writers" value={writers} placeholder="e.g. John Newton, Edwin Excell" onChange={(value) => onMetadataChange({ artists: splitSongCredits(value) })} />
           <DetailField darkMode={darkMode} label="Copyright" value={metadata.copyright || ''} placeholder="e.g. 2004 Example Music" onChange={(value) => onMetadataChange({ copyright: value })} />
-          <DetailField darkMode={darkMode} label="Administrator" value={metadata.administrator || ''} placeholder="Optional" onChange={(value) => onMetadataChange({ administrator: value })} />
-          <DetailField darkMode={darkMode} label="CCLI Song #" inputMode="numeric" value={metadata.ccliSongNumber || ''} placeholder="e.g. 22025" onChange={(value) => onMetadataChange({ ccliSongNumber: value.replace(/\D/g, '').slice(0, 12) })} />
+          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
+            <DetailField darkMode={darkMode} label="Administrator" value={metadata.administrator || ''} placeholder="Optional" onChange={(value) => onMetadataChange({ administrator: value })} />
+            <DetailField darkMode={darkMode} label="CCLI Song #" inputMode="numeric" value={metadata.ccliSongNumber || ''} placeholder="e.g. 22025" onChange={(value) => onMetadataChange({ ccliSongNumber: value.replace(/\D/g, '').slice(0, 12) })} />
+          </div>
         </div>
-        <p className={`mt-2 text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>Shown by outputs with Song Credits turned on.</p>
-      </div>
+      </InspectorSection>
 
-      <div className={panelClass(darkMode)}>
-        <h3 className={headingClass(darkMode)}>Song check</h3>
+      <InspectorSection
+        title="Song check"
+        darkMode={darkMode}
+        aside={issues.length > 0 ? (
+          <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', darkMode ? 'bg-amber-400/10 text-amber-200' : 'bg-amber-50 text-amber-700')}>
+            {issues.length} {issues.length === 1 ? 'issue' : 'issues'}
+          </span>
+        ) : null}
+      >
         {issues.length === 0 ? (
-          <p className={`flex items-center gap-1.5 text-xs ${darkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>
-            <CheckCircle2 className="h-3.5 w-3.5" /> Every slide will display as written.
+          <p className={cn('flex items-center gap-2 text-[13px]', darkMode ? 'text-emerald-300' : 'text-emerald-700')}>
+            <CheckCircle2 className="h-4 w-4 shrink-0" /> Every slide will display as written.
           </p>
         ) : (
-          <ul className="space-y-1.5">
+          <ul className="space-y-2">
             {issues.map((issue, index) => (
-              <li key={index} className={`flex gap-1.5 text-xs ${darkMode ? 'text-amber-200' : 'text-amber-800'}`}>
-                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+              <li key={index} className={cn('flex gap-2 text-[13px] leading-5', darkMode ? 'text-amber-200' : 'text-amber-800')}>
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{issue}</span>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </InspectorSection>
     </aside>
   );
 }

@@ -138,7 +138,7 @@ function formatReadableUrl(value) {
 
 function BetaBadge({ darkMode }) {
   return (
-    <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none ${darkMode ? 'border-blue-400/40 bg-blue-500/15 text-blue-200' : 'border-blue-200 bg-blue-50 text-blue-700'}`}>
+    <span className={`rounded-full border px-1.5 py-0.5 text-[11px] font-bold uppercase leading-none ${darkMode ? 'border-blue-400/40 bg-blue-500/15 text-blue-200' : 'border-blue-200 bg-blue-50 text-blue-700'}`}>
       Beta
     </span>
   );

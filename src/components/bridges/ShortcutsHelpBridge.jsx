@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect } from 'react';
-import { Keyboard } from 'lucide-react';
 import useModal from '../../hooks/useModal';
 import { useDarkModeState } from '../../hooks/useStoreSelectors';
 import { SHORTCUTS } from '../../constants/shortcuts';
@@ -11,13 +10,10 @@ export default function ShortcutsHelpBridge() {
   const openShortcutsModal = useCallback(() => {
     showModal({
       title: 'Keyboard Shortcuts',
-      headerDescription: 'Master these shortcuts to navigate and control the app efficiently',
       variant: 'info',
-      size: 'auto',
-      icon: <Keyboard className="h-6 w-6" aria-hidden />,
+      size: 'lg',
       dismissLabel: 'Got it',
       allowBackdropClose: true,
-      className: 'sm:min-w-175 max-w-4xl',
       body: <ShortcutsList darkMode={darkMode} />,
     });
   }, [showModal, darkMode]);
@@ -42,41 +38,33 @@ export default function ShortcutsHelpBridge() {
 
 function ShortcutsList({ darkMode }) {
   return (
-    <div className="grid grid-cols-1 gap-x-6 gap-y-4 text-xs md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-x-10 gap-y-6 md:grid-cols-2">
       {SHORTCUTS.map(({ category, items }) => (
-        <div
-          key={category}
-          className={`rounded-xl border p-3.5 ${darkMode
-            ? 'bg-gray-800/30 border-gray-700/50'
-            : 'bg-gray-50/50 border-gray-200'
-            }`}
-        >
-          <h3 className={`mb-2.5 border-b pb-1.5 text-[10px] font-bold uppercase tracking-wider ${darkMode
-            ? 'text-blue-400 border-gray-700'
-            : 'text-blue-600 border-gray-200'
-            }`}>
+        <section key={category} className="min-w-0">
+          <h3 className={`mb-1 text-xs font-semibold ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
             {category}
           </h3>
-          <div className="space-y-2">
+          <dl className={`divide-y ${darkMode ? 'divide-white/[0.06]' : 'divide-black/[0.06]'}`}>
             {items.map(({ label, combo }) => (
               <div
                 key={`${label}-${combo}`}
-                className="flex items-center justify-between gap-3"
+                className="flex items-center justify-between gap-4 py-2"
               >
-                <span className={`text-xs leading-4 ${darkMode ? 'text-gray-300' : 'text-gray-700'
-                  }`}>
+                <dt className={`min-w-0 text-[13px] leading-5 ${darkMode ? 'text-gray-200' : 'text-gray-800'}`}>
                   {label}
-                </span>
-                <kbd className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold leading-4 shadow-sm ${darkMode
-                  ? 'bg-gray-900 text-blue-300 border-gray-600'
-                  : 'bg-white text-gray-700 border-gray-300'
-                  }`}>
-                  {combo}
-                </kbd>
+                </dt>
+                <dd className="shrink-0">
+                  <kbd className={`inline-flex items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 font-sans text-xs font-medium leading-4 ${darkMode
+                    ? 'border-white/10 bg-white/[0.06] text-gray-200'
+                    : 'border-black/10 bg-gray-50 text-gray-700'
+                    }`}>
+                    {combo}
+                  </kbd>
+                </dd>
               </div>
             ))}
-          </div>
-        </div>
+          </dl>
+        </section>
       ))}
     </div>
   );

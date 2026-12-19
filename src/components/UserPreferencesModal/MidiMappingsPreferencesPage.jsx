@@ -35,7 +35,7 @@ const MidiMappingsPreferencesPage = ({
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-6 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Button
             type="button"
@@ -43,13 +43,13 @@ const MidiMappingsPreferencesPage = ({
             variant="ghost"
             onClick={onBack}
             aria-label="Back to External Control"
-            className="h-7 w-7 shrink-0"
+            className="-ml-1.5 h-8 w-8 shrink-0"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
-            <h3 className={`truncate text-base font-semibold ${labelClass}`}>MIDI Mappings</h3>
-            <p className={`text-[11px] ${mutedClass}`}>
+            <h3 className={`truncate text-xl font-semibold tracking-[-0.01em] ${labelClass}`}>MIDI Mappings</h3>
+            <p className={`text-[13px] ${mutedClass}`}>
               {allEntries.length} configured {allEntries.length === 1 ? 'mapping' : 'mappings'}
             </p>
           </div>
@@ -67,9 +67,9 @@ const MidiMappingsPreferencesPage = ({
       </div>
 
       <div className="mb-3 flex min-h-4 items-center justify-between gap-3">
-        <p className={`text-[11px] ${mutedClass}`}>Assign lyric controls to notes, buttons, pedals, or knobs.</p>
+        <p className={`text-[13px] ${mutedClass}`}>Assign lyric controls to notes, buttons, pedals, or knobs.</p>
         {lastLearnedMidi && (
-          <span className={`shrink-0 text-[10px] ${mutedClass}`}>
+          <span className={`shrink-0 text-xs ${mutedClass}`}>
             Last learned: {lastLearnedMidi.type === 'note'
               ? `Note ${lastLearnedMidi.note} (vel ${lastLearnedMidi.velocity ?? '--'}) ch ${((lastLearnedMidi.channel ?? 0) + 1)}`
               : `CC ${lastLearnedMidi.controller} (val ${lastLearnedMidi.value ?? '--'}) ch ${((lastLearnedMidi.channel ?? 0) + 1)}`}
@@ -78,7 +78,7 @@ const MidiMappingsPreferencesPage = ({
       </div>
 
       <div className={`overflow-hidden rounded-lg border ${darkMode ? 'border-gray-700 bg-gray-800/40' : 'border-gray-200 bg-white'}`}>
-        <div className={`grid grid-cols-12 text-[11px] ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+        <div className={`grid grid-cols-12 text-[13px] ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
           <div className={`col-span-2 px-3 py-2 font-medium ${darkMode ? 'bg-gray-800/60' : 'bg-gray-50'}`}>Type</div>
           <div className={`col-span-2 px-3 py-2 font-medium ${darkMode ? 'bg-gray-800/60' : 'bg-gray-50'}`}>Key</div>
           <div className={`col-span-8 px-3 py-2 font-medium ${darkMode ? 'bg-gray-800/60' : 'bg-gray-50'}`}>Action</div>
@@ -91,7 +91,7 @@ const MidiMappingsPreferencesPage = ({
             allEntries.map((entry) => (
               <React.Fragment key={`${entry.type}-${entry.key}`}>
                 <div className={`col-span-2 border-t px-3 py-2 ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
-                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] ${entry.type === 'NOTE'
+                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${entry.type === 'NOTE'
                     ? (darkMode ? 'bg-blue-900/30 text-blue-300' : 'bg-blue-50 text-blue-700')
                     : (darkMode ? 'bg-emerald-900/30 text-emerald-300' : 'bg-emerald-50 text-emerald-700')
                     }`}>
@@ -104,7 +104,7 @@ const MidiMappingsPreferencesPage = ({
                 <div className={`col-span-8 border-t px-3 py-2 ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
                   <p className="truncate font-medium">{entry.mapping?.description || entry.mapping?.action || '--'}</p>
                   {entry.mapping?.action && (
-                    <p className={`mt-0.5 truncate text-[10px] ${mutedClass}`}>
+                    <p className={`mt-0.5 truncate text-xs ${mutedClass}`}>
                       Action key: {entry.mapping.action}
                       {entry.type === 'NOTE' && typeof entry.mapping?.line === 'number' ? ` (line ${entry.mapping.line + 1})` : ''}
                     </p>
@@ -118,7 +118,7 @@ const MidiMappingsPreferencesPage = ({
 
       <div className={`mt-4 rounded-lg border p-3 ${darkMode ? 'border-gray-700 bg-gray-800/30' : 'border-gray-200 bg-gray-50'}`}>
         <p className={`text-xs font-medium ${labelClass}`}>Quick assign</p>
-        <p className={`mt-0.5 text-[11px] ${mutedClass}`}>
+        <p className={`mt-0.5 text-[13px] ${mutedClass}`}>
           Choose an action, then use an unmapped control on your MIDI device.
         </p>
 

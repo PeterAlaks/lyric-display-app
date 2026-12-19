@@ -1,61 +1,70 @@
-import { ArrowUpDown, Rows3 } from 'lucide-react';
+import { Rows3 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip } from '@/components/ui/tooltip';
-import { AdvancedCollapse } from '../OutputSettingsShared';
+import { cn } from '@/lib/utils';
+import { SettingRow, outputFieldClass, outputMenuClass, outputToggleButtonClass } from '../OutputSettingsShared';
 import { sanitizeIntegerInput } from '../../utils/numberInput';
 
+// Sub-rows of the Background setting: how tall the band behind the lyrics is.
 const BackgroundBandSettingsSection = ({
   applySettings,
-  backgroundAdvancedExpanded,
   backgroundBandCustomLines,
   backgroundBandHeightMode,
   backgroundBandLockedToMaxLines,
   backgroundBandVerticalPadding,
   darkMode,
-  fullScreenModeChecked,
   handleBackgroundHeightModeChange,
   handleCustomLinesChange,
   maxLinesEnabled,
   maxLinesValue,
   settings,
   update,
-}) => (
-  <AdvancedCollapse expanded={backgroundAdvancedExpanded && !fullScreenModeChecked} openMarginTop={0}>
-    <div className="flex flex-wrap items-center gap-2" data-output-setting-subrow>
-      <div className="flex min-w-37.5 flex-1 items-center gap-2">
-        <label className={`text-[13px] leading-5 whitespace-nowrap ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>
-          Mode
-        </label>
+}) => {
+  const fieldClass = outputFieldClass(darkMode);
+  const linesLocked = backgroundBandLockedToMaxLines && maxLinesEnabled;
+
+  return (
+    <>
+      <SettingRow
+        sub
+        label="Band height"
+        tooltip="Adaptive follows the lyrics; custom sets the band to a number of lines"
+        darkMode={darkMode}
+      >
         <Select
           value={backgroundBandHeightMode}
           onValueChange={handleBackgroundHeightModeChange}
         >
-          <SelectTrigger
-            className={`w-27.5 ${darkMode
-              ? 'bg-gray-700 border-gray-600 text-gray-200'
-              : 'bg-white border-gray-300'
-              }`}
-          >
+          <SelectTrigger className={cn('w-28', fieldClass)} aria-label="Band height">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent className={darkMode ? 'bg-gray-700 border-gray-600 text-gray-200' : 'bg-white border-gray-300'}>
+          <SelectContent className={outputMenuClass(darkMode)}>
             <SelectItem value="adaptive">Adaptive</SelectItem>
             <SelectItem value="custom">Custom</SelectItem>
           </SelectContent>
         </Select>
-      </div>
+      </SettingRow>
 
       {backgroundBandHeightMode === 'custom' && (
-        <Tooltip content={
-          !maxLinesEnabled
-            ? 'Number of lines for band height'
-            : backgroundBandLockedToMaxLines
-              ? `Locked to Max Lines (${maxLinesValue}). Click to unlock`
-              : `Click to lock to Max Lines (${maxLinesValue})`
-        } side="top">
-          <div className="flex min-w-24 items-center gap-2">
+        <SettingRow
+          sub
+          label="Band lines"
+          tooltip="Number of lines for band height"
+          darkMode={darkMode}
+        >
+          <Tooltip
+            content={
+              !maxLinesEnabled
+                ? 'Turn on max lines to lock the band to it'
+                : backgroundBandLockedToMaxLines
+                  ? `Locked to Max Lines (${maxLinesValue}). Click to unlock`
+                  : `Click to lock to Max Lines (${maxLinesValue})`
+            }
+            side="top"
+          >
             <button
+              type="button"
               onClick={() => {
                 if (maxLinesEnabled) {
                   applySettings({
@@ -65,66 +74,51 @@ const BackgroundBandSettingsSection = ({
                 }
               }}
               disabled={!maxLinesEnabled}
-              className={`p-1 rounded transition-all ${maxLinesEnabled
-                ? `cursor-pointer ${backgroundBandLockedToMaxLines
-                  ? darkMode
-                    ? 'bg-blue-500 hover:bg-blue-400'
-                    : 'bg-blue-500 hover:bg-blue-400'
-                  : darkMode
-                    ? 'hover:bg-gray-700'
-                    : 'hover:bg-gray-200'
-                }`
-                : 'cursor-default opacity-50'
-                }`}
-              aria-label={maxLinesEnabled ? (backgroundBandLockedToMaxLines ? 'Unlock from max lines' : 'Lock to max lines') : undefined}
+              aria-pressed={linesLocked}
+              aria-label={backgroundBandLockedToMaxLines ? 'Unlock from max lines' : 'Lock to max lines'}
+              className={outputToggleButtonClass(darkMode, linesLocked)}
             >
-              <Rows3 className={`h-3.5 w-3.5 ${backgroundBandLockedToMaxLines && maxLinesEnabled
-                ? 'text-white'
-                : darkMode ? 'text-gray-400' : 'text-gray-500'
-                }`}
-              />
+              <Rows3 className="h-3.5 w-3.5" aria-hidden />
             </button>
-            <Input
-              type="number"
-              value={backgroundBandCustomLines}
-              onChange={(e) => handleCustomLinesChange(e.target.value)}
-              min="1"
-              max={maxLinesEnabled ? maxLinesValue : 10}
-              disabled={backgroundBandLockedToMaxLines && maxLinesEnabled}
-              className={`w-16 ${darkMode
-                ? 'bg-gray-700 border-gray-600 text-gray-200'
-                : 'bg-white border-gray-300'
-                } ${backgroundBandLockedToMaxLines && maxLinesEnabled ? 'opacity-60 cursor-not-allowed' : ''}`}
-            />
-          </div>
-        </Tooltip>
-      )}
-
-      <Tooltip content="Vertical padding for background band (in pixels)" side="top">
-        <div className="ml-auto flex min-w-22 items-center justify-end gap-2">
-          <ArrowUpDown className={`h-3.5 w-3.5 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`} />
+          </Tooltip>
           <Input
             type="number"
-            value={backgroundBandVerticalPadding}
-            onChange={(e) => update(
-              'backgroundBandVerticalPadding',
-              sanitizeIntegerInput(
-                e.target.value,
-                settings.backgroundBandVerticalPadding ?? 20,
-                { min: 0, max: 100 }
-              )
-            )}
-            min="0"
-            max="100"
-            className={`w-16 ${darkMode
-              ? 'bg-gray-700 border-gray-600 text-gray-200'
-              : 'bg-white border-gray-300'
-              }`}
+            value={backgroundBandCustomLines}
+            onChange={(e) => handleCustomLinesChange(e.target.value)}
+            min="1"
+            max={maxLinesEnabled ? maxLinesValue : 10}
+            disabled={linesLocked}
+            aria-label="Band lines"
+            className={cn('w-20', fieldClass)}
           />
-        </div>
-      </Tooltip>
-    </div>
-  </AdvancedCollapse>
-);
+        </SettingRow>
+      )}
+
+      <SettingRow
+        sub
+        label="Vertical padding"
+        tooltip="Vertical padding for background band (in pixels)"
+        darkMode={darkMode}
+      >
+        <Input
+          type="number"
+          value={backgroundBandVerticalPadding}
+          onChange={(e) => update(
+            'backgroundBandVerticalPadding',
+            sanitizeIntegerInput(
+              e.target.value,
+              settings.backgroundBandVerticalPadding ?? 20,
+              { min: 0, max: 100 }
+            )
+          )}
+          min="0"
+          max="100"
+          aria-label="Band vertical padding"
+          className={cn('w-20', fieldClass)}
+        />
+      </SettingRow>
+    </>
+  );
+};
 
 export default BackgroundBandSettingsSection;

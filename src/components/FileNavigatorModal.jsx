@@ -155,16 +155,16 @@ const ResultRow = React.memo(function ResultRow({
         <span className="flex items-center gap-2">
           <span className="truncate text-[13px] font-semibold">{getEntryDisplayName(entry)}</span>
           {entry.matchedField === 'content' && (
-            <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${darkMode ? 'bg-violet-500/20 text-violet-200' : 'bg-violet-50 text-violet-700'}`}>
+            <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${darkMode ? 'bg-violet-500/20 text-violet-200' : 'bg-violet-50 text-violet-700'}`}>
               lyric match
             </span>
           )}
         </span>
-        <span className={`mt-0.5 block truncate text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+        <span className={`mt-0.5 block truncate text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
           {entry.missing ? 'File moved or deleted' : locationText}
         </span>
         {entry.matchSnippet && (
-          <span className={`mt-1 block line-clamp-2 whitespace-pre-line text-[11px] leading-4 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+          <span className={`mt-1 block line-clamp-2 whitespace-pre-line text-xs leading-4 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
             {entry.matchSnippet}
           </span>
         )}
@@ -178,7 +178,7 @@ const ResultRow = React.memo(function ResultRow({
             {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
           </span>
         ) : (
-          <span className={`mt-0.5 shrink-0 text-[10px] font-semibold uppercase ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+          <span className={`mt-0.5 shrink-0 text-[11px] font-semibold uppercase ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
             {entry.fileType}
           </span>
         )
@@ -958,22 +958,22 @@ export default function FileNavigatorModal() {
       onKeyDownCapture={handleKeyDown}
     >
       <div
-        className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200 ${transitioning ? 'opacity-0' : 'opacity-100'}`}
+        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${transitioning ? 'opacity-0' : 'opacity-100'}`}
         onClick={close}
         aria-hidden="true"
       />
       <div className="pointer-events-none relative flex h-full items-center justify-center p-3 sm:p-4">
         <div
           data-modal-root="true"
-          className={`pointer-events-auto flex h-[min(680px,calc(100vh-72px))] w-[min(1040px,calc(100vw-32px))] min-h-115 flex-col overflow-hidden rounded-2xl border shadow-2xl transition-all duration-200 ${transitioning
-            ? 'translate-y-8 scale-95 opacity-0'
+          className={`pointer-events-auto flex h-[min(clamp(40rem,80vh,60rem),calc(100vh-72px))] w-[min(clamp(60rem,72vw,86rem),calc(100vw-32px))] min-h-115 flex-col overflow-hidden rounded-xl border shadow-2xl transition-all duration-200 ${transitioning
+            ? 'scale-[0.97] opacity-0'
             : 'opacity-100'
             } ${darkMode
-              ? 'border-white/10 bg-slate-950 text-gray-100'
+              ? 'border-white/10 bg-[#1c1c1f] text-gray-100'
               : 'border-black/10 bg-white text-gray-900'
             }`}
         >
-        <div className={`shrink-0 border-b px-4 py-3 ${darkMode ? 'border-white/7 bg-slate-900/80' : 'border-gray-200 bg-gray-50/90'}`}>
+        <div className={`shrink-0 border-b px-4 py-3 ${darkMode ? 'border-white/[0.07] bg-black/20' : 'border-black/[0.07] bg-gray-50/80'}`}>
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Search className={`pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`} aria-hidden />
@@ -1020,7 +1020,7 @@ export default function FileNavigatorModal() {
                   type="button"
                   onClick={() => { setFilterId(filter.id); inputRef.current?.focus(); }}
                   disabled={indexing}
-                  className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${filterId === filter.id
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filterId === filter.id
                     ? darkMode ? 'bg-blue-500 text-white' : 'bg-gray-900 text-white'
                     : darkMode ? 'text-gray-400 hover:bg-white/7 hover:text-gray-200' : 'text-gray-500 hover:bg-gray-200/70 hover:text-gray-800'
                     } disabled:cursor-wait disabled:opacity-45`}
@@ -1029,7 +1029,7 @@ export default function FileNavigatorModal() {
                 </button>
               ))}
             </div>
-            <p className={`truncate text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+            <p className={`truncate text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
               Try <span className="font-mono">ext:lrc</span> or quote an exact phrase
             </p>
           </div>
@@ -1061,7 +1061,7 @@ export default function FileNavigatorModal() {
               </div>
 
               <div className="mb-1 mt-5 flex w-full items-center justify-between pl-5 pr-3">
-                <span className={`text-[10px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>
+                <span className={`text-[11px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>
                   Sources {navigatorState.roots.length}/{maxRoots}
                 </span>
                 <button
@@ -1101,7 +1101,7 @@ export default function FileNavigatorModal() {
                           : <Folder className="h-4 w-4 shrink-0 text-amber-500" />}
                         <span className="min-w-0 flex-1">
                           <span className="block truncate">{root.name}</span>
-                          {root.issue && <span className="block truncate text-[9px] text-amber-500">Index limit exceeded</span>}
+                          {root.issue && <span className="block truncate text-[11px] text-amber-500">Index limit exceeded</span>}
                         </span>
                       </button>
                       {!root.library && <button
@@ -1118,7 +1118,7 @@ export default function FileNavigatorModal() {
                 })}
               </div>
               {!hasRoots && (
-                <div className={`mx-1 mt-3 rounded-xl border border-dashed p-3 text-[11px] leading-4 ${darkMode ? 'border-gray-700 text-gray-500' : 'border-gray-300 text-gray-500'}`}>
+                <div className={`mx-1 mt-3 rounded-xl border border-dashed p-3 text-xs leading-4 ${darkMode ? 'border-gray-700 text-gray-500' : 'border-gray-300 text-gray-500'}`}>
                   Add the folder where your lyric files live.
                 </div>
               )}
@@ -1133,7 +1133,7 @@ export default function FileNavigatorModal() {
                   type="button"
                   onClick={handleAddRoot}
                   disabled={indexing || rootLimitReached}
-                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-2 py-2 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${darkMode ? 'border-gray-700 text-gray-400 hover:border-blue-500/60 hover:text-blue-300' : 'border-gray-300 text-gray-600 hover:border-blue-400 hover:text-blue-700'}`}
+                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-2 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${darkMode ? 'border-gray-700 text-gray-400 hover:border-blue-500/60 hover:text-blue-300' : 'border-gray-300 text-gray-600 hover:border-blue-400 hover:text-blue-700'}`}
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
                   {rootLimitReached ? 'Folder limit reached' : 'Add folders'}
@@ -1209,7 +1209,7 @@ export default function FileNavigatorModal() {
                       : 'border-gray-200 bg-white text-gray-800'
                       }`}
                   >
-                    <p className={`px-2.5 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+                    <p className={`px-2.5 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
                       Sort by
                     </p>
                     {SORT_OPTIONS.map((option) => {
@@ -1268,7 +1268,7 @@ export default function FileNavigatorModal() {
                   <p className={`mt-3 text-sm font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
                     {query ? 'No matching lyric files' : currentDirectory ? 'No lyric files in this folder' : 'No recent lyric files yet'}
                   </p>
-                  <p className={`mt-1 max-w-xs text-[11px] leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
+                  <p className={`mt-1 max-w-xs text-xs leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
                     {query ? 'Try fewer words, a filename fragment, or another file type.' : hasRoots ? 'Start typing to search all indexed folders.' : 'Add or create lyrics folder to begin.'}
                   </p>
                   {!query && !currentDirectory && !hasRoots && (
@@ -1276,7 +1276,7 @@ export default function FileNavigatorModal() {
                       type="button"
                       onClick={() => void handleCreateLyricsFolder()}
                       disabled={creatingLyricsFolder}
-                      className="mt-4 flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-blue-400 disabled:cursor-wait disabled:opacity-60"
+                      className="mt-4 flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-400 disabled:cursor-wait disabled:opacity-60"
                     >
                       {creatingLyricsFolder
                         ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -1312,11 +1312,11 @@ export default function FileNavigatorModal() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <h3 className="wrap-break-word text-[13px] font-semibold leading-5">{getEntryDisplayName(selectedEntry)}</h3>
-                      <p className={`mt-0.5 break-all text-[10px] leading-4 ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>{selectedEntry.parentPath || selectedEntry.filePath}</p>
+                      <p className={`mt-0.5 break-all text-xs leading-4 ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>{selectedEntry.parentPath || selectedEntry.filePath}</p>
                     </div>
                   </div>
                   {selectedEntry.kind === 'file' && (
-                    <div className={`mt-3 flex items-center gap-2 text-[10px] font-medium ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+                    <div className={`mt-3 flex items-center gap-2 text-xs font-medium ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
                       <span className="uppercase">{selectedEntry.fileType}</span>
                       <span aria-hidden>·</span>
                       <span>{formatBytes(selectedEntry.size)}</span>
@@ -1341,12 +1341,12 @@ export default function FileNavigatorModal() {
                     </div>
                   ) : preview.available && preview.content ? (
                     <>
-                      <p className={`mb-2 text-[10px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>Preview</p>
-                      <pre className={`select-text whitespace-pre-wrap wrap-break-word font-sans text-[11px] leading-[1.55] ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>{preview.content}</pre>
-                      {preview.truncated && <p className={`mt-3 text-[10px] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>Preview truncated</p>}
+                      <p className={`mb-2 text-[11px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>Preview</p>
+                      <pre className={`select-text whitespace-pre-wrap wrap-break-word font-sans text-xs leading-[1.55] ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>{preview.content}</pre>
+                      {preview.truncated && <p className={`mt-3 text-xs ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>Preview truncated</p>}
                     </>
                   ) : (
-                    <div className={`flex h-40 flex-col items-center justify-center text-center text-[11px] leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
+                    <div className={`flex h-40 flex-col items-center justify-center text-center text-xs leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
                       <FileText className="mb-2 h-5 w-5" />
                       {preview.reason || 'Preview unavailable'}
                     </div>
@@ -1369,7 +1369,7 @@ export default function FileNavigatorModal() {
                     <button
                       type="button"
                       onClick={() => void window.electronAPI?.fileNavigator?.reveal?.(selectedEntry.filePath)}
-                      className={`flex h-8 w-full items-center justify-center gap-2 rounded-lg text-[11px] font-semibold ${darkMode ? 'text-gray-500 hover:bg-white/5 hover:text-gray-300' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800'}`}
+                      className={`flex h-8 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold ${darkMode ? 'text-gray-500 hover:bg-white/5 hover:text-gray-300' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800'}`}
                     >
                       <LocateFixed className="h-3.5 w-3.5" /> Reveal in folder
                     </button>
@@ -1388,7 +1388,7 @@ export default function FileNavigatorModal() {
         </div>
 
         <footer className={`flex h-14 shrink-0 items-center justify-between border-t px-4 ${darkMode ? 'border-white/7 bg-slate-900/75' : 'border-gray-200 bg-gray-50'}`}>
-          <div className={`flex items-center gap-4 text-[10px] ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
+          <div className={`flex items-center gap-4 text-xs ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
             {!indexing && !directoryLoading && (
               <>
                 <span><kbd className="font-sans font-semibold">↑↓</kbd> Navigate</span>
@@ -1403,13 +1403,13 @@ export default function FileNavigatorModal() {
               type="button"
               onClick={() => void completeSetlistSelection()}
               disabled={indexing || selectedPaths.size === 0 || opening}
-              className="flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-[11px] font-semibold text-white hover:bg-blue-400 disabled:opacity-45"
+              className="flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-xs font-semibold text-white hover:bg-blue-400 disabled:opacity-45"
             >
               {opening && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Add {selectedPaths.size || ''} {selectedPaths.size === 1 ? 'song' : 'songs'}
             </button>
           ) : videoMode ? (
-            <span className={`text-[10px] font-semibold ${darkMode ? 'text-violet-300' : 'text-violet-700'}`}>LRC files only</span>
+            <span className={`text-xs font-semibold ${darkMode ? 'text-violet-300' : 'text-violet-700'}`}>LRC files only</span>
           ) : (
             <div className="flex items-center gap-2">
               <Tooltip content="Open a single file without indexing its folder" side="top">
@@ -1417,7 +1417,7 @@ export default function FileNavigatorModal() {
                   type="button"
                   onClick={() => void handleOpenStandaloneFile()}
                   disabled={opening}
-                  className={`flex h-8 items-center justify-center gap-2 rounded-lg px-3 text-[11px] font-semibold transition-colors disabled:opacity-45 ${darkMode
+                  className={`flex h-8 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-45 ${darkMode
                     ? 'text-gray-300 hover:bg-white/7'
                     : 'text-gray-600 hover:bg-white'
                     }`}
@@ -1437,7 +1437,7 @@ export default function FileNavigatorModal() {
                   role="tab"
                   aria-selected={destination === 'control'}
                   onClick={() => { setDestination('control'); inputRef.current?.focus(); }}
-                  className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-colors ${destination === 'control'
+                  className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${destination === 'control'
                     ? darkMode ? 'text-white' : 'text-gray-900'
                     : darkMode ? 'text-gray-500' : 'text-gray-500'
                     }`}
@@ -1449,7 +1449,7 @@ export default function FileNavigatorModal() {
                   role="tab"
                   aria-selected={destination === 'canvas'}
                   onClick={() => { setDestination('canvas'); inputRef.current?.focus(); }}
-                  className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-colors ${destination === 'canvas'
+                  className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${destination === 'canvas'
                     ? darkMode ? 'text-white' : 'text-gray-900'
                     : darkMode ? 'text-gray-500' : 'text-gray-500'
                     }`}

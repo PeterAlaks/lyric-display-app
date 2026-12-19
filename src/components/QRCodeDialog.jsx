@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useLayoutEffect } from 'react';
 import QRCode from 'qrcode';
-import { X, Smartphone, Wifi, Copy, Check } from 'lucide-react';
+import { X, Wifi, Copy, Check } from 'lucide-react';
 import useToast from '../hooks/useToast';
 import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { resolveBackendPort } from '../utils/network';
@@ -158,7 +158,7 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
     >
       {/* Backdrop */}
       <div
-        className={`absolute inset-0 backdrop-blur-sm transition-opacity duration-200 ${
+        className={`absolute inset-0 transition-opacity duration-200 ${
           isAnimating ? 'opacity-0' : 'opacity-100'
         } ${d ? 'bg-black/60' : 'bg-black/30'}`}
         onClick={handleClose}
@@ -166,30 +166,28 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
 
       {/* Panel — wider: max-w-md → max-w-lg */}
       <div className={`
-        relative w-full max-w-md mx-4 rounded-2xl shadow-2xl overflow-hidden
+        relative w-full max-w-md mx-4 rounded-xl shadow-2xl overflow-hidden
         transition-all duration-220 ease-out
-        ${isAnimating ? 'opacity-0 translate-y-4 scale-[0.97]' : 'opacity-100 translate-y-0 scale-100'}
-        ${d ? 'bg-gray-900 border border-slate-800/80 text-gray-50' : 'bg-white border border-slate-200/80 text-gray-900'}
+        ${isAnimating ? 'opacity-0 scale-[0.97]' : 'opacity-100 scale-100'}
+        ${d ? 'bg-[#1c1c1f] border border-white/10 text-gray-50' : 'bg-white border border-black/10 text-gray-900'}
       `}>
 
         {/* Header */}
-        <div className={`flex items-center justify-between border-b px-5 py-4 ${d ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#fafafa]'}`}>
+        <div className={`flex items-center justify-between border-b px-6 py-4 ${d ? 'border-white/[0.07]' : 'border-black/[0.07]'}`}>
           <div className="flex items-center gap-3">
-            <div className={`p-2 rounded-xl ${d ? 'bg-blue-500/15 text-blue-400' : 'bg-blue-50 text-blue-600'}`}>
-              <Smartphone className="h-4.5 w-4.5" />
-            </div>
             <div>
-              <h2 className={`text-[15px] font-semibold ${d ? 'text-white' : 'text-gray-900'}`}>Mobile Controller</h2>
-              <p className={`mt-0.5 text-xs ${d ? 'text-gray-500' : 'text-gray-400'}`}>Scan to connect from your device</p>
+              <h2 className={`text-base font-semibold leading-6 ${d ? 'text-white' : 'text-gray-900'}`}>Mobile Controller</h2>
+              <p className={`mt-0.5 text-[13px] ${d ? 'text-gray-400' : 'text-gray-500'}`}>Scan to connect from your device</p>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className={`p-1.5 rounded-lg transition-colors ${
-              d ? 'text-gray-500 hover:bg-gray-800 hover:text-gray-300' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600'
+            aria-label="Close"
+            className={`-mr-2 flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+              d ? 'text-gray-400 hover:bg-white/10 hover:text-gray-100' : 'text-gray-400 hover:bg-black/5 hover:text-gray-700'
             }`}
           >
-            <X className="h-4.5 w-4.5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -220,7 +218,7 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
               <span className={`flex-1 truncate font-mono text-xs ${d ? 'text-gray-300' : 'text-gray-600'}`}>{connectionURL}</span>
               <button
                 onClick={copyURL}
-                className={`shrink-0 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-all ${
+                className={`shrink-0 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all ${
                   copiedURL
                     ? (d ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-50 text-emerald-600')
                     : (d ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-white hover:bg-gray-100 text-gray-600 border border-gray-200')
@@ -238,7 +236,7 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
                 <span className={`flex-1 font-mono text-xs font-bold tracking-[0.25em] ${d ? 'text-amber-200' : 'text-amber-900'}`}>{joinCode}</span>
                 <button
                   onClick={copyCode}
-                  className={`shrink-0 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-all ${
+                  className={`shrink-0 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all ${
                     copiedCode
                       ? (d ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-50 text-emerald-600')
                       : (d ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300' : 'bg-amber-100 hover:bg-amber-200 text-amber-700')

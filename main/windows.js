@@ -1,14 +1,18 @@
-import { app, BrowserWindow, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import path from 'path';
 import { isDev, resolveProductionPath, appRoot } from './paths.js';
 import { getLogPaths, writeLog } from './logging.js';
 import { requestRendererModal } from './modalBridge.js';
 import { isTrustedAppRendererUrl, normalizeBrowserUrl } from './ipc/senderValidation.js';
 import { getBackendPort } from './backend.js';
+import { getSavedWindowZoom } from './themePreferences.js';
 import {
   getWindowPreloadRole,
+  getWindowProfileKey,
+  getWindowSizeProfile,
   isTimeDisplayRoute,
   resolveWindowBackgroundColor,
+  resolveWindowBoundsForWorkArea,
   shouldDisableBackgroundThrottling,
 } from './windowSecurity.js';
 
@@ -431,18 +435,51 @@ function attachRendererDiagnostics(win, route, { projection = false } = {}) {
   });
 }
 
+// The main window opens on the primary display. Other control windows open on the display of
+// the window that asked for them, so a timer opened from the control panel lands beside it. The
+// cursor is never used: during a service it may be resting on the projector.
+function resolveControlWindowWorkArea(route) {
+  try {
+    const anchor = route === '/' ? null : BrowserWindow.getFocusedWindow();
+    if (anchor && !anchor.isDestroyed()) {
+      return screen.getDisplayMatching(anchor.getBounds()).workArea;
+    }
+    return screen.getPrimaryDisplay().workArea;
+  } catch {
+    return null;
+  }
+}
+
+function resolveInitialWindowBounds(route, { projection, width, height, minWidth, minHeight }) {
+  const fallback = { width, height, minWidth, minHeight };
+  if (projection) return fallback;
+  const profile = getWindowSizeProfile(route);
+  if (!profile) return fallback;
+  const workArea = resolveControlWindowWorkArea(route);
+  if (workArea) return resolveWindowBoundsForWorkArea(workArea, profile);
+  const { width: baseWidth, height: baseHeight, minWidth: baseMinWidth, minHeight: baseMinHeight } = profile;
+  return { width: baseWidth, height: baseHeight, minWidth: baseMinWidth, minHeight: baseMinHeight };
+}
+
 export function createWindow(route = '/', options = {}) {
   const {
     projection = false,
     backgroundColor,
-    width = 1280,
-    height = 760,
-    minWidth = 1000,
-    minHeight = 650,
+    width: requestedWidth = 1280,
+    height: requestedHeight = 760,
+    minWidth: requestedMinWidth = 1000,
+    minHeight: requestedMinHeight = 650,
     title = null,
     projectionFocusable = false,
     deferShow = false,
   } = options;
+  const initialBounds = resolveInitialWindowBounds(route, {
+    projection,
+    width: requestedWidth,
+    height: requestedHeight,
+    minWidth: requestedMinWidth,
+    minHeight: requestedMinHeight,
+  });
   const isTimerControlWindow = route.startsWith('/timer-control');
   const isTimeDisplayWindow = isTimeDisplayRoute(route);
   const isObsSetupWindow = route.startsWith('/obs-setup');
@@ -457,10 +494,7 @@ export function createWindow(route = '/', options = {}) {
   });
 
   const win = new BrowserWindow({
-    width,
-    height,
-    minWidth,
-    minHeight,
+    ...initialBounds,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -491,6 +525,23 @@ export function createWindow(route = '/', options = {}) {
     attachWindowStateEvents(win);
   }
   attachRendererDiagnostics(win, route, { projection });
+
+  // Every window loads from the same origin and Chromium shares zoom per origin, so each window
+  // zooms on its own: zooming the control panel must never resize an output on the projector.
+  // Control windows reopen at the zoom last chosen for their type.
+  const zoomProfileKey = projection ? null : getWindowProfileKey(route);
+  win.__zoomProfileKey = zoomProfileKey;
+  try { win.webContents.setZoomMode('isolated'); } catch { }
+  if (zoomProfileKey) {
+    win.webContents.on('did-navigate', () => {
+      const savedZoom = getSavedWindowZoom(zoomProfileKey);
+      try {
+        if (Math.abs(win.webContents.getZoomFactor() - savedZoom) > 0.001) {
+          win.webContents.setZoomFactor(savedZoom);
+        }
+      } catch { }
+    });
+  }
 
   if (projection) {
     try {

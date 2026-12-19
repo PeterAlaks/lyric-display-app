@@ -83,7 +83,7 @@ const PreviewOrderCard = ({
     <span className={`w-5 shrink-0 text-xs tabular-nums ${mutedClass}`}>{index + 1}</span>
     <div className="min-w-0 flex-1">
       <div className={`truncate text-sm font-medium ${labelClass}`}>{formatOutputLabel(itemId)}</div>
-      <div className={`truncate text-[11px] ${mutedClass}`}>/{itemId}</div>
+      <div className={`truncate text-[13px] ${mutedClass}`}>/{itemId}</div>
     </div>
   </div>
 );
@@ -186,20 +186,20 @@ const PreviewPreferencesPage = ({
 
   return (
     <div>
-      <div className="mb-5 flex min-w-0 items-center gap-2">
+      <div className="mb-6 flex min-w-0 items-center gap-2">
         <Button
           type="button"
           size="icon"
           variant="ghost"
           onClick={onBack}
           aria-label="Back from Preview"
-          className="h-7 w-7 shrink-0"
+          className="-ml-1.5 h-8 w-8 shrink-0"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0">
-          <h3 className={`truncate text-base font-semibold ${labelClass}`}>Preview</h3>
-          <p className={`text-[11px] ${mutedClass}`}>Arrange feeds and tune the operator display</p>
+          <h3 className={`truncate text-xl font-semibold tracking-[-0.01em] ${labelClass}`}>Preview</h3>
+          <p className={`text-[13px] ${mutedClass}`}>Arrange feeds and tune the operator display</p>
         </div>
       </div>
 

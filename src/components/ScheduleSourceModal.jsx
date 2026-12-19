@@ -61,7 +61,7 @@ export default function ScheduleSourceModal({ darkMode = false, onSaved, onRemov
   const inputClass = darkMode
     ? 'h-9 border-slate-700 bg-slate-950/55 text-xs text-slate-100 placeholder:text-slate-500'
     : 'h-9 border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400';
-  const labelClass = `block text-[11px] font-semibold tracking-wide ${darkMode ? 'text-slate-300' : 'text-slate-600'}`;
+  const labelClass = `block text-xs font-semibold tracking-wide ${darkMode ? 'text-slate-300' : 'text-slate-600'}`;
 
   const run = async (name, task) => {
     setBusy(name);

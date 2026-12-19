@@ -187,7 +187,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
   return (
     <div className="space-y-3">
       <div
-        className="flex h-71.25 min-h-0 flex-col items-center rounded-lg px-6"
+        className="flex aspect-video max-h-[48vh] min-h-64 w-full min-w-0 flex-col items-center overflow-hidden rounded-md px-6"
         style={{ background: paintToCss(displaySettings.backgroundPaint, displaySettings.backgroundColor || '#000000') }}
       >
         {showSecondaryText && (
@@ -235,7 +235,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
 
       {scheduleMode && (
         <div
-          className="flex w-full items-center justify-between gap-6 rounded-lg border px-6 py-4"
+          className="flex w-full items-center justify-between gap-6 rounded-md border px-6 py-4"
           style={{
             background: paintToCss(displaySettings.backgroundPaint, displaySettings.backgroundColor || '#000000'),
             borderColor: 'rgba(255,255,255,0.14)',
@@ -248,12 +248,12 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
             </span>
             {/* Who leads it, or other operator notes (e.g. sent from a church dashboard); never projected. */}
             {nextScheduleItem?.notes && (
-              <span className="mt-0.5 block truncate text-[11px] text-white/65" title={nextScheduleItem.notes}>
+              <span className="mt-0.5 block truncate text-xs text-white/65" title={nextScheduleItem.notes}>
                 {nextScheduleItem.notes}
               </span>
             )}
             {nextScheduleItem && (
-              <span className="mt-0.5 block text-[10px] text-white/45">
+              <span className="mt-0.5 block text-xs text-white/45">
                 Item {nextScheduleIndex + 1} of {scheduleItems.length}
               </span>
             )}
@@ -263,7 +263,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
 
       {showSecondaryText && displaySettings.showGlobalClock && !showPausedGlobalClock && (
         <div
-          className="flex w-full items-center justify-between rounded-lg border px-6 py-4"
+          className="flex w-full items-center justify-between rounded-md border px-6 py-4"
           style={{
             background: paintToCss(displaySettings.backgroundPaint, displaySettings.backgroundColor || '#000000'),
             borderColor: 'rgba(255,255,255,0.14)',
@@ -972,8 +972,7 @@ const TimerControlModule = () => {
       headerDescription: 'Send the timer and clock display to this monitor or an external display.',
       component: 'ProjectOutput',
       variant: 'info',
-      size: 'lg',
-      className: 'max-w-4xl',
+      size: 'xl',
       actions: [],
       customLayout: true,
       initialOutputKey: 'time',
@@ -992,7 +991,6 @@ const TimerControlModule = () => {
       icon: <Settings2 className="h-5 w-5" />,
       variant: 'info',
       size: 'lg',
-      className: 'max-w-3xl',
       component: 'TimerDisplaySettings',
       actions: [
         { label: 'Cancel', value: 'cancel', variant: 'outline' },
@@ -1278,28 +1276,24 @@ const TimerControlModule = () => {
   }, [checkScheduleSource, refreshSourceStatus, showModal, showToast]);
 
   const theme = {
-    columnBorderClass: darkMode ? 'border-gray-800' : 'border-gray-200/80',
-    dividerClass: darkMode ? 'border-gray-800' : 'border-gray-200/80',
+    dividerClass: darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]',
     mutedText: darkMode ? 'text-gray-400' : 'text-gray-500',
     inputClass: darkMode
-      ? 'bg-gray-700 border-gray-600 text-gray-100 text-xs md:text-xs'
-      : 'bg-white border-gray-300 text-xs md:text-xs',
+      ? 'bg-white/[0.04] border-white/10 text-gray-100 text-[13px] md:text-[13px]'
+      : 'bg-white border-black/15 text-[13px] md:text-[13px]',
     selectTriggerClass: darkMode
-      ? 'bg-gray-700 border-gray-600 text-gray-200 text-xs md:text-xs'
-      : 'bg-white border-gray-300 text-xs md:text-xs',
+      ? 'bg-white/[0.04] border-white/10 text-gray-100 text-[13px] md:text-[13px]'
+      : 'bg-white border-black/15 text-[13px] md:text-[13px]',
     selectContentClass: darkMode
-      ? 'bg-gray-700 border-gray-600 text-gray-200'
-      : 'bg-white border-gray-300',
+      ? 'bg-[#232327] border-white/10 text-gray-100'
+      : 'bg-white border-black/10',
     outlineButtonClass: darkMode
-      ? 'bg-gray-800 border-gray-600 text-gray-100 hover:bg-gray-700 hover:text-white'
+      ? 'bg-white/[0.04] border-white/12 text-gray-100 hover:bg-white/10 hover:text-white'
       : '',
-    headerIconButtonClass: 'text-gray-500 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-blue-500/10 dark:hover:text-blue-300',
+    headerIconButtonClass: 'text-gray-500 hover:bg-black/5 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white',
     subtleButtonClass: darkMode
-      ? 'bg-gray-700 hover:bg-gray-600 text-gray-100 disabled:bg-gray-700 disabled:text-gray-500'
-      : 'bg-gray-100 hover:bg-gray-200 text-gray-800 disabled:text-gray-400',
-    surfaceClass: darkMode
-      ? 'border-gray-800 bg-gray-800/35'
-      : 'border-gray-200 bg-white',
+      ? 'bg-white/[0.06] hover:bg-white/[0.12] text-gray-100 disabled:bg-white/[0.04] disabled:text-gray-500'
+      : 'bg-black/[0.04] hover:bg-black/[0.08] text-gray-800 disabled:text-gray-400',
   };
 
   return (

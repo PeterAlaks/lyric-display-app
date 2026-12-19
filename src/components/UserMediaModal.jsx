@@ -486,7 +486,7 @@ const UserMediaModal = ({
                       <p className={cn('truncate text-xs font-medium', darkMode ? 'text-gray-100' : 'text-gray-900')} title={item.name}>
                         {item.name}
                       </p>
-                      <p className={cn('mt-0.5 text-[11px]', darkMode ? 'text-gray-500' : 'text-gray-500')}>
+                      <p className={cn('mt-0.5 text-xs', darkMode ? 'text-gray-500' : 'text-gray-500')}>
                         {item.bundled ? 'Bundled template image' : formatFileSize(item.size)}
                       </p>
                     </div>

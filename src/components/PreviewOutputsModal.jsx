@@ -219,8 +219,7 @@ const PreviewOutputsModal = ({ darkMode }) => {
                   headerDescription: 'Choose where to show the full preview grid.',
                   component: 'ProjectOutput',
                   variant: 'info',
-                  size: 'lg',
-                  className: 'max-w-4xl',
+                  size: 'xl',
                   actions: [],
                   customLayout: true,
                   initialOutputKey: 'preview',
@@ -549,7 +548,7 @@ const PreviewOutputsModal = ({ darkMode }) => {
                 <Popover open={customPickerOpen} onOpenChange={setCustomPickerOpen}>
                   <PopoverTrigger asChild>
                     <button
-                      className={`text-[11px] underline transition-colors ${darkMode ? 'text-blue-300 hover:text-blue-200' : 'text-blue-600 hover:text-blue-700'}`}
+                      className={`text-xs underline transition-colors ${darkMode ? 'text-blue-300 hover:text-blue-200' : 'text-blue-600 hover:text-blue-700'}`}
                     >
                       Change
                     </button>

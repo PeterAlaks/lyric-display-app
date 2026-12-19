@@ -237,21 +237,21 @@ const IndexedLyricsFoldersPreferencesPage = ({
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-6 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Button type="button" size="icon" variant="ghost" onClick={onBack} aria-label="Back from Indexed Lyrics Folders" className="h-7 w-7 shrink-0">
-            <ArrowLeft className="h-3.5 w-3.5" />
+          <Button type="button" size="icon" variant="ghost" onClick={onBack} aria-label="Back from Indexed Lyrics Folders" className="-ml-1.5 h-8 w-8 shrink-0">
+            <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
             <div className="flex items-center gap-1">
-              <h3 className={`truncate text-base font-semibold ${labelClass}`}>Indexed Lyrics Folders</h3>
+              <h3 className={`truncate text-xl font-semibold tracking-[-0.01em] ${labelClass}`}>Indexed Lyrics Folders</h3>
               <AlwaysInfoButton
                 side="left"
                 ariaLabel="About indexed lyrics folders"
                 content={`LyricDisplay searches these folders without moving or managing your files. TXT and LRC contents are indexed for lyric search; Markdown, RTF, and DOCX files are indexed by name and location. Up to ${maxRoots} focused folders and ${maxRootSizeMb} MB of supported files per folder can be indexed.`}
               />
             </div>
-            <p className={`text-[11px] ${mutedClass}`}>
+            <p className={`text-[13px] ${mutedClass}`}>
               {roots.length} {roots.length === 1 ? 'folder' : 'folders'} · {status.indexedFiles || 0} indexed files
             </p>
           </div>
@@ -277,7 +277,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
       </div>
 
       {error && (
-        <div className={`mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${darkMode
+        <div className={`mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[13px] ${darkMode
           ? 'border-red-500/30 bg-red-500/10 text-red-300'
           : 'border-red-200 bg-red-50 text-red-700'
           }`} role="alert">
@@ -287,7 +287,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
       )}
 
       {rootLimitReached && !error && (
-        <div className={`mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${darkMode
+        <div className={`mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[13px] ${darkMode
           ? 'border-amber-500/25 bg-amber-500/10 text-amber-200'
           : 'border-amber-200 bg-amber-50 text-amber-800'
           }`} role="status">
@@ -305,7 +305,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
           <div className="px-4 py-8 text-center">
             <Folder className={`mx-auto h-6 w-6 ${mutedClass}`} />
             <p className={`mt-2 text-xs font-medium ${labelClass}`}>No indexed folders</p>
-            <p className={`mt-1 text-[11px] ${mutedClass}`}>Add an existing folder, or create a Lyrics folder.</p>
+            <p className={`mt-1 text-[13px] ${mutedClass}`}>Add an existing folder, or create a Lyrics folder.</p>
             <Button
               type="button"
               size="sm"
@@ -329,20 +329,20 @@ const IndexedLyricsFoldersPreferencesPage = ({
                     : <Folder className={`h-4 w-4 shrink-0 ${root.available && !root.issue ? 'text-amber-500' : 'text-gray-400'}`} />}
                   <div className="min-w-0">
                     <p className={`truncate text-xs font-medium ${labelClass}`}>{root.name || root.path}</p>
-                    <p className={`truncate text-[10px] ${root.available && !root.issue ? mutedClass : 'text-red-500'}`} title={root.issue || root.path}>
+                    <p className={`truncate text-xs ${root.available && !root.issue ? mutedClass : 'text-red-500'}`} title={root.issue || root.path}>
                       {!root.available ? `${root.path} · Folder unavailable` : root.issue || root.path}
                     </p>
                   </div>
                 </div>
                 {root.library ? (
-                  <span className={`shrink-0 text-[11px] ${mutedClass}`}>Always indexed</span>
+                  <span className={`shrink-0 text-[13px] ${mutedClass}`}>Always indexed</span>
                 ) : <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   onClick={() => void handleRemoveFolder(root)}
                   disabled={status.scanning || Boolean(removingPath)}
-                  className={`h-7 shrink-0 gap-1 px-2 text-[11px] ${darkMode
+                  className={`h-7 shrink-0 gap-1 px-2 text-[13px] ${darkMode
                     ? 'text-red-400 hover:bg-red-950/40 hover:text-red-300'
                     : 'text-red-600 hover:bg-red-50 hover:text-red-700'
                     }`}
@@ -364,7 +364,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
             <FileMusic className="mt-0.5 h-4 w-4 shrink-0 text-blue-500" aria-hidden />
             <div className="min-w-0">
               <p className={`text-xs font-medium ${labelClass}`}>Convert TXT songs to .ldsong</p>
-              <p className={`mt-0.5 text-[11px] ${mutedClass}`}>
+              <p className={`mt-0.5 text-[13px] ${mutedClass}`}>
                 Save a structured copy of every .txt song so it shows the same slides on every computer. Originals are kept.
               </p>
             </div>
@@ -384,13 +384,13 @@ const IndexedLyricsFoldersPreferencesPage = ({
       )}
 
       {status.scanning && (
-        <p className={`mt-3 flex items-center gap-2 text-[11px] ${mutedClass}`}>
+        <p className={`mt-3 flex items-center gap-2 text-[13px] ${mutedClass}`}>
           <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
           Updating index
         </p>
       )}
       {!status.scanning && status.contentTruncated && (
-        <p className={`mt-3 flex items-start gap-2 text-[11px] ${mutedClass}`}>
+        <p className={`mt-3 flex items-start gap-2 text-[13px] ${mutedClass}`}>
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
           Searchable lyric content reached its safe memory budget. All filenames and paths remain indexed.
         </p>

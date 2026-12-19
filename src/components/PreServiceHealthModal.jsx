@@ -321,7 +321,7 @@ export default function PreServiceHealthModal({ darkMode }) {
                   <p className="mt-0.5 text-xs leading-relaxed opacity-85">{dashboardState.detail}</p>
                 </div>
               </div>
-              <div className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${darkMode ? 'border-white/10 bg-black/20' : 'border-black/5 bg-white/70'}`}>
+              <div className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${darkMode ? 'border-white/10 bg-black/20' : 'border-black/5 bg-white/70'}`}>
                 {passCount}/{checks.length || 0} checks passed
               </div>
             </div>

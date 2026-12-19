@@ -530,7 +530,6 @@ const useMenuHandlers = (closeMenu) => {
       component: 'AboutApp',
       variant: 'info',
       size: 'md',
-      className: 'border-slate-700/70 bg-slate-950 text-white ring-slate-700/60',
       customLayout: true,
       scrollBehavior: 'none',
       hideHeader: true,
@@ -548,7 +547,6 @@ const useMenuHandlers = (closeMenu) => {
     closeMenu();
     showModal({
       title: 'Preferences',
-      headerDescription: 'Configure application settings and preferences',
       component: 'UserPreferences',
       variant: 'info',
       size: 'lg',

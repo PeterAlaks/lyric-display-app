@@ -764,8 +764,8 @@ const SongEditor = () => {
 
   return (
     <div className={`flex h-full flex-col font-sans ${darkMode
-      ? 'dark bg-[radial-gradient(circle_at_top,#1c1c20_0%,#18181b_46%,#0c0c0e_100%)] text-gray-100'
-      : 'bg-[radial-gradient(circle_at_top,#ffffff_0%,#fafafa_55%,#eef2ff_100%)] text-gray-900'
+      ? 'dark bg-gray-900 text-gray-100'
+      : 'bg-gray-50 text-gray-900'
       }`}>
       <SongCanvasHeader
         editorSwitcher={<EditorModeSwitcher value="structured" onChange={handleSwitchEditor} darkMode={darkMode} />}
@@ -817,82 +817,89 @@ const SongEditor = () => {
         toolbarGhostClass={toolbarGhostClass}
       />
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_20rem] md:p-5">
-        <main className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
-          {document.sections.length === 0 && (
-            <div className={`rounded-xl border border-dashed px-6 py-10 text-center ${darkMode ? 'border-gray-700 text-gray-400' : 'border-gray-300 text-gray-500'}`}>
-              <p className={`text-base font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-800'}`}>Start your song</p>
-              <p className="mt-1 text-sm">Add a section and type, or paste lyrics you’ve copied from anywhere.</p>
-              <div className="mt-4 flex justify-center gap-2">
-                <button type="button" onClick={() => handleAddSection('Verse')} className="rounded-lg bg-blue-500 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-400">Add Verse 1</button>
-                <button type="button" onClick={handlePasteButton} className={`rounded-lg border px-3.5 py-2 text-sm font-medium ${darkMode ? 'border-gray-700 hover:bg-gray-800' : 'border-gray-300 hover:bg-white'}`}>Paste lyrics</button>
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_clamp(20rem,24vw,24rem)]">
+        <main className="flex min-h-0 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:p-5">
+            {document.sections.length === 0 && (
+              <div className={`rounded-xl border border-dashed px-6 py-10 text-center ${darkMode ? 'border-gray-700 text-gray-400' : 'border-gray-300 text-gray-500'}`}>
+                <p className={`text-base font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-800'}`}>Start your song</p>
+                <p className="mt-1 text-sm">Add a section and type, or paste lyrics you’ve copied from anywhere.</p>
+                <div className="mt-4 flex justify-center gap-2">
+                  <button type="button" onClick={() => handleAddSection('Verse')} className="rounded-lg bg-blue-500 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-400">Add Verse 1</button>
+                  <button type="button" onClick={handlePasteButton} className={`rounded-lg border px-3.5 py-2 text-sm font-medium ${darkMode ? 'border-gray-700 hover:bg-gray-800' : 'border-gray-300 hover:bg-white'}`}>Paste lyrics</button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {document.sections.map((section, index) => (
-            <SongEditorSection
-              key={section.id}
-              section={section}
-              index={index}
-              total={document.sections.length}
-              repeatsEarlierSection={section.repeat && hasEarlierEditorSection(document, section.id)}
-              darkMode={darkMode}
-              sectionOptions={sectionLabelOptions}
-              openNameRequested={nameRequestSectionId === section.id}
-              onNameOpenHandled={() => setNameRequestSectionId(null)}
-              isLabelRecognized={!section.label.trim() || isStructureTag(`[${section.label.trim()}]`, sectionTagPhrases)}
-              selectedSlideId={selectedSlideId}
-              getSlideIssues={getSlideIssues}
-              registerInput={registerInput}
-              onLabelChange={handleLabelChange}
-              onAddSectionTitle={handleAddSectionTitle}
-              onMove={(sectionId, delta) => commit(moveEditorSection(document, sectionId, delta))}
-              onRemove={(sectionId) => commit(removeEditorSection(document, sectionId))}
-              onAddSlide={(sectionId) => {
-                const result = addEditorSlide(document, sectionId);
-                commit(result.document);
-                setPendingFocus(result.lineId);
-              }}
-              onAddLine={handleAddLine}
-              onLineChange={handleLineChange}
-              onLineKeyDown={handleLineKeyDown}
-              onLinePaste={handleLinePaste}
-              onLineFocus={(line, slide) => {
-                setActiveLineId(line.id);
-                setSelectedSlideId(slide.id);
-              }}
-              onStartSectionAtSlide={handleStartSectionAtSlide}
-              onRemoveLine={(lineId) => commit(removeEditorLine(document, lineId))}
-              onMergeSlide={(slideId) => commit(mergeEditorSlideWithPrevious(document, slideId))}
-              onRemoveSlide={(slideId) => commit(removeEditorSlide(document, slideId))}
-            />
-          ))}
+            {document.sections.map((section, index) => (
+              <SongEditorSection
+                key={section.id}
+                section={section}
+                index={index}
+                total={document.sections.length}
+                repeatsEarlierSection={section.repeat && hasEarlierEditorSection(document, section.id)}
+                darkMode={darkMode}
+                sectionOptions={sectionLabelOptions}
+                openNameRequested={nameRequestSectionId === section.id}
+                onNameOpenHandled={() => setNameRequestSectionId(null)}
+                isLabelRecognized={!section.label.trim() || isStructureTag(`[${section.label.trim()}]`, sectionTagPhrases)}
+                selectedSlideId={selectedSlideId}
+                getSlideIssues={getSlideIssues}
+                registerInput={registerInput}
+                onLabelChange={handleLabelChange}
+                onAddSectionTitle={handleAddSectionTitle}
+                onMove={(sectionId, delta) => commit(moveEditorSection(document, sectionId, delta))}
+                onRemove={(sectionId) => commit(removeEditorSection(document, sectionId))}
+                onAddSlide={(sectionId) => {
+                  const result = addEditorSlide(document, sectionId);
+                  commit(result.document);
+                  setPendingFocus(result.lineId);
+                }}
+                onAddLine={handleAddLine}
+                onLineChange={handleLineChange}
+                onLineKeyDown={handleLineKeyDown}
+                onLinePaste={handleLinePaste}
+                onLineFocus={(line, slide) => {
+                  setActiveLineId(line.id);
+                  setSelectedSlideId(slide.id);
+                }}
+                onStartSectionAtSlide={handleStartSectionAtSlide}
+                onRemoveLine={(lineId) => commit(removeEditorLine(document, lineId))}
+                onMergeSlide={(slideId) => commit(mergeEditorSlideWithPrevious(document, slideId))}
+                onRemoveSlide={(slideId) => commit(removeEditorSlide(document, slideId))}
+              />
+            ))}
 
-          <div className="flex flex-wrap items-center gap-1.5 pb-2">
-            <span className={`mr-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>Add section</span>
+            <p className={`pb-2 text-xs leading-5 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+              Enter adds a line, or splits it at the cursor · Shift+Enter starts a new slide · Backspace at the start of a line joins it to the line above · Ctrl+T adds a translation · Ctrl+/ marks a stage-only note
+            </p>
+          </div>
+
+          {/* Kept outside the scroll area so adding a section is always one click away. */}
+          <div
+            className={`flex shrink-0 flex-wrap items-center gap-1.5 border-t px-4 py-3 md:px-5 ${darkMode ? 'border-white/[0.07] bg-gray-900' : 'border-black/[0.07] bg-gray-50'}`}
+            role="toolbar"
+            aria-label="Add section"
+          >
+            <span className={`mr-1.5 text-[13px] font-medium ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>Add section</span>
             {QUICK_SECTIONS.map((base) => (
               <button
                 key={base}
                 type="button"
                 onClick={() => handleAddSection(base)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${darkMode ? 'border-gray-700 text-gray-300 hover:bg-gray-800' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100'}`}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[13px] font-medium transition-colors ${darkMode ? 'border-white/10 text-gray-200 hover:bg-white/[0.06]' : 'border-black/10 bg-white text-gray-700 hover:bg-gray-100'}`}
               >
-                <Plus className="h-3 w-3" /> {base}
+                <Plus className="h-3.5 w-3.5" /> {base}
               </button>
             ))}
             <button
               type="button"
               onClick={() => handleAddSection('')}
-              className={`inline-flex items-center gap-1 rounded-md border border-dashed px-2.5 py-1 text-xs font-medium ${darkMode ? 'border-gray-700 text-gray-400 hover:bg-gray-800' : 'border-gray-300 text-gray-500 hover:bg-gray-100'}`}
+              className={`inline-flex h-8 items-center gap-1 rounded-lg border border-dashed px-2.5 text-[13px] font-medium transition-colors ${darkMode ? 'border-white/15 text-gray-400 hover:bg-white/[0.06]' : 'border-black/15 text-gray-500 hover:bg-gray-100'}`}
             >
-              <Plus className="h-3 w-3" /> Other
+              <Plus className="h-3.5 w-3.5" /> Other
             </button>
           </div>
-
-          <p className={`pb-4 text-[11px] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-            Enter adds a line, or splits it at the cursor · Shift+Enter starts a new slide · Backspace at the start of a line joins it to the line above · Ctrl+T adds a translation · Ctrl+/ marks a stage-only note
-          </p>
         </main>
 
         <SongEditorSidebar

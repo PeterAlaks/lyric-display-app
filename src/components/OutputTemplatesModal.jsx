@@ -268,7 +268,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
             >
               <Check className="h-3.5 w-3.5" strokeWidth={3} />
             </span>
-            <span className="absolute bottom-2 left-2 z-20 rounded-full border border-white/20 bg-slate-950/85 px-2 py-1 text-[10px] font-semibold text-white shadow-sm backdrop-blur-sm">
+            <span className="absolute bottom-2 left-2 z-20 rounded-full border border-white/20 bg-slate-950/85 px-2 py-1 text-xs font-semibold text-white shadow-sm backdrop-blur-sm">
               {getPlacementLabel(settings)}
             </span>
           </div>
@@ -289,7 +289,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
                   {title}
                 </h3>
                 <p
-                  className={`mt-0.5 min-h-4 text-[10px] leading-4 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}
+                  className={`mt-0.5 min-h-4 text-xs leading-4 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}
                   style={{
                     display: '-webkit-box',
                     overflow: 'hidden',
@@ -302,7 +302,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
               </div>
             </div>
 
-            <div className={`mt-2 flex items-center gap-2 border-t pt-2 text-[10px] ${darkMode
+            <div className={`mt-2 flex items-center gap-2 border-t pt-2 text-xs ${darkMode
               ? 'border-white/8 text-slate-400'
               : 'border-slate-100 text-slate-500'
               }`}
@@ -320,7 +320,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
             : 'border-slate-100 bg-slate-50/70'
             }`}
           >
-            <span className="flex min-w-0 items-center gap-1 text-[10px] text-slate-500">
+            <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
               <Clock className="h-3 w-3 shrink-0" />
               <span className="truncate">
                 {template.createdAt
@@ -339,7 +339,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
                 }
               }}
               disabled={isDeleting}
-              className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[10px] font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${darkMode
+              className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${darkMode
                 ? 'text-slate-400 hover:bg-red-500/10 hover:text-red-300'
                 : 'text-slate-500 hover:bg-red-50 hover:text-red-600'
                 }`}
@@ -396,7 +396,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
           >
             <LayoutGrid className="h-3.5 w-3.5" />
             Curated presets
-            <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'presets'
+            <span className={`rounded-full px-1.5 py-0.5 text-xs ${activeTab === 'presets'
               ? darkMode ? 'bg-blue-500/15 text-blue-300' : 'bg-blue-50 text-blue-700'
               : darkMode ? 'bg-white/5 text-slate-500' : 'bg-slate-200/70 text-slate-500'
               }`}
@@ -424,7 +424,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
             <User className="h-3.5 w-3.5" />
             Saved by you
             {userTemplates.length > 0 && (
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'saved'
+              <span className={`rounded-full px-1.5 py-0.5 text-xs ${activeTab === 'saved'
                 ? darkMode ? 'bg-violet-500/15 text-violet-300' : 'bg-violet-50 text-violet-700'
                 : darkMode ? 'bg-white/5 text-slate-500' : 'bg-slate-200/70 text-slate-500'
                 }`}
@@ -443,7 +443,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
               ? 'Select a template, or pause over a card for 2 seconds to inspect it.'
               : 'Reuse or manage the looks you have saved.'}
           </p>
-          <span className={`shrink-0 text-[10px] font-medium uppercase tracking-[0.14em] ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+          <span className={`shrink-0 text-[11px] font-medium uppercase tracking-[0.14em] ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
             {activeCount} {activeCount === 1 ? 'style' : 'styles'}
           </span>
         </div>
@@ -497,7 +497,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-2">
             <Info className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${darkMode ? 'text-slate-500' : 'text-slate-400'}`} />
-            <p className={`text-[11px] leading-4 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+            <p className={`text-xs leading-4 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
               {selectedTitle
                 ? <><span className={`font-semibold ${darkMode ? 'text-slate-200' : 'text-slate-700'}`}>{selectedTitle}</span> will replace the current output settings.</>
                 : 'Select a saved template to continue.'}
@@ -529,7 +529,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
         >
           <div className="relative shrink-0 overflow-hidden border-b border-white/10">
             <TemplatePreview settings={expandedTemplate.settings} expanded />
-            <span className="absolute left-3 top-3 z-20 rounded-full border border-white/20 bg-slate-950/85 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm backdrop-blur-sm">
+            <span className="absolute left-3 top-3 z-20 rounded-full border border-white/20 bg-slate-950/85 px-2.5 py-1 text-xs font-semibold text-white shadow-sm backdrop-blur-sm">
               {getPlacementLabel(expandedTemplate.settings)}
             </span>
           </div>
@@ -542,7 +542,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
                 ? 'Your saved output style, ready to use again.'
                 : expandedTemplate.template.description}
             </p>
-            <div className={`mt-2 flex items-center gap-2 text-[10px] font-medium ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+            <div className={`mt-2 flex items-center gap-2 text-xs font-medium ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
               <span>{expandedTemplate.settings.fontStyle || 'Default font'}</span>
               <span aria-hidden="true">·</span>
               <span>{expandedTemplate.settings.fontSize || 48}px</span>
