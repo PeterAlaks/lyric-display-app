@@ -64,6 +64,26 @@ export function normalizeScheduleItem(raw, index = 0) {
   };
 }
 
+/**
+ * Gives one manual (untimed) item a duration, leaving every other item as it was.
+ * Returns null when there is nothing to do: an unknown id, an item that already has
+ * a duration, or a duration that is not positive.
+ */
+export function assignScheduleItemDuration(items, itemId, durationMs) {
+  const requestedMs = Number(durationMs);
+  if (!Array.isArray(items) || !Number.isFinite(requestedMs) || requestedMs <= 0) return null;
+  const index = items.findIndex((item) => item?.id === itemId);
+  if (index < 0 || isTimedScheduleItem(items[index])) return null;
+
+  const updated = [...items];
+  updated[index] = {
+    ...items[index],
+    timed: true,
+    durationMs: clamp(Math.round(requestedMs), 5 * MINUTE_MS, 1_000, MAX_ITEM_DURATION_MS),
+  };
+  return updated;
+}
+
 export function normalizeScheduleItems(rawItems = []) {
   if (!Array.isArray(rawItems)) return [];
 

@@ -10,6 +10,7 @@ import {
 } from '../src/hooks/useAutoFitText.js';
 import {
   MAX_TIMER_SETS,
+  applyScheduleItemDuration,
   getTimerDisplay,
   getTimerProgress,
   isTimerVisiblyActive,
@@ -533,4 +534,95 @@ test('timer flash modes: off, critical only (default), critical and after zero, 
   assert.equal(flash({ ...running, mode: 'countup', endTime: null }, early, 'always'), true);
   assert.equal(flash({ ...running, paused: true, status: 'paused', pausedRemainingMs: 60_000 }, early, 'always'), false);
   assert.equal(flash(idle, early, 'always'), false);
+});
+
+test('a manual flash pulses the display whatever it shows, independent of the flash mode', () => {
+  const startTime = 1_000_000;
+  const running = {
+    status: 'running',
+    running: true,
+    paused: false,
+    mode: 'countdown',
+    phase: 'timer',
+    durationMs: 600_000,
+    startTime,
+    endTime: startTime + 600_000,
+    warningMs: 60_000,
+    criticalMs: 30_000,
+    sets: [],
+  };
+  const paused = { ...running, status: 'paused', paused: true, endTime: null, pausedRemainingMs: 300_000 };
+  const idle = { status: 'idle', running: false, paused: false };
+  const finished = { ...running, status: 'finished', running: false, finished: true, endTime: null };
+  const now = startTime + 10_000;
+
+  assert.equal(normalizeTimerDisplaySettings({}).manualFlash, false);
+  assert.equal(normalizeTimerDisplaySettings({ manualFlash: 'yes' }).manualFlash, false);
+  assert.equal(normalizeTimerDisplaySettings({ manualFlash: true }).manualFlash, true);
+
+  for (const state of [running, paused, idle, finished]) {
+    for (const flashMode of ['off', 'critical', 'afterZero', 'always']) {
+      assert.equal(shouldFlashTimerDisplay(state, { flashMode, manualFlash: true }, now), true);
+    }
+  }
+  assert.equal(shouldFlashTimerDisplay(idle, { flashMode: 'always', manualFlash: false }, now), false);
+});
+
+test('giving the live manual schedule item a duration turns its count-up into a countdown from now', () => {
+  const startTime = 1_000_000;
+  const now = startTime + 4 * 60_000;
+  const sets = [
+    { id: 'welcome', label: 'Welcome', durationMs: 5 * 60_000 },
+    { id: 'sermon', label: 'Sermon', timed: false },
+    { id: 'offering', label: 'Offering', timed: false },
+  ];
+  const live = normalizeTimerState({
+    status: 'running',
+    running: true,
+    paused: false,
+    mode: 'countup',
+    phase: 'timer',
+    label: 'Sermon',
+    durationMs: 0,
+    startTime,
+    endTime: null,
+    sets,
+    activeSetIndex: 1,
+    revision: 7,
+  });
+
+  const timed = applyScheduleItemDuration(live, 'sermon', 30 * 60_000, now);
+  assert.equal(timed.mode, 'countdown');
+  assert.equal(timed.durationMs, 30 * 60_000);
+  assert.equal(timed.startTime, now);
+  assert.equal(timed.endTime, now + 30 * 60_000);
+  assert.equal(timed.running, true);
+  assert.equal(timed.activeSetIndex, 1);
+  assert.equal(timed.revision, 7);
+  assert.equal(timed.sets[1].timed, true);
+  assert.equal(timed.sets[1].durationMs, 30 * 60_000);
+  assert.equal(getTimerDisplay(timed, now), '30:00');
+
+  const pausedLive = { ...live, status: 'paused', paused: true, elapsedBeforePauseMs: 4 * 60_000 };
+  const timedWhilePaused = applyScheduleItemDuration(pausedLive, 'sermon', 10 * 60_000, now);
+  assert.equal(timedWhilePaused.mode, 'countdown');
+  assert.equal(timedWhilePaused.paused, true);
+  assert.equal(timedWhilePaused.endTime, null);
+  assert.equal(timedWhilePaused.elapsedBeforePauseMs, 0);
+  assert.equal(timedWhilePaused.pausedRemainingMs, 10 * 60_000);
+  assert.equal(getTimerDisplay(timedWhilePaused, now), '10:00');
+
+  const upcoming = applyScheduleItemDuration(live, 'offering', 5 * 60_000, now);
+  assert.equal(upcoming.mode, 'countup', 'an upcoming item leaves the live count-up alone');
+  assert.equal(upcoming.startTime, startTime);
+  assert.equal(upcoming.sets[2].durationMs, 5 * 60_000);
+
+  const duringTransition = { ...live, phase: 'indicator', mode: 'countdown', activeSetIndex: 0, endTime: now + 5_000 };
+  const nextDuringTransition = applyScheduleItemDuration(duringTransition, 'sermon', 20 * 60_000, now);
+  assert.equal(nextDuringTransition.phase, 'indicator');
+  assert.equal(nextDuringTransition.endTime, now + 5_000);
+  assert.equal(nextDuringTransition.sets[1].durationMs, 20 * 60_000);
+
+  assert.equal(applyScheduleItemDuration(live, 'welcome', 60_000, now), null);
+  assert.equal(applyScheduleItemDuration(live, 'missing', 60_000, now), null);
 });

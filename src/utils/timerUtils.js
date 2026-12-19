@@ -1,5 +1,6 @@
 import {
   MAX_SCHEDULE_ITEMS,
+  assignScheduleItemDuration,
   isTimedScheduleItem,
   normalizeDateOnly,
   normalizeScheduleItems,
@@ -69,6 +70,8 @@ export const DEFAULT_TIMER_DISPLAY = {
   stateTransitionAnimation: DEFAULT_APPEARANCE_TRANSITIONS.timerStateTransitionAnimation,
   stateTransitionDuration: DEFAULT_APPEARANCE_TRANSITIONS.timerStateTransitionDuration,
   flashMode: 'critical',
+  // The operator's quick "flash now" toggle: pulses whatever the display shows, timer or clock.
+  manualFlash: false,
 };
 
 export const TIMER_FLASH_MODES = ['off', 'critical', 'afterZero', 'always'];
@@ -110,6 +113,7 @@ export const normalizeTimerDisplaySettings = (raw) => {
       DEFAULT_TIMER_DISPLAY.stateTransitionDuration
     ),
     flashMode: normalizeTimerFlashMode(settings.flashMode),
+    manualFlash: settings.manualFlash === true,
   };
 };
 
@@ -444,11 +448,13 @@ export const getTimerIntensity = (timerState, now = Date.now()) => {
 };
 
 /**
- * Whether the time display should pulse. 'critical' (the default) pulses inside the
- * critical window, 'afterZero' also keeps pulsing once time has run out until the timer
- * is reset, and 'always' pulses for as long as a timer runs.
+ * Whether the time display should pulse. A manual flash pulses whatever is showing, timer or
+ * clock. Otherwise the flash mode decides: 'critical' (the default) pulses inside the critical
+ * window, 'afterZero' also keeps pulsing once time has run out until the timer is reset, and
+ * 'always' pulses for as long as a timer runs.
  */
 export const shouldFlashTimerDisplay = (timerState, display = {}, now = Date.now()) => {
+  if (display?.manualFlash === true) return true;
   const flashMode = normalizeTimerFlashMode(display?.flashMode);
   if (flashMode === 'off') return false;
   const state = normalizeTimerState(timerState);
@@ -462,6 +468,50 @@ export const shouldFlashTimerDisplay = (timerState, display = {}, now = Date.now
   if (!state.running || state.mode === 'countup') return false;
   const remainingMs = getRemainingMs(state, now);
   return Number.isFinite(remainingMs) && remainingMs <= 0;
+};
+
+/**
+ * Gives a manual schedule item a duration during a run. When it is the item on screen, its
+ * count-up becomes a countdown of the full duration from now (or from resume, when paused);
+ * any other item just carries the duration for when it starts. Returns null when the item is
+ * unknown or already timed.
+ */
+export const applyScheduleItemDuration = (timerState, itemId, durationMs, now = Date.now()) => {
+  const state = normalizeTimerState(timerState);
+  const sets = assignScheduleItemDuration(state.sets, itemId, durationMs);
+  if (!sets) return null;
+
+  const index = sets.findIndex((item) => item.id === itemId);
+  const isOnScreen = (state.running || state.paused)
+    && state.phase === 'timer'
+    && index === state.activeSetIndex;
+  if (!isOnScreen) return { ...state, sets };
+
+  const itemDurationMs = sets[index].durationMs;
+  const countdown = {
+    ...state,
+    sets,
+    mode: 'countdown',
+    durationMs: itemDurationMs,
+    targetTime: null,
+    elapsedBeforePauseMs: 0,
+    overrunStartedAt: null,
+  };
+  if (state.paused) {
+    return {
+      ...countdown,
+      endTime: null,
+      pausedRemainingMs: itemDurationMs,
+      remaining: formatDuration(itemDurationMs, state.display?.format || 'auto'),
+    };
+  }
+  return {
+    ...countdown,
+    startTime: now,
+    endTime: now + itemDurationMs,
+    pausedRemainingMs: null,
+    remaining: null,
+  };
 };
 
 export const getTimerProgress = (timerState, now = Date.now()) => {

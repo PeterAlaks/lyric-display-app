@@ -111,6 +111,12 @@
   }
 }
 
+/* Time display flash, shared by the projected display and the Timer Control preview. */
+@keyframes timerPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
 @keyframes tooltip-fade-in {
   from {
     opacity: 0;

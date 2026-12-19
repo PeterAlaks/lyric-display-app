@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AppWindowMac,
   CalendarClock,
+  ClockPlus,
   CloudDownload,
   MonitorUp,
   Pause,
@@ -14,9 +15,11 @@ import {
   Square,
   Timer,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -66,6 +69,8 @@ const TimerControlLayout = ({
   scheduleSourceStatus,
   handleClearSchedule,
   handleTimingAlertsChange,
+  handleSetScheduleItemDuration,
+  handleToggleManualFlash,
   mode,
   durationMinutes,
   targetTime,
@@ -230,6 +235,9 @@ const TimerControlLayout = ({
                 handleOpenScheduleCreator={handleOpenScheduleCreator}
                 handleClearSchedule={handleClearSchedule}
                 handleTimingAlertsChange={handleTimingAlertsChange}
+                handleSetScheduleItemDuration={handleSetScheduleItemDuration}
+                activeSetIndex={timerState.activeSetIndex}
+                activePhase={timerState.phase}
                 setTimerControlSettings={setTimerControlSettings}
                 applyTimerControlSettings={applyTimerControlSettings}
               />
@@ -248,6 +256,8 @@ const TimerControlLayout = ({
               canStartTimer={canStartTimer}
               handleStart={handleStart}
               handleStop={handleStop}
+              manualFlash={Boolean(displaySettings.manualFlash)}
+              handleToggleManualFlash={handleToggleManualFlash}
               outlineButtonClass={outlineButtonClass}
             />
           </section>
@@ -378,12 +388,22 @@ const ScheduleControls = ({
   handleOpenScheduleCreator,
   handleClearSchedule,
   handleTimingAlertsChange,
+  handleSetScheduleItemDuration,
+  activeSetIndex,
+  activePhase,
   setTimerControlSettings,
   applyTimerControlSettings,
 }) => {
   const { mutedText, inputClass, outlineButtonClass, surfaceClass } = theme;
   const timedCount = scheduleItems.filter(isTimedScheduleItem).length;
   const scheduleControlsDisabled = scheduleItems.length === 0 || (activeTimerUsesSets && !liveControlReady);
+  // During a run only the item on screen and those still to come can take a duration.
+  const liveItemId = activeTimerUsesSets && activePhase === 'timer' ? scheduleItems[activeSetIndex]?.id : null;
+  const manualItems = scheduleItems.filter((item, index) => !isTimedScheduleItem(item) && (
+    !activeTimerUsesSets
+    || index > activeSetIndex
+    || item.id === liveItemId
+  ));
   return (
     <>
       <div className="flex items-start justify-between gap-3">
@@ -405,6 +425,14 @@ const ScheduleControls = ({
           {scheduleItems.length > 0 ? <PencilLine className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
           {scheduleItems.length > 0 ? (activeTimerUsesSets ? 'Edit running schedule' : 'Edit schedule') : 'Create schedule'}
         </Button>
+        <ManualItemDurationsButton
+          darkMode={darkMode}
+          theme={theme}
+          items={manualItems}
+          liveItemId={liveItemId}
+          disabled={activeTimerUsesSets && !liveControlReady}
+          onSetDuration={handleSetScheduleItemDuration}
+        />
         {hasSavedSchedule && (
           <Tooltip content="Clear saved schedule" side="bottom">
             <Button variant="outline" size="icon" className={`h-8 w-8 ${outlineButtonClass}`} onClick={handleClearSchedule} aria-label="Clear saved schedule">
@@ -491,7 +519,108 @@ const ScheduleControls = ({
   );
 };
 
-const TimerTransport = ({ useSets, active, activeTimerUsesSets, liveControlReady, timerState, actions, canStartTimer, handleStart, handleStop, outlineButtonClass }) => (
+const QUICK_ITEM_MINUTES = [5, 10, 15, 30];
+
+// Gives a manual item a duration from a popover, so the operator does not reopen the editor.
+const ManualItemDurationsButton = ({ darkMode, theme, items, liveItemId, disabled, onSetDuration }) => {
+  const { mutedText, inputClass, outlineButtonClass, subtleButtonClass } = theme;
+  const [draftMinutes, setDraftMinutes] = React.useState({});
+  if (items.length === 0) return null;
+
+  const setDuration = (itemId, minutes) => {
+    if (!(Number(minutes) > 0)) return;
+    if (onSetDuration(itemId, Number(minutes))) {
+      setDraftMinutes(({ [itemId]: _applied, ...rest }) => rest);
+    }
+  };
+  const liveItemIsManual = items.some((item) => item.id === liveItemId);
+  const label = `${items.length} ${items.length === 1 ? 'item has' : 'items have'} no duration`;
+
+  return (
+    <Popover>
+      <Tooltip content={`${label}. Add one without opening the editor.`} side="bottom">
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="icon" className={`relative h-8 w-8 ${outlineButtonClass}`} aria-label={label}>
+            <ClockPlus className="h-3.5 w-3.5" />
+            <span
+              className={`absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[8px] font-bold leading-none text-white ${liveItemIsManual ? 'bg-emerald-500' : 'bg-blue-500'}`}
+              aria-hidden="true"
+            >
+              {items.length}
+            </span>
+          </Button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        className={`z-1600 w-72 rounded-xl p-0 shadow-xl ${darkMode ? 'border-gray-700 bg-gray-900 text-gray-100' : 'border-gray-200 bg-white text-gray-900'}`}
+      >
+        <div className={`border-b px-3 py-2.5 ${theme.dividerClass}`}>
+          <p className="text-[11px] font-semibold">Add a duration</p>
+          <p className={`mt-0.5 text-[10px] ${mutedText}`}>Minutes turn a manual item into a countdown.</p>
+        </div>
+        <ul className="max-h-80 space-y-2.5 overflow-y-auto p-3">
+          {items.map((item) => {
+            const minutes = draftMinutes[item.id] ?? '';
+            const isLive = item.id === liveItemId;
+            return (
+              <li key={item.id} className="space-y-1.5">
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(event) => { event.preventDefault(); setDuration(item.id, minutes); }}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[11px] font-medium" title={item.label}>{item.label}</span>
+                    {isLive && <span className="block text-[9px] font-semibold text-emerald-500">On screen · counts down from now</span>}
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    inputMode="decimal"
+                    placeholder="min"
+                    aria-label={`Minutes for ${item.label}`}
+                    value={minutes}
+                    disabled={disabled}
+                    onChange={(event) => setDraftMinutes((current) => ({ ...current, [item.id]: event.target.value }))}
+                    className={`h-7 w-14 ${inputClass}`}
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled || !(Number(minutes) > 0)}
+                    className={`h-7 px-2 text-[11px] ${outlineButtonClass}`}
+                  >
+                    Set
+                  </Button>
+                </form>
+                {isLive && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {QUICK_ITEM_MINUTES.map((quickMinutes) => (
+                      <button
+                        key={quickMinutes}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setDuration(item.id, quickMinutes)}
+                        className={`h-6 rounded text-[10px] font-medium transition-colors ${subtleButtonClass}`}
+                      >
+                        {quickMinutes}m
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+const TimerTransport = ({ useSets, active, activeTimerUsesSets, liveControlReady, timerState, actions, canStartTimer, handleStart, handleStop, manualFlash, handleToggleManualFlash, outlineButtonClass }) => (
   <div className="mt-3 space-y-3">
     <div className="grid grid-cols-2 gap-2">
       {!timerState.running ? (
@@ -528,6 +657,16 @@ const TimerTransport = ({ useSets, active, activeTimerUsesSets, liveControlReady
         </Button>
       </div>
     )}
+    <Tooltip content="Pulse the time display now, whether it shows a timer or the clock" side="bottom">
+      <Button
+        variant={manualFlash ? 'default' : 'outline'}
+        aria-pressed={manualFlash}
+        onClick={handleToggleManualFlash}
+        className={`w-full text-[11px] ${manualFlash ? 'bg-amber-500 text-white hover:bg-amber-600' : outlineButtonClass}`}
+      >
+        <Zap className="h-4 w-4" />{manualFlash ? 'Stop flashing' : 'Flash display'}
+      </Button>
+    </Tooltip>
   </div>
 );
 

@@ -8,6 +8,7 @@ import useScheduleImports from '../hooks/useScheduleImports';
 import {
   DEFAULT_TIMER_CONTROL_SETTINGS,
   DEFAULT_TIMER_DISPLAY,
+  applyScheduleItemDuration,
   formatGlobalClock,
   getRemainingMs,
   getTimerDisplay,
@@ -16,6 +17,7 @@ import {
   minutesToMs,
   normalizeTimerControlSettings,
   secondsToMs,
+  shouldFlashTimerDisplay,
   shouldShowGlobalClockDuringPause,
   splitClockPeriod,
 } from '../utils/timerUtils';
@@ -37,7 +39,9 @@ import { createTimerRenderClock } from '../utils/timerRenderClock.js';
 import TimerControlLayout from './TimerControlLayout';
 import { isCommandFocusProtected } from '../../shared/commandSafetyPolicy.js';
 import {
+  assignScheduleItemDuration,
   calculateScheduleProjection,
+  formatScheduleDurationSummary,
   normalizeScheduleDocument,
   resolveScheduleOccurrence,
   resolveScheduleTime,
@@ -132,6 +136,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
   const displayValue = React.useMemo(() => getTimerDisplay(timerState, now), [timerState, now]);
   const intensity = React.useMemo(() => getTimerIntensity(timerState, now), [timerState, now]);
   const progress = React.useMemo(() => getTimerProgress(timerState, now), [timerState, now]);
+  const flashing = shouldFlashTimerDisplay(timerState, displaySettings, now);
   const accent = intensity === 'critical' ? '#EF4444' : intensity === 'warning' ? '#F59E0B' : displaySettings.accentColor;
   const globalClockValue = React.useMemo(() => formatGlobalClock(now, {
     clockHour12: displaySettings.clockHour12,
@@ -209,6 +214,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
               fontVariantNumeric: 'tabular-nums',
               fontFeatureSettings: '"tnum" 1, "lnum" 1',
               whiteSpace: 'nowrap',
+              animation: flashing ? 'timerPulse 1s infinite' : 'none',
             }}
           >
             {previewValue}
@@ -848,8 +854,8 @@ const TimerControlModule = () => {
     commitTimerState,
   ]);
 
-  const handleStop = React.useCallback(() => {
-    if (!liveControlReady) return;
+  const stopTimerNow = React.useCallback(() => {
+    if (!liveControlReadyRef.current) return;
     const current = latestTimerStateRef.current;
     const runtimeSchedule = Array.isArray(current.sets) ? current.sets : [];
     if ((current.running || current.paused)
@@ -888,8 +894,42 @@ const TimerControlModule = () => {
     scheduleTitle,
     setTimerControlSettings,
     sets.length,
-    liveControlReady,
   ]);
+
+  // A schedule run is the service's running order, so stopping one is confirmed first; a
+  // one-off timer still stops at once.
+  const handleStop = React.useCallback(async () => {
+    if (!liveControlReady) return;
+    const current = latestTimerStateRef.current;
+    const runningSchedule = (current.running || current.paused)
+      && Array.isArray(current.sets)
+      && current.sets.length > 0;
+    if (!runningSchedule) {
+      stopTimerNow();
+      return;
+    }
+
+    const runId = current.scheduleRunId;
+    const itemIndex = Math.min(current.sets.length - 1, Math.max(0, current.activeSetIndex));
+    const itemLabel = current.sets[itemIndex]?.label;
+    const result = await showModal({
+      title: 'Stop schedule?',
+      description: `${current.scheduleTitle || 'The schedule'} is on item ${itemIndex + 1} of ${current.sets.length}${itemLabel ? ` (${itemLabel})` : ''}. Stopping ends this run and the time display goes back to idle. Starting the schedule again begins a new run.`,
+      variant: 'warn',
+      size: 'xs',
+      dedupeKey: 'stop-running-schedule',
+      // Space is the timer's play/pause key, so the safe choice holds focus.
+      actions: [
+        { label: 'Keep running', value: 'cancel', variant: 'outline', autoFocus: true },
+        { label: 'Stop schedule', value: 'stop', variant: 'destructive' },
+      ],
+    });
+    if (result !== 'stop') return;
+
+    const latest = latestTimerStateRef.current;
+    if (!(latest.running || latest.paused) || latest.scheduleRunId !== runId) return;
+    stopTimerNow();
+  }, [liveControlReady, showModal, stopTimerNow]);
 
   const toggleTimerPlayback = React.useCallback(() => {
     if (!liveControlReady) return;
@@ -970,8 +1010,10 @@ const TimerControlModule = () => {
               draftDisplaySettings.stateTransitionDuration,
               DEFAULT_TIMER_DISPLAY.stateTransitionDuration
             );
+            // The quick flash toggle lives on the main screen; saving here never changes it.
+            const { manualFlash: _manualFlash, ...savedDisplaySettings } = draftDisplaySettings;
             applyTimerDisplaySettings({
-              ...draftDisplaySettings,
+              ...savedDisplaySettings,
               stateTransitionAnimation,
               stateTransitionDuration,
             });
@@ -996,6 +1038,41 @@ const TimerControlModule = () => {
       },
     });
   }, [applyTimerDisplaySettings, displaySettings, showModal]);
+
+  const handleToggleManualFlash = React.useCallback(() => {
+    applyTimerDisplaySettings({ manualFlash: !latestDisplaySettingsRef.current?.manualFlash });
+  }, [applyTimerDisplaySettings]);
+
+  const handleSetScheduleItemDuration = React.useCallback((itemId, minutes) => {
+    const durationMs = minutesToMs(minutes);
+    if (durationMs <= 0) return false;
+
+    const current = latestTimerStateRef.current;
+    const liveSchedule = (current.running || current.paused)
+      && Array.isArray(current.sets)
+      && current.sets.length > 0;
+    if (liveSchedule && !liveControlReady) return false;
+
+    const liveState = liveSchedule ? applyScheduleItemDuration(current, itemId, durationMs) : null;
+    const savedItems = scheduleClearedDuringRunRef.current
+      ? null
+      : assignScheduleItemDuration(latestControlSettingsRef.current?.sets, itemId, durationMs);
+    if (!liveState && !savedItems) return false;
+
+    if (liveState) commitTimerState(liveState);
+    if (savedItems) setTimerControlSettings({ sets: savedItems });
+
+    const item = (liveState?.sets || savedItems).find((entry) => entry.id === itemId);
+    const startedCountdown = Boolean(liveState && liveState.mode !== current.mode);
+    showToast({
+      title: `${item?.label || 'Item'} set to ${formatScheduleDurationSummary(item?.durationMs)}`,
+      message: startedCountdown
+        ? (current.paused ? 'Its countdown starts when you resume.' : 'Its countdown starts now.')
+        : undefined,
+      variant: 'success',
+    });
+    return true;
+  }, [commitTimerState, liveControlReady, setTimerControlSettings, showToast]);
 
   const handleControlViewChange = React.useCallback((nextView) => {
     setTimerControlSettings({ useSets: nextView === 'schedule' });
@@ -1248,6 +1325,8 @@ const TimerControlModule = () => {
       scheduleSourceStatus={sourceStatus}
       handleClearSchedule={handleClearSchedule}
       handleTimingAlertsChange={handleTimingAlertsChange}
+      handleSetScheduleItemDuration={handleSetScheduleItemDuration}
+      handleToggleManualFlash={handleToggleManualFlash}
       mode={mode}
       durationMinutes={durationMinutes}
       targetTime={targetTime}

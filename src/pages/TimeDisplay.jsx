@@ -375,13 +375,6 @@ export function TimeOutputFrame({
           viewport={viewport}
         />
       </AnimatePresence>
-
-      <style>{`
-        @keyframes timerPulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.5; }
-        }
-      `}</style>
     </div>
   );
 }

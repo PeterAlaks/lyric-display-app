@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  assignScheduleItemDuration,
   buildScheduleTimeline,
   decodeScheduleLink,
   describeScheduleSourceCheck,
@@ -346,6 +347,26 @@ test('schedule projections normalize fractional active indexes to an existing it
 
   assert.equal(projection.remainingItemCount, 2);
   assert.equal(projection.knownRemainingMs, 90_000);
+});
+
+test('manual schedule items can be given a duration without touching the rest of the schedule', () => {
+  const items = normalizeScheduleDocument({
+    items: [
+      { id: 'welcome', label: 'Welcome', durationMs: 5 * 60_000 },
+      { id: 'sermon', label: 'Sermon', timed: false, notes: 'Pastor' },
+    ],
+  }).items;
+
+  const updated = assignScheduleItemDuration(items, 'sermon', 30 * 60_000);
+  assert.deepEqual(updated[1], { ...items[1], timed: true, durationMs: 30 * 60_000 });
+  assert.equal(updated[0], items[0]);
+  assert.equal(items[1].timed, false, 'the original list is not mutated');
+
+  assert.equal(assignScheduleItemDuration(items, 'welcome', 10 * 60_000), null, 'timed items keep their own duration controls');
+  assert.equal(assignScheduleItemDuration(items, 'missing', 10 * 60_000), null);
+  assert.equal(assignScheduleItemDuration(items, 'sermon', 0), null);
+  assert.equal(assignScheduleItemDuration(items, 'sermon', Number.NaN), null);
+  assert.equal(assignScheduleItemDuration(items, 'sermon', 48 * 60 * 60_000)[1].durationMs, 24 * 60 * 60_000);
 });
 
 test('schedule duration summaries keep fractional minutes instead of rounding them up', () => {
