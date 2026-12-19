@@ -1,5 +1,6 @@
 import { ipcMain, BrowserWindow } from 'electron';
 import * as displayManager from '../displayManager.js';
+import { planProjection } from '../../shared/outputRegistry.js';
 
 const resolveOutputRoute = (outputKey) => {
   if (outputKey === 'lyric-video-studio') return '/lyric-video-live-output';
@@ -49,11 +50,23 @@ const normalizeDisplayId = (value) => {
   return Number.isNaN(numeric) ? value : numeric;
 };
 
-const getProjectionLocationKey = (projection) => {
-  if (!projection) return null;
-  if (projection.targetType === 'desktop') return 'desktop';
-  if (projection.displayId === null || typeof projection.displayId === 'undefined') return null;
-  return `display:${String(projection.displayId)}`;
+const normalizeWindowId = (value) => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+// Display assignments are per screen, so an output shown on several screens keeps the others.
+const releaseDisplayAssignment = (displayId, outputKey) => {
+  if (displayId === null || typeof displayId === 'undefined') return false;
+  const assignment = displayManager.getDisplayAssignment(displayId);
+  if (!assignment || (outputKey && assignment.outputKey !== outputKey)) return false;
+  displayManager.removeDisplayAssignment(displayId);
+  return true;
+};
+
+const releaseLocationAssignment = (locationKey, outputKey) => {
+  if (typeof locationKey !== 'string' || !locationKey.startsWith('display:')) return false;
+  return releaseDisplayAssignment(locationKey.slice('display:'.length), outputKey);
 };
 
 const waitForProjectionWindowClosed = async (win) => {
@@ -95,8 +108,9 @@ const stopProjectionForWindow = async (win, reason = 'unknown') => {
 
   try {
     const outputKey = resolveOutputKeyFromUrl(win.webContents.getURL());
-    if (outputKey) {
-      displayManager.removeAssignmentsByOutput(outputKey);
+    const display = displayManager.getWindowDisplay(win);
+    if (outputKey && display && !display.primary) {
+      releaseDisplayAssignment(display.id, outputKey);
     }
 
     await waitForProjectionWindowClosed(win);
@@ -343,11 +357,8 @@ export const openTimerControlWindow = async () => {
     }
   }
 
+  // Sized from the display it opens on (see getWindowSizeProfile).
   createWindow('/timer-control', {
-    width: 1200,
-    height: 760,
-    minWidth: 1100,
-    minHeight: 620,
     title: 'LyricDisplay Timer',
   });
   return { success: true, route: '/timer-control', reused: false };
@@ -371,10 +382,6 @@ const openObsSourceCreatorWindow = async () => {
   }
 
   createWindow('/obs-setup', {
-    width: 1100,
-    height: 700,
-    minWidth: 1100,
-    minHeight: 560,
     title: 'LyricDisplay OBS Source Creator',
   });
   return { success: true, route: '/obs-setup', reused: false };
@@ -425,36 +432,29 @@ export function registerDisplayHandlers({ getMainWindow }) {
       const targetLocationKey = targetType === 'desktop'
         ? 'desktop'
         : `display:${String(displayId)}`;
-      const currentProjections = collectProjectionState();
-      const conflictingProjection = currentProjections.find((entry) => (
-        entry.outputKey !== outputKey && getProjectionLocationKey(entry) === targetLocationKey
-      )) || null;
+      const plan = planProjection(collectProjectionState(), {
+        outputKey,
+        locationKey: targetLocationKey,
+        moveFromWindowId: normalizeWindowId(payload?.moveFromWindowId),
+      });
 
-      if (conflictingProjection?.outputKey) {
-        await closeProjectionWindowsByOutput(conflictingProjection.outputKey);
-        displayManager.removeAssignmentsByOutput(conflictingProjection.outputKey);
-      }
+      // A screen shows one output at a time; only the window on the target screen is replaced.
+      await Promise.all(plan.displacedWindowIds.map((windowId) => (
+        waitForProjectionWindowClosed(BrowserWindow.fromId(windowId))
+      )));
 
-      const windows = BrowserWindow.getAllWindows();
-      let projectionWindow = null;
-
-      for (const win of windows) {
+      // The output's ordinary (non-projected) window gives way to the projection.
+      for (const win of BrowserWindow.getAllWindows()) {
         if (!win || win.isDestroyed()) continue;
         try {
           const url = win.webContents.getURL();
-          const winOutputKey = resolveOutputKeyFromUrl(url);
-          if (winOutputKey !== outputKey) continue;
-
-          if (isProjectionUrl(url)) {
-            projectionWindow = win;
-          } else {
-            win.close();
-          }
+          if (resolveOutputKeyFromUrl(url) === outputKey && !isProjectionUrl(url)) win.close();
         } catch (err) {
           console.warn('[IPC] Error checking window URL:', err);
         }
       }
 
+      let projectionWindow = plan.reuseWindowId !== null ? BrowserWindow.fromId(plan.reuseWindowId) : null;
       if (!projectionWindow || projectionWindow.isDestroyed()) {
         projectionWindow = createWindow(projectionRoute, {
           projection: true,
@@ -462,14 +462,12 @@ export function registerDisplayHandlers({ getMainWindow }) {
           projectionFocusable: keyboardFocusable,
           deferShow: true,
         });
-      } else if (!isProjectionUrl(projectionWindow.webContents.getURL())) {
-        projectionWindow.loadURL(projectionWindow.webContents.getURL().replace(route, projectionRoute));
       }
 
       await waitForWindowLoad(projectionWindow);
       applyProjectionWindowBehavior(projectionWindow, { keyboardFocusable, coverShell });
 
-      displayManager.removeAssignmentsByOutput(outputKey);
+      releaseLocationAssignment(plan.releasedLocationKey, outputKey);
 
       if (targetType === 'display') {
         const moved = displayManager.moveWindowToDisplay(projectionWindow, displayId, true);
@@ -513,7 +511,8 @@ export function registerDisplayHandlers({ getMainWindow }) {
         outputKey,
         targetType,
         displayId: currentDisplay?.id ?? null,
-        displacedOutputKey: conflictingProjection?.outputKey || null,
+        windowId: projectionWindow.id,
+        displacedOutputKey: plan.displacedOutputKeys[0] || null,
       };
     } catch (error) {
       console.error('Error projecting output:', error);
@@ -527,6 +526,18 @@ export function registerDisplayHandlers({ getMainWindow }) {
       const route = resolveOutputRoute(outputKey);
       if (!route) {
         return { success: false, error: 'Invalid output key' };
+      }
+
+      // With a window id only that screen is turned off; otherwise every screen showing the output.
+      const windowId = normalizeWindowId(payload?.windowId);
+      if (windowId !== null) {
+        const win = BrowserWindow.fromId(windowId);
+        const url = win && !win.isDestroyed() ? win.webContents.getURL() : '';
+        if (!url || !isProjectionUrl(url) || resolveOutputKeyFromUrl(url) !== outputKey) {
+          return { success: true, closed: false, closedCount: 0, removedAssignments: 0 };
+        }
+        const closed = await stopProjectionForWindow(win, 'stop-request');
+        return { success: true, closed, closedCount: closed ? 1 : 0 };
       }
 
       const removedAssignments = displayManager.removeAssignmentsByOutput(outputKey);

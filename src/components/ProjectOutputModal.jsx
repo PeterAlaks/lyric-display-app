@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, LayoutGrid, Monitor, MonitorUp, Network, Power, Tv2, PictureInPicture2, Loader2, Timer } from 'lucide-react';
+import { LayoutGrid, MonitorUp, Network, Power, Tv2, PictureInPicture2, Loader2, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SettingsGroup, SettingsNotice } from '@/components/ui/settings-group';
 import useToast from '@/hooks/useToast';
 import useLyricsStore from '@/context/LyricsStore';
 import { formatOutputLabel } from '@/utils/outputLabels';
@@ -13,6 +14,18 @@ import {
 } from '../../shared/outputRegistry.js';
 
 const DESKTOP_TARGET = 'desktop';
+
+const displayResolution = (display) => {
+  const width = display?.bounds?.width;
+  const height = display?.bounds?.height;
+  return width && height ? `${width} × ${height}` : null;
+};
+
+const displayAspectRatio = (display) => {
+  const width = display?.bounds?.width;
+  const height = display?.bounds?.height;
+  return width && height ? `${width} / ${height}` : '16 / 9';
+};
 
 const toDisplayId = (value) => {
   if (value === null || typeof value === 'undefined') return null;
@@ -42,6 +55,10 @@ const projectionTargetLabel = (projection) => {
   return projection.displayName || 'External Display';
 };
 
+const projectionKey = (projection) => (
+  `${projection?.outputKey}-${projection?.windowId ?? projection?.displayId ?? projection?.targetType}`
+);
+
 const outputHint = (value, option = {}) => {
   if (option.hint) return option.hint;
   if (value === 'lyric-video-studio') return 'Live studio preview';
@@ -61,28 +78,143 @@ const outputIcon = (value) => {
   return Tv2;
 };
 
-/* ─── Section header ──────────────────────────────────────── */
-function SectionHeader({ icon: Icon, label, aside, darkMode }) {
+const mutedText = (d) => (d ? 'text-gray-400' : 'text-gray-500');
+const strongText = (d) => (d ? 'text-gray-100' : 'text-gray-900');
+
+/* ─── Source row (left rail) ──────────────────────────────── */
+function SourceRow({ selected, onClick, icon: Icon, label, description, live, darkMode }) {
   const d = darkMode;
   return (
-    <div className={cn(
-      'sticky top-0 z-10 flex items-center gap-1.5 border-b px-3 py-2.5',
-      d ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-100'
-    )}>
-      <Icon className={cn('h-3.5 w-3.5', d ? 'text-gray-500' : 'text-gray-400')} />
-      <span className={cn('text-[10px] font-semibold uppercase tracking-widest', d ? 'text-gray-400' : 'text-gray-500')}>{label}</span>
-      {aside && <div className="ml-auto">{aside}</div>}
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={cn(
+        'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50',
+        selected
+          ? (d ? 'bg-white/[0.08]' : 'bg-black/[0.05]')
+          : (d ? 'hover:bg-white/[0.04]' : 'hover:bg-black/[0.03]')
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors',
+          selected
+            ? (d ? 'border-blue-400/50 text-blue-300' : 'border-blue-500/50 text-blue-600')
+            : (d ? 'border-white/10 text-gray-400' : 'border-black/10 text-gray-500')
+        )}
+      >
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={cn('block truncate text-sm font-medium leading-5', strongText(d))}>{label}</span>
+        <span className={cn('block truncate text-[13px] leading-5', live ? (d ? 'text-emerald-400' : 'text-emerald-700') : mutedText(d))}>
+          {description}
+        </span>
+      </span>
+      {live && <span aria-label="Live" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />}
+    </button>
+  );
+}
+
+function SourceSection({ title, darkMode, children }) {
+  return (
+    <div className="space-y-1">
+      <div className={cn('px-2.5 pb-1 pt-2 text-xs font-medium', mutedText(darkMode))}>{title}</div>
+      {children}
     </div>
   );
 }
 
-/* ─── Live badge ──────────────────────────────────────────── */
-function LiveBadge() {
+/* ─── Destination screen tile ─────────────────────────────── */
+function ScreenTile({
+  selected,
+  onClick,
+  name,
+  detail,
+  aspectRatio,
+  occupantLabel,
+  occupantIsSelectedOutput,
+  selectedOutputLabel,
+  darkMode,
+}) {
+  const d = darkMode;
+  let screen;
+  if (occupantLabel && occupantIsSelectedOutput) {
+    screen = (
+      <>
+        <span className="text-sm font-semibold text-gray-100">{occupantLabel}</span>
+        <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          Live
+        </span>
+      </>
+    );
+  } else if (selected && occupantLabel) {
+    screen = (
+      <>
+        <span className="text-sm font-medium text-gray-500 line-through">{occupantLabel}</span>
+        <span className="mt-1 text-xs font-medium text-amber-300">Replace with {selectedOutputLabel}</span>
+      </>
+    );
+  } else if (selected) {
+    screen = (
+      <>
+        <span className="text-sm font-semibold text-blue-300">{selectedOutputLabel}</span>
+        <span className="mt-1 text-xs text-gray-400">will show here</span>
+      </>
+    );
+  } else if (occupantLabel) {
+    screen = (
+      <>
+        <span className="text-sm font-semibold text-gray-200">{occupantLabel}</span>
+        <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          Live
+        </span>
+      </>
+    );
+  } else {
+    screen = <span className="text-xs text-gray-500">Nothing showing</span>;
+  }
+
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-500 ring-1 ring-inset ring-emerald-500/25">
-      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-      Live
-    </span>
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className="group block w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:ring-offset-4 focus-visible:ring-offset-transparent"
+    >
+      {/* The screen itself is always dark, like a powered display. */}
+      <span
+        className={cn(
+          'relative flex w-full flex-col items-center justify-center rounded-lg border-2 bg-[#0e0e10] px-3 text-center transition-colors',
+          selected
+            ? 'border-blue-500'
+            : (d ? 'border-white/10 group-hover:border-white/25' : 'border-black/15 group-hover:border-black/30')
+        )}
+        style={{ aspectRatio }}
+      >
+        {screen}
+      </span>
+      <span aria-hidden="true" className={cn('mx-auto block h-1.5 w-12 rounded-b-md', d ? 'bg-white/10' : 'bg-black/10')} />
+      <span className="mt-2 flex items-start gap-2">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+            selected ? 'border-blue-500 bg-blue-500' : (d ? 'border-white/25' : 'border-black/25')
+          )}
+        >
+          {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={cn('block truncate text-sm font-medium leading-5', strongText(d))}>{name}</span>
+          <span className={cn('block truncate text-[13px] leading-5', mutedText(d))}>{detail}</span>
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -120,10 +252,12 @@ const ProjectOutputModal = ({
   const [selectedOutput, setSelectedOutput] = React.useState(initialOutputKey || outputOptions[0]?.value || 'output1');
   const [selectedTarget, setSelectedTarget] = React.useState(DESKTOP_TARGET);
   const [externalDisplays, setExternalDisplays] = React.useState([]);
+  const [primaryDisplay, setPrimaryDisplay] = React.useState(null);
   const [projections, setProjections] = React.useState([]);
   const [loadingState, setLoadingState] = React.useState(false);
   const [isProjecting, setIsProjecting] = React.useState(false);
-  const [stoppingOutputKey, setStoppingOutputKey] = React.useState(null);
+  const [stoppingKey, setStoppingKey] = React.useState(null);
+  const [hasLoadedProjections, setHasLoadedProjections] = React.useState(false);
 
   React.useEffect(() => {
     if (!outputOptions.some((o) => o.value === selectedOutput)) {
@@ -131,7 +265,7 @@ const ProjectOutputModal = ({
     }
   }, [outputOptions, selectedOutput]);
 
-  const loadProjectionState = React.useCallback(async ({ excludedOutputKeys = [] } = {}) => {
+  const loadProjectionState = React.useCallback(async ({ excludedWindowIds = [] } = {}) => {
     if (!window?.electronAPI?.display) return;
     setLoadingState(true);
     try {
@@ -140,11 +274,13 @@ const ProjectOutputModal = ({
       const externals = Array.isArray(result.externalDisplays)
         ? result.externalDisplays
         : (Array.isArray(result.displays) ? result.displays.filter((d) => !d.primary) : []);
-      const excluded = new Set(excludedOutputKeys);
+      const excluded = new Set(excludedWindowIds);
       const nextProjections = (Array.isArray(result.projections) ? result.projections : [])
-        .filter((e) => e?.outputKey && !excluded.has(e.outputKey));
+        .filter((e) => e?.outputKey && !excluded.has(e.windowId));
       setExternalDisplays(externals);
+      setPrimaryDisplay(Array.isArray(result.displays) ? (result.displays.find((d) => d.primary) || null) : null);
       setProjections(nextProjections);
+      setHasLoadedProjections(true);
       return { projections: nextProjections, externalDisplays: externals };
     } catch (err) {
       console.warn('Failed to load projection state:', err);
@@ -204,26 +340,42 @@ const ProjectOutputModal = ({
     setSelectedTarget(String(preferredDisplayId));
   }, [preferredDisplayId, externalDisplays]);
 
-  const activeProjection = React.useMemo(
-    () => projections.find((e) => e.outputKey === selectedOutput) || null,
+  const outputProjections = React.useMemo(
+    () => projections.filter((e) => e?.outputKey === selectedOutput),
     [projections, selectedOutput]
   );
 
+  // Jump to a screen the output is live on when it is picked, but not on every refresh, which
+  // would undo a screen the operator has just chosen.
+  const targetSyncedForOutputRef = React.useRef(null);
   React.useEffect(() => {
-    if (!activeProjection) return;
-    const next = activeProjection.targetType === 'display' && activeProjection.displayId !== null
-      ? String(activeProjection.displayId)
-      : DESKTOP_TARGET;
-    setSelectedTarget((prev) => (prev === next ? prev : next));
-  }, [activeProjection]);
+    if (!hasLoadedProjections || targetSyncedForOutputRef.current === selectedOutput) return;
+    targetSyncedForOutputRef.current = selectedOutput;
+    const next = projectionTargetValue(outputProjections[0]);
+    if (next) setSelectedTarget((prev) => (prev === next ? prev : next));
+  }, [hasLoadedProjections, outputProjections, selectedOutput]);
 
   const targetOptions = React.useMemo(() => {
-    const base = [{ value: DESKTOP_TARGET, label: 'This Monitor', sub: 'Fullscreen · press Esc to exit', icon: Monitor }];
+    const primaryResolution = displayResolution(primaryDisplay);
+    const base = [{
+      value: DESKTOP_TARGET,
+      label: 'This Monitor',
+      name: 'This monitor',
+      detail: primaryResolution ? `${primaryResolution} · Esc to exit` : 'Fullscreen · Esc to exit',
+      aspectRatio: displayAspectRatio(primaryDisplay),
+    }];
     externalDisplays.forEach((display, i) => {
-      base.push({ value: String(display.id), label: displayLabel(display, i), sub: 'External display', icon: Tv2 });
+      const resolution = displayResolution(display);
+      base.push({
+        value: String(display.id),
+        label: displayLabel(display, i),
+        name: display.name || display.label || `Display ${i + 1}`,
+        detail: resolution ? `${resolution} · External` : 'External display',
+        aspectRatio: displayAspectRatio(display),
+      });
     });
     return base;
-  }, [externalDisplays]);
+  }, [externalDisplays, primaryDisplay]);
 
   const selectedTargetInfo = React.useMemo(
     () => targetOptions.find((o) => o.value === selectedTarget) || targetOptions[0],
@@ -243,24 +395,26 @@ const ProjectOutputModal = ({
     activeProjections.find((e) => e.outputKey !== selectedOutput && projectionTargetValue(e) === selectedTarget) || null
   ), [activeProjections, selectedOutput, selectedTarget]);
 
-  const isActiveOnSelectedTarget = React.useMemo(() => (
-    Boolean(activeProjection) && projectionTargetValue(activeProjection) === selectedTarget
-  ), [activeProjection, selectedTarget]);
+  const projectionOnSelectedTarget = React.useMemo(() => (
+    outputProjections.find((e) => projectionTargetValue(e) === selectedTarget) || null
+  ), [outputProjections, selectedTarget]);
 
-  const showProjectAction = !activeProjection || !isActiveOnSelectedTarget;
-  const isStopping = Boolean(stoppingOutputKey);
+  const isLiveElsewhere = outputProjections.length > 0;
+  const showProjectAction = !projectionOnSelectedTarget;
+  // Moving is only unambiguous while the output is on a single screen.
+  const moveSource = showProjectAction && outputProjections.length === 1 ? outputProjections[0] : null;
+  const isStopping = Boolean(stoppingKey);
 
   const projectActionLabel = React.useMemo(() => {
     if (isProjecting) return 'Starting…';
     const ol = formatOutputLabel(selectedOutput);
-    const tl = selectedTargetInfo?.label || 'Target';
-    if (targetOccupant && activeProjection) return `Replace & Move ${ol}`;
-    if (targetOccupant) return `Replace with ${ol}`;
-    if (activeProjection) return `Move to ${tl}`;
+    const tl = selectedTargetInfo?.name || 'this screen';
+    if (targetOccupant) return isLiveElsewhere ? `Also replace with ${ol}` : `Replace with ${ol}`;
+    if (isLiveElsewhere) return `Also show on ${tl}`;
     return `Project to ${tl}`;
-  }, [isProjecting, targetOccupant, activeProjection, selectedOutput, selectedTargetInfo]);
+  }, [isProjecting, targetOccupant, isLiveElsewhere, selectedOutput, selectedTargetInfo]);
 
-  const handleProject = async () => {
+  const handleProject = async ({ move = false } = {}) => {
     if (!window?.electronAPI?.display?.projectOutput) {
       showToast({ title: 'Projection unavailable', message: 'Display projection API is not available.', variant: 'error' });
       return;
@@ -271,18 +425,19 @@ const ProjectOutputModal = ({
         outputKey: selectedOutput,
         targetType: selectedTarget === DESKTOP_TARGET ? 'desktop' : 'display',
         displayId: selectedTarget === DESKTOP_TARGET ? null : toDisplayId(selectedTarget),
+        ...(move && moveSource?.windowId ? { moveFromWindowId: moveSource.windowId } : {}),
       };
       const result = await window.electronAPI.display.projectOutput(payload);
       if (!result?.success) throw new Error(result?.error || 'Could not start projection.');
       const displaced = result?.displacedOutputKey || null;
       showToast({
-        title: 'Projecting',
+        title: move ? 'Moved' : 'Projecting',
         message: `${formatOutputLabel(selectedOutput)} → ${selectedTargetInfo?.label || 'target'}.${displaced ? ` ${formatOutputLabel(displaced)} was turned off.` : ''}`,
         variant: 'success',
       });
       const nextState = await loadProjectionState();
       notifyProjectionStateChanged();
-      if (!activeProjection && nextState?.projections) {
+      if (!isLiveElsewhere && nextState?.projections) {
         const projected = new Set(nextState.projections.map((e) => e.outputKey));
         const nextOutput = outputOptions.find((o) => !projected.has(o.value));
         if (nextOutput?.value) setSelectedOutput(nextOutput.value);
@@ -295,285 +450,197 @@ const ProjectOutputModal = ({
     }
   };
 
-  const handleStopProjection = async (outputKey = selectedOutput) => {
+  // Turns the output off on one screen; it stays live on any others.
+  const handleStopProjection = async (projection) => {
+    if (!projection?.outputKey) return;
     if (!window?.electronAPI?.display?.stopProjection) {
       showToast({ title: 'Unavailable', message: 'Display projection API is not available.', variant: 'error' });
       return;
     }
-    setStoppingOutputKey(outputKey);
+    const { outputKey, windowId } = projection;
+    setStoppingKey(projectionKey(projection));
     try {
-      const result = await window.electronAPI.display.stopProjection({ outputKey });
+      const result = await window.electronAPI.display.stopProjection(windowId ? { outputKey, windowId } : { outputKey });
       if (!result?.success) throw new Error(result?.error || 'Could not stop projection.');
-      showToast({ title: 'Output stopped', message: `${formatOutputLabel(outputKey)} has been turned off.`, variant: 'success' });
-      setProjections((cur) => cur.filter((e) => e?.outputKey !== outputKey));
-      await loadProjectionState({ excludedOutputKeys: [outputKey] });
+      showToast({
+        title: 'Output stopped',
+        message: `${formatOutputLabel(outputKey)} has been turned off on ${projectionTargetLabel(projection)}.`,
+        variant: 'success',
+      });
+      setProjections((cur) => cur.filter((e) => (windowId ? e?.windowId !== windowId : e?.outputKey !== outputKey)));
+      await loadProjectionState({ excludedWindowIds: windowId ? [windowId] : [] });
       notifyProjectionStateChanged();
     } catch (err) {
       showToast({ title: 'Stop failed', message: err?.message || 'Could not stop projection.', variant: 'error' });
     } finally {
-      setStoppingOutputKey(null);
+      setStoppingKey(null);
     }
   };
 
   const detectionBanner = triggerSource !== 'manual' && Array.isArray(detectedDisplays) && detectedDisplays.length > 0;
   const d = darkMode;
+  const selectedOutputLabel = formatOutputLabel(selectedOutput);
+  const lyricSources = outputOptions.filter((option) => option.value.startsWith('output'));
+  const otherSources = outputOptions.filter((option) => !option.value.startsWith('output'));
+
+  const renderSource = (option) => {
+    const live = activeProjections.filter((e) => e.outputKey === option.value);
+    let description = outputHint(option.value, option);
+    if (live.length === 1) description = `On ${projectionTargetLabel(live[0])}`;
+    if (live.length > 1) description = `On ${live.length} screens`;
+    return (
+      <SourceRow
+        key={option.value}
+        selected={option.value === selectedOutput}
+        onClick={() => setSelectedOutput(option.value)}
+        icon={outputIcon(option.value)}
+        label={option.label}
+        description={description}
+        live={live.length > 0}
+        darkMode={d}
+      />
+    );
+  };
 
   return (
     <div
       className="flex min-h-0 flex-col"
       style={{
-        height: 'min(560px, calc(100vh - var(--top-menu-height, 0px) - 190px))',
+        height: 'min(clamp(32rem, 72vh, 46rem), calc(100vh - var(--top-menu-height, 0px) - 190px))',
         maxHeight: 'calc(100vh - var(--top-menu-height, 0px) - 190px)',
       }}
     >
-      {/* Scrollable body */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+      <div className="flex min-h-0 flex-1">
+        <aside
+          aria-label="Outputs"
+          className={cn(
+            'w-[clamp(15rem,22vw,18rem)] shrink-0 overflow-y-auto border-r px-3 py-3',
+            d ? 'border-white/[0.07] bg-black/[0.12]' : 'border-black/[0.07] bg-gray-50/70'
+          )}
+        >
+          <SourceSection title="Lyrics outputs" darkMode={d}>
+            {lyricSources.map(renderSource)}
+          </SourceSection>
+          {otherSources.length > 0 && (
+            <SourceSection title="Other screens" darkMode={d}>
+              {otherSources.map(renderSource)}
+            </SourceSection>
+          )}
+        </aside>
 
-        {/* Detection banner */}
-        {detectionBanner && (
-          <div className={cn(
-            'flex items-start gap-3 rounded-xl px-4 py-3 border',
-            d ? 'bg-blue-500/10 border-blue-500/20 text-blue-200' : 'bg-blue-50 border-blue-100 text-blue-800'
-          )}>
-            <Monitor className={cn('mt-0.5 h-4 w-4 shrink-0', d ? 'text-blue-400' : 'text-blue-600')} />
-            <div>
-              <p className="text-sm font-semibold">
-                {detectedDisplays.length > 1 ? `${detectedDisplays.length} External Displays Found` : 'External Display Found'}
-              </p>
-              <p className={cn('mt-0.5 text-xs leading-relaxed', d ? 'text-blue-300/80' : 'text-blue-600')}>
-                {detectedDisplays.length > 1
-                  ? 'Pick what to show and choose a destination for each.'
-                  : 'Pick what to show, then select the detected display as the destination.'}
-              </p>
-            </div>
-          </div>
-        )}
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5" style={{ scrollbarGutter: 'stable' }}>
+          {detectionBanner && (
+            <SettingsNotice darkMode={d}>
+              <span className={cn('font-medium', strongText(d))}>
+                {detectedDisplays.length > 1 ? `${detectedDisplays.length} external displays found.` : 'External display found.'}
+              </span>{' '}
+              {detectedDisplays.length > 1
+                ? 'Pick an output on the left and choose a screen for each.'
+                : 'Pick an output on the left, then choose the detected screen.'}
+            </SettingsNotice>
+          )}
 
-        {/* Output + Destination columns */}
-        <div className="grid grid-cols-2 gap-3">
-          {/* ── Output ── */}
-          <div className={cn('rounded-xl border overflow-hidden', d ? 'border-gray-800 bg-gray-900/60' : 'border-gray-200 bg-white')}>
-            <div className="max-h-72 overflow-y-auto" style={{ scrollbarGutter: 'stable' }}>
-              <SectionHeader
-                icon={MonitorUp}
-                label="Output"
-                darkMode={d}
-                aside={activeProjection ? <LiveBadge /> : null}
-              />
-              <div className="p-2 space-y-1">
-                {outputOptions.map((option) => {
-                  const isSelected = option.value === selectedOutput;
-                  const projection = activeProjections.find((e) => e.outputKey === option.value);
-                  const Icon = outputIcon(option.value);
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setSelectedOutput(option.value)}
-                      className={cn(
-                        'w-full rounded-lg border px-3 py-2.5 text-left transition-all duration-150 group',
-                        isSelected
-                          ? d
-                            ? 'border-blue-500/50 bg-blue-500/10 ring-1 ring-blue-500/20'
-                            : 'border-blue-300 bg-blue-50/80 ring-1 ring-blue-100'
-                          : d
-                          ? 'border-gray-800 bg-gray-900/30 hover:border-gray-700 hover:bg-gray-900/60'
-                          : 'border-gray-100 bg-gray-50/50 hover:border-gray-200 hover:bg-white'
-                      )}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Icon className={cn('h-3.5 w-3.5 shrink-0',
-                          isSelected
-                            ? d ? 'text-blue-400' : 'text-blue-600'
-                            : d ? 'text-gray-600' : 'text-gray-400'
-                        )} />
-                        <span className={cn('flex-1 truncate text-xs font-semibold',
-                          isSelected ? (d ? 'text-blue-200' : 'text-blue-800') : (d ? 'text-gray-200' : 'text-gray-700')
-                        )}>
-                          {option.label}
-                        </span>
-                        {isSelected && <CheckCircle2 className={cn('h-3.5 w-3.5 shrink-0', d ? 'text-blue-400' : 'text-blue-500')} />}
-                      </div>
-                      <p className={cn('mt-0.5 pl-5.5 text-[10px]', d ? 'text-gray-600' : 'text-gray-400')}>
-                        {projection ? `Live → ${projectionTargetLabel(projection)}` : outputHint(option.value, option)}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* ── Destination ── */}
-          <div className={cn('rounded-xl border overflow-hidden', d ? 'border-gray-800 bg-gray-900/60' : 'border-gray-200 bg-white')}>
-            <div className="max-h-72 overflow-y-auto" style={{ scrollbarGutter: 'stable' }}>
-              <SectionHeader icon={Monitor} label="Destination" darkMode={d} />
-              <div className="p-2 space-y-1">
-                {targetOptions.map((option) => {
-                  const isSelected = option.value === selectedTarget;
-                  const occupant = activeProjections.find((e) => projectionTargetValue(e) === option.value);
-                  const selectedOutputOwnsTarget = occupant?.outputKey === selectedOutput;
-                  const Icon = option.icon || Monitor;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setSelectedTarget(option.value)}
-                      className={cn(
-                        'w-full rounded-lg border px-3 py-2.5 text-left transition-all duration-150',
-                        isSelected
-                          ? d
-                            ? 'border-violet-500/50 bg-violet-500/10 ring-1 ring-violet-500/20'
-                            : 'border-violet-300 bg-violet-50/80 ring-1 ring-violet-100'
-                          : d
-                          ? 'border-gray-800 bg-gray-900/30 hover:border-gray-700 hover:bg-gray-900/60'
-                          : 'border-gray-100 bg-gray-50/50 hover:border-gray-200 hover:bg-white'
-                      )}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Icon className={cn('h-3.5 w-3.5 shrink-0',
-                          isSelected
-                            ? d ? 'text-violet-400' : 'text-violet-600'
-                            : d ? 'text-gray-600' : 'text-gray-400'
-                        )} />
-                        <span className={cn('flex-1 truncate text-xs font-semibold',
-                          isSelected ? (d ? 'text-violet-200' : 'text-violet-800') : (d ? 'text-gray-200' : 'text-gray-700')
-                        )}>
-                          {option.label}
-                        </span>
-                        {isSelected && <CheckCircle2 className={cn('h-3.5 w-3.5 shrink-0', d ? 'text-violet-400' : 'text-violet-500')} />}
-                      </div>
-                      <p className={cn('mt-0.5 pl-5.5 text-[10px]', d ? 'text-gray-600' : 'text-gray-400')}>
-                        {option.sub}
-                      </p>
-                      {occupant && (
-                        <div className={cn(
-                          'mt-1.5 flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium',
-                          selectedOutputOwnsTarget
-                            ? (d ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-50 text-emerald-700')
-                            : (d ? 'bg-amber-500/10 text-amber-400' : 'bg-amber-50 text-amber-700')
-                        )}>
-                          {selectedOutputOwnsTarget
-                            ? <CheckCircle2 className="h-3 w-3 shrink-0" />
-                            : <AlertTriangle className="h-3 w-3 shrink-0" />}
-                          <span className="truncate">
-                            {selectedOutputOwnsTarget
-                              ? 'Currently showing this output'
-                              : `In use by: ${formatOutputLabel(occupant.outputKey)}`}
-                          </span>
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Conflict warning */}
-        {targetOccupant && (
-          <div className={cn(
-            'flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-xs border',
-            d ? 'bg-amber-500/10 border-amber-500/20 text-amber-300' : 'bg-amber-50 border-amber-100 text-amber-700'
-          )}>
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-            <span>
-              <strong>{formatOutputLabel(targetOccupant.outputKey)}</strong> is already using this destination and will be replaced by <strong>{formatOutputLabel(selectedOutput)}</strong>.
-            </span>
-          </div>
-        )}
-
-        {/* Active projections */}
-        {activeProjections.length > 0 && (
-          <div className={cn('rounded-xl border overflow-hidden', d ? 'border-gray-800' : 'border-gray-200')}>
-            <div className={cn('flex items-center gap-2 px-3.5 py-2.5 border-b', d ? 'bg-gray-900 border-gray-800' : 'bg-gray-50 border-gray-100')}>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className={cn('text-[10px] font-semibold uppercase tracking-widest', d ? 'text-gray-400' : 'text-gray-500')}>
-                Live Outputs
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <h4 className={cn('text-[13px] font-semibold', d ? 'text-gray-200' : 'text-gray-800')}>
+                Send {selectedOutputLabel} to
+              </h4>
+              <span className={cn('inline-flex items-center gap-1.5 text-xs', mutedText(d))}>
+                {loadingState && <Loader2 className="h-3 w-3 animate-spin" aria-label="Refreshing" />}
+                {targetOptions.length === 1 ? '1 screen' : `${targetOptions.length} screens`}
               </span>
-              {loadingState && <Loader2 className={cn('ml-1 h-3 w-3 animate-spin', d ? 'text-gray-600' : 'text-gray-400')} />}
             </div>
-            <div className={cn('flex flex-wrap gap-2 p-3', d ? 'bg-gray-900/40' : 'bg-white')}>
-              {activeProjections.map((entry) => {
-                const isSel = entry.outputKey === selectedOutput;
-                const isStopping2 = stoppingOutputKey === entry.outputKey;
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,15rem))] gap-x-5 gap-y-6">
+              {targetOptions.map((option) => {
+                const occupant = activeProjections.find((e) => projectionTargetValue(e) === option.value);
                 return (
-                  <div
-                    key={`${entry.outputKey}-${entry.windowId || entry.displayId || entry.targetType}`}
-                    className={cn(
-                      'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs',
-                      isSel
-                        ? d ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : d ? 'border-gray-800 bg-gray-900/60 text-gray-400' : 'border-gray-200 bg-gray-50 text-gray-600'
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOutput(entry.outputKey)}
-                      className="flex items-center gap-1.5"
-                    >
-                      <MonitorUp className="h-3.5 w-3.5 shrink-0" />
-                      <span className="font-medium">{formatOutputLabel(entry.outputKey)}</span>
-                      <span className={cn('text-[10px]', d ? 'text-gray-600' : 'text-gray-400')}>
-                        → {projectionTargetLabel(entry)}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStopProjection(entry.outputKey)}
-                      disabled={isProjecting || isStopping}
-                      className={cn(
-                        'ml-0.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-40',
-                        d ? 'text-rose-400 hover:bg-rose-500/15' : 'text-rose-600 hover:bg-rose-50'
-                      )}
-                    >
-                      {isStopping2 ? 'Stopping…' : <><Power className="h-2.5 w-2.5" /> Off</>}
-                    </button>
-                  </div>
+                  <ScreenTile
+                    key={option.value}
+                    selected={option.value === selectedTarget}
+                    onClick={() => setSelectedTarget(option.value)}
+                    name={option.name}
+                    detail={option.detail}
+                    aspectRatio={option.aspectRatio}
+                    occupantLabel={occupant ? formatOutputLabel(occupant.outputKey) : null}
+                    occupantIsSelectedOutput={occupant?.outputKey === selectedOutput}
+                    selectedOutputLabel={selectedOutputLabel}
+                    darkMode={d}
+                  />
                 );
               })}
             </div>
-          </div>
-        )}
-
-        {activeProjections.length === 0 && !loadingState && (
-          <div className={cn(
-            'rounded-xl border border-dashed px-4 py-4 text-center',
-            d ? 'border-gray-800 text-gray-600' : 'border-gray-200 text-gray-400'
-          )}>
-            <MonitorUp className="w-5 h-5 mx-auto mb-1.5 opacity-40" />
-            <p className="text-xs">No outputs are projecting yet</p>
-          </div>
-        )}
-
-        {/* Integration callout */}
-        <div className={cn(
-          'flex items-center gap-3 rounded-xl border px-4 py-3',
-          d ? 'border-cyan-500/20 bg-cyan-500/5' : 'border-cyan-100 bg-cyan-50'
-        )}>
-          <Network className={cn('h-4 w-4 shrink-0', d ? 'text-cyan-400' : 'text-cyan-600')} />
-          <div className="flex-1 min-w-0">
-            <p className={cn('text-xs font-semibold', d ? 'text-cyan-300' : 'text-cyan-900')}>Using OBS, vMix, or Wirecast?</p>
-            <p className={cn('text-[10px] mt-0.5', d ? 'text-cyan-400/70' : 'text-cyan-600')}>Use a browser source for production software.</p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => onOpenIntegrationGuide?.()}
-            className={cn(
-              'shrink-0 text-xs h-8',
-              d ? 'border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/15 bg-transparent' : 'border-cyan-200 text-cyan-700 hover:bg-cyan-100'
+            {externalDisplays.length === 0 && !loadingState && (
+              <p className={cn('text-[13px] leading-5', mutedText(d))}>
+                Connect a projector or second display and it will appear here.
+              </p>
             )}
+          </section>
+
+          {targetOccupant && (
+            <SettingsNotice tone="warning" darkMode={d}>
+              <strong className="font-semibold">{formatOutputLabel(targetOccupant.outputKey)}</strong> is already using this screen and will be replaced by <strong className="font-semibold">{selectedOutputLabel}</strong>.
+            </SettingsNotice>
+          )}
+
+          <SettingsGroup
+            title="Live now"
+            meta={activeProjections.length > 0 ? `${activeProjections.length} projecting` : null}
+            darkMode={d}
           >
-            Guide
-          </Button>
+            {activeProjections.length === 0 ? (
+              <p className={cn('px-4 py-3.5 text-[13px]', mutedText(d))}>
+                {loadingState ? 'Checking projected outputs…' : 'Nothing is projecting yet.'}
+              </p>
+            ) : activeProjections.map((entry) => {
+              const isStoppingEntry = stoppingKey === projectionKey(entry);
+              return (
+                <div
+                  key={projectionKey(entry)}
+                  className="flex min-h-12 items-center gap-3 px-4 py-2"
+                >
+                  <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOutput(entry.outputKey)}
+                    className="min-w-0 flex-1 truncate text-left text-sm"
+                    title="Select this output"
+                  >
+                    <span className={cn('font-medium', strongText(d))}>{formatOutputLabel(entry.outputKey)}</span>
+                    <span className={mutedText(d)}> on {projectionTargetLabel(entry)}</span>
+                  </button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleStopProjection(entry)}
+                    disabled={isProjecting || isStopping}
+                    className={cn(
+                      'h-7 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs shadow-none',
+                      d ? 'border-white/12 bg-transparent text-rose-300 hover:bg-rose-500/10 hover:text-rose-200' : 'border-black/12 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700'
+                    )}
+                  >
+                    {isStoppingEntry ? 'Stopping…' : <><Power className="h-3 w-3" />Turn off</>}
+                  </Button>
+                </div>
+              );
+            })}
+          </SettingsGroup>
         </div>
       </div>
 
-      {/* Footer */}
-      <ModalFooter darkMode={d} align="between" className="px-5">
+      <ModalFooter
+        darkMode={d}
+        leading={(
+          <button
+            type="button"
+            onClick={() => onOpenIntegrationGuide?.()}
+            className={cn('inline-flex max-w-full items-center gap-1.5 truncate transition-colors', d ? 'hover:text-gray-200' : 'hover:text-gray-800')}
+          >
+            <Network className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Using OBS, vMix, or Wirecast? <span className={d ? 'text-blue-400' : 'text-blue-600'}>Use a browser source</span></span>
+          </button>
+        )}
+      >
         <ModalActionButton
           type="button"
           tone="secondary"
@@ -582,37 +649,46 @@ const ProjectOutputModal = ({
         >
           Close
         </ModalActionButton>
-
-        <div className="flex items-center gap-2">
-          {activeProjection && (
-            <ModalActionButton
-              type="button"
-              tone="destructive"
-              darkMode={d}
-              onClick={() => handleStopProjection(selectedOutput)}
-              disabled={isStopping || isProjecting}
-              className="gap-1.5"
-            >
-              <Power className="h-3.5 w-3.5" />
-              {stoppingOutputKey === selectedOutput ? 'Stopping…' : 'Turn Off'}
-            </ModalActionButton>
-          )}
-          {showProjectAction && (
-            <ModalActionButton
-              type="button"
-              tone="primary"
-              darkMode={d}
-              onClick={handleProject}
-              disabled={isProjecting || isStopping}
-              className="gap-1.5"
-            >
-              {isProjecting
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <MonitorUp className="h-3.5 w-3.5" />}
-              {projectActionLabel}
-            </ModalActionButton>
-          )}
-        </div>
+        {projectionOnSelectedTarget && (
+          <ModalActionButton
+            type="button"
+            tone="destructive"
+            darkMode={d}
+            onClick={() => handleStopProjection(projectionOnSelectedTarget)}
+            disabled={isStopping || isProjecting}
+            className="gap-1.5"
+          >
+            <Power className="h-3.5 w-3.5" />
+            {stoppingKey === projectionKey(projectionOnSelectedTarget) ? 'Stopping…' : 'Turn Off'}
+          </ModalActionButton>
+        )}
+        {moveSource && (
+          <ModalActionButton
+            type="button"
+            tone="secondary"
+            darkMode={d}
+            onClick={() => handleProject({ move: true })}
+            disabled={isProjecting || isStopping}
+            title={`Turn ${selectedOutputLabel} off on ${projectionTargetLabel(moveSource)} and show it here instead`}
+          >
+            Move here
+          </ModalActionButton>
+        )}
+        {showProjectAction && (
+          <ModalActionButton
+            type="button"
+            tone="primary"
+            darkMode={d}
+            onClick={() => handleProject()}
+            disabled={isProjecting || isStopping}
+            className="gap-1.5"
+          >
+            {isProjecting
+              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              : <MonitorUp className="h-3.5 w-3.5" />}
+            {projectActionLabel}
+          </ModalActionButton>
+        )}
       </ModalFooter>
     </div>
   );

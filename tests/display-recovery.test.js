@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { handleDisplayChange } from '../main/displayDetection.js';
 import { isIPv4AddressAssigned, selectStableLocalIPAddress } from '../main/utils.js';
+import { planProjection } from '../shared/outputRegistry.js';
 
 test('display removal alerts the operator with a short, self-dismissing toast', async () => {
   const requests = [];
@@ -92,6 +93,58 @@ test('displays disconnected together share one toast instead of stacking', async
   await handleDisplayChange('removed', { id: 10, label: 'Overflow Room' }, request, { now: now + 60_000 });
   assert.equal(requests[3].title, 'Display disconnected');
   assert.equal(requests[3].message, 'Overflow Room');
+});
+
+test('projecting an output that is already live on one screen adds it to another screen', () => {
+  const projections = [
+    { outputKey: 'time', windowId: 11, targetType: 'display', displayId: 2 },
+  ];
+
+  const plan = planProjection(projections, { outputKey: 'time', locationKey: 'display:3' });
+
+  assert.equal(plan.reuseWindowId, null, 'a second screen gets its own window');
+  assert.equal(plan.releasedLocationKey, null, 'the first screen keeps showing the output');
+  assert.deepEqual(plan.displacedWindowIds, []);
+});
+
+test('moving a projection reuses its window and frees the screen it left', () => {
+  const projections = [
+    { outputKey: 'time', windowId: 11, targetType: 'display', displayId: 2 },
+    { outputKey: 'time', windowId: 12, targetType: 'desktop', displayId: 1 },
+  ];
+
+  const plan = planProjection(projections, { outputKey: 'time', locationKey: 'display:3', moveFromWindowId: 11 });
+
+  assert.equal(plan.reuseWindowId, 11);
+  assert.equal(plan.releasedLocationKey, 'display:2');
+  assert.deepEqual(plan.displacedWindowIds, []);
+});
+
+test('projecting onto an occupied screen replaces only the window on that screen', () => {
+  const projections = [
+    { outputKey: 'time', windowId: 11, targetType: 'display', displayId: 2 },
+    { outputKey: 'time', windowId: 12, targetType: 'display', displayId: 3 },
+    { outputKey: 'output1', windowId: 13, targetType: 'desktop', displayId: 1 },
+  ];
+
+  const plan = planProjection(projections, { outputKey: 'output1', locationKey: 'display:2' });
+
+  assert.deepEqual(plan.displacedWindowIds, [11], 'Time stays live on the other screen');
+  assert.deepEqual(plan.displacedOutputKeys, ['time']);
+  assert.equal(plan.reuseWindowId, null);
+});
+
+test('projecting an output to the screen it already occupies reuses that window', () => {
+  const projections = [
+    { outputKey: 'stage', windowId: 21, targetType: 'display', displayId: 5 },
+    { outputKey: 'stage', windowId: 22, targetType: 'desktop', displayId: 1 },
+  ];
+
+  const plan = planProjection(projections, { outputKey: 'stage', locationKey: 'desktop', moveFromWindowId: 21 });
+
+  assert.equal(plan.reuseWindowId, 22);
+  assert.equal(plan.releasedLocationKey, null, 'the move source is left alone when the target already shows the output');
+  assert.deepEqual(plan.displacedWindowIds, []);
 });
 
 test('a second static address on the same adapter is not treated as a network address change', () => {
