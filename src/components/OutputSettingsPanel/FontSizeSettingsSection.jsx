@@ -6,86 +6,41 @@ import { cn } from '@/lib/utils';
 import { DisclosureSetting, SettingRow, outputFieldClass, outputMenuClass, outputTextClass, outputToggleButtonClass } from '../OutputSettingsShared';
 import { sanitizeIntegerInput } from '../../utils/numberInput';
 
-const getAutosizerDisplayState = (settings) => {
-  const baseFont = Number.isFinite(settings.fontSize) ? settings.fontSize : 24;
-  const instanceCount = settings.instanceCount || 0;
-  const hasMultipleInstances = instanceCount > 1;
-  const allInstances = settings.allInstances || [];
+// What the outputs are drawing while max lines shrinks a lyric, from their presence reports.
+// The font size field keeps showing (and editing) the preferred size; this is read-only.
+const getFitReadout = (settings) => {
+  if (!settings.maxLinesEnabled) return null;
 
-  let anyInstanceResizing = false;
-  let primaryAdjustedSize = null;
+  const preferredSize = Number.isFinite(settings.fontSize) ? settings.fontSize : 48;
+  const instances = Array.isArray(settings.allInstances) ? settings.allInstances : [];
+  const isFitting = (instance) => instance?.autosizerActive === true && Number.isFinite(instance.adjustedFontSize);
 
-  if (settings.maxLinesEnabled && instanceCount > 0) {
-    if (hasMultipleInstances && allInstances.length > 0) {
-      anyInstanceResizing = allInstances.some((inst) => inst.autosizerActive === true);
-      const primaryInstance = allInstances.reduce((largest, current) => {
-        if (!largest) return current;
-        const largestArea = (largest.viewportWidth || 0) * (largest.viewportHeight || 0);
-        const currentArea = (current.viewportWidth || 0) * (current.viewportHeight || 0);
-        return currentArea > largestArea ? current : largest;
-      }, null);
-      primaryAdjustedSize = primaryInstance?.adjustedFontSize ?? null;
-    } else if (allInstances.length > 0) {
-      const singleInstance = allInstances[0];
-      anyInstanceResizing = Boolean(singleInstance?.autosizerActive);
-      primaryAdjustedSize = singleInstance?.adjustedFontSize ?? null;
-    } else if (settings.autosizerActive) {
-      anyInstanceResizing = true;
-      primaryAdjustedSize = null;
-    }
+  if (instances.length === 0) {
+    return settings.autosizerActive
+      ? { label: '', tooltip: `Shrinking long lines to fit ${settings.maxLines ?? 3} lines` }
+      : null;
   }
 
-  const primaryInstanceResizing = anyInstanceResizing && primaryAdjustedSize !== null && primaryAdjustedSize !== baseFont;
-  const displayFontSize = primaryInstanceResizing ? primaryAdjustedSize : baseFont;
+  const fittedSizes = instances.filter(isFitting).map((instance) => instance.adjustedFontSize);
+  if (fittedSizes.length === 0) return null;
 
-  const primaryViewport = settings.primaryViewportWidth && settings.primaryViewportHeight
-    ? `${settings.primaryViewportWidth}x${settings.primaryViewportHeight}`
-    : null;
+  const smallest = Math.min(...fittedSizes);
+  const largest = Math.max(...fittedSizes);
+  const label = smallest === largest ? `${smallest}` : `${smallest}–${largest}`;
+  const header = `Current line shrunk to fit ${settings.maxLines ?? 3} lines (preferred ${preferredSize}px)`;
 
-  let inputDisplayValue = displayFontSize;
-  if (hasMultipleInstances && anyInstanceResizing && allInstances.length > 0) {
-    const primaryValue = displayFontSize;
-    const otherResizingInstance = allInstances.find((inst) =>
-      inst.autosizerActive === true &&
-      inst.adjustedFontSize !== primaryValue
-    );
-
-    if (otherResizingInstance) {
-      const otherValue = otherResizingInstance.adjustedFontSize ?? baseFont;
-      inputDisplayValue = allInstances.length > 2
-        ? `${primaryValue}, ${otherValue}...`
-        : `${primaryValue}, ${otherValue}`;
-    } else if (allInstances.length > 1) {
-      inputDisplayValue = `${primaryValue}...`;
-    }
+  if (instances.length === 1) {
+    return { label, tooltip: `${header}: ${smallest}px` };
   }
 
-  let tooltipText = '';
-  if (anyInstanceResizing) {
-    if (hasMultipleInstances) {
-      tooltipText = `Auto-resizing active on ${instanceCount} displays\n\nPrimary (${primaryViewport}): ${displayFontSize}px`;
-      if (allInstances.length > 0) {
-        allInstances.forEach((inst, idx) => {
-          const viewport = `${inst.viewportWidth}x${inst.viewportHeight}`;
-          const size = inst.adjustedFontSize ?? baseFont;
-          tooltipText += `\nDisplay ${idx + 1} (${viewport}): ${size}px`;
-        });
-      }
-      tooltipText += `\n\nPreferred size: ${settings.fontSize}px`;
-    } else {
-      tooltipText = `Auto-resizing active: ${displayFontSize}px (preferred: ${settings.fontSize}px)`;
-    }
-  } else {
-    tooltipText = 'Set the preferred font size in pixels';
-  }
-
-  return {
-    anyInstanceResizing,
-    displayFontSize,
-    inputDisplayValue,
-    primaryInstanceResizing,
-    tooltipText,
-  };
+  const displayLines = instances.map((instance, index) => {
+    const viewport = instance.viewportWidth && instance.viewportHeight
+      ? ` (${instance.viewportWidth}x${instance.viewportHeight})`
+      : '';
+    const size = isFitting(instance) ? instance.adjustedFontSize : preferredSize;
+    return `Display ${index + 1}${viewport}: ${size}px`;
+  });
+  return { label, tooltip: [header, ...displayLines].join('\n') };
 };
 
 const FontSizeSettingsSection = ({
@@ -101,16 +56,8 @@ const FontSizeSettingsSection = ({
   translationFontSizeMode,
   update,
 }) => {
-  const {
-    anyInstanceResizing,
-    displayFontSize,
-    inputDisplayValue,
-    primaryInstanceResizing,
-    tooltipText,
-  } = getAutosizerDisplayState(settings);
-
+  const fitReadout = getFitReadout(settings);
   const fieldClass = outputFieldClass(darkMode);
-  const showMultiDisplayReadout = settings.instanceCount > 1 && anyInstanceResizing && primaryInstanceResizing;
 
   return (
     <DisclosureSetting
@@ -126,42 +73,33 @@ const FontSizeSettingsSection = ({
             onToggle: () => setFontSizeAdvancedExpanded(!fontSizeAdvancedExpanded),
           }}
         >
-          {anyInstanceResizing && (
-            <span className="inline-flex" title={tooltipText} aria-live="polite">
-              <Sparkles className="h-4 w-4 text-blue-400" aria-label="Auto-resizing active" />
+          {fitReadout && (
+            <span
+              className={cn('inline-flex items-center gap-1 tabular-nums text-blue-400', outputTextClass)}
+              title={fitReadout.tooltip}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden />
+              <span className="sr-only">Shrunk to fit:</span>
+              {fitReadout.label}
             </span>
           )}
-          {showMultiDisplayReadout ? (
-            <div
-              className={cn(
-                'flex h-9 w-24 cursor-not-allowed items-center rounded-lg border px-3 tabular-nums',
-                outputTextClass,
-                darkMode ? 'border-white/10 bg-white/2 text-gray-400' : 'border-black/10 bg-gray-50 text-gray-500'
-              )}
-              title={tooltipText}
-            >
-              {inputDisplayValue}
-            </div>
-          ) : (
-            <Input
-              type="number"
-              value={Number.isFinite(displayFontSize) ? displayFontSize : 24}
-              onChange={(e) => {
-                const next = sanitizeIntegerInput(
-                  e.target.value,
-                  settings.fontSize ?? 24,
-                  { min: 24, max: 300, clampMin: false }
-                );
-                update('fontSize', next);
-              }}
-              min="24"
-              max="300"
-              disabled={primaryInstanceResizing}
-              aria-label="Font size"
-              className={cn('w-24', fieldClass, primaryInstanceResizing && 'cursor-not-allowed opacity-80')}
-              title={tooltipText}
-            />
-          )}
+          <Input
+            type="number"
+            value={Number.isFinite(settings.fontSize) ? settings.fontSize : 48}
+            onChange={(e) => {
+              const next = sanitizeIntegerInput(
+                e.target.value,
+                settings.fontSize ?? 48,
+                { min: 24, max: 300, clampMin: false }
+              );
+              update('fontSize', next);
+            }}
+            min="24"
+            max="300"
+            aria-label="Font size"
+            className={cn('w-24', fieldClass)}
+            title={maxLinesEnabled ? 'Preferred font size; long lines shrink to fit max lines' : 'Font size in pixels'}
+          />
           <Tooltip content="Enable adaptive text fitting with max lines limit" side="top">
             <button
               type="button"

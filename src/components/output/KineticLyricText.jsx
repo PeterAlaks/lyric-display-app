@@ -248,10 +248,7 @@ export default function KineticLyricText({
         ...style,
         // Outgoing and incoming lines share one grid cell so they overlap in place.
         display: 'grid',
-        WebkitBoxOrient: undefined,
-        WebkitLineClamp: undefined,
         overflow: 'visible',
-        textOverflow: undefined,
       }}
     >
       {slots.map(renderSlot)}

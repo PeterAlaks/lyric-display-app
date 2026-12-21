@@ -1,5 +1,6 @@
-import { useMemo, useCallback, useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { sanitizeIntegerInput } from '../../utils/numberInput';
+import { resolveBackgroundBandLines } from '../../utils/maxLinesCalculator';
 
 const useTypographyAndBands = ({ settings, applySettings }) => {
   const translationFontSizeMode = settings.translationFontSizeMode ?? 'bound';
@@ -24,11 +25,9 @@ const useTypographyAndBands = ({ settings, applySettings }) => {
     return 3;
   }, [maxLinesEnabled, maxLinesValue]);
 
-  const backgroundBandCustomLines = useMemo(() => (
-    backgroundBandLockedToMaxLines && maxLinesEnabled
-      ? maxLinesValue
-      : (settings.backgroundBandCustomLines ?? getDefaultCustomHeight())
-  ), [backgroundBandLockedToMaxLines, maxLinesEnabled, maxLinesValue, settings.backgroundBandCustomLines, getDefaultCustomHeight]);
+  // The lines the output draws the band for: locked bands follow max lines, and no band asks for
+  // more lines than max lines allows.
+  const backgroundBandCustomLines = resolveBackgroundBandLines(settings);
 
   const handleBackgroundHeightModeChange = (mode) => {
     const updates = {
@@ -80,12 +79,6 @@ const useTypographyAndBands = ({ settings, applySettings }) => {
       applySettings({ translationFontSize: currentFontSize });
     }
   }, [applySettings, currentFontSize, translationFontSize, translationFontSizeMode]);
-
-  useEffect(() => {
-    if (maxLinesEnabled && backgroundBandHeightMode === 'custom' && backgroundBandCustomLines > maxLinesValue) {
-      applySettings({ backgroundBandCustomLines: maxLinesValue });
-    }
-  }, [applySettings, backgroundBandCustomLines, backgroundBandHeightMode, maxLinesEnabled, maxLinesValue]);
 
   return {
     translationFontSizeMode,

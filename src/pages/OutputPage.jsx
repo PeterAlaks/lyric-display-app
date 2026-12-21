@@ -192,32 +192,30 @@ const OutputPage = ({ outputId }) => {
     enabled: isOutputAvailable,
     preview: isPreviewMode,
   });
-  const { settings: outputSettings, updateSettings: updateOutputSettings } = useOutputSettings(outputId);
-  const adjustedFontSizeRef = useRef(null);
+  // The latest max-lines fit, carried by every metrics report. It lives in a ref: the control
+  // panel learns it from these reports, and nothing in this window renders from it.
+  const autosizeRef = useRef({ adjustedFontSize: null, autosizerActive: false });
 
-  const publishOutputMetrics = useCallback((metrics = {}) => {
+  const publishOutputMetrics = useCallback(() => {
     if (!isPreviewMode && emitOutputMetrics && isConnected && isAuthenticated) {
       try {
         emitOutputMetrics(outputId, {
-          adjustedFontSize: adjustedFontSizeRef.current,
-          autosizerActive: Boolean(outputSettings?.autosizerActive),
+          ...autosizeRef.current,
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
           timestamp: Date.now(),
-          ...metrics,
         });
       } catch { }
     }
-  }, [emitOutputMetrics, isAuthenticated, isConnected, isPreviewMode, outputId, outputSettings?.autosizerActive]);
+  }, [emitOutputMetrics, isAuthenticated, isConnected, isPreviewMode, outputId]);
 
   const handleAutosizeChange = useCallback(({ adjustedFontSize, autosizerActive }) => {
-    adjustedFontSizeRef.current = adjustedFontSize;
-    updateOutputSettings({ autosizerActive });
-    publishOutputMetrics({ adjustedFontSize, autosizerActive });
-  }, [
-    publishOutputMetrics,
-    updateOutputSettings,
-  ]);
+    autosizeRef.current = {
+      adjustedFontSize: Number.isFinite(adjustedFontSize) ? adjustedFontSize : null,
+      autosizerActive: Boolean(autosizerActive),
+    };
+    publishOutputMetrics();
+  }, [publishOutputMetrics]);
 
   useEffect(() => {
     if (isPreviewMode || !isConnected || !isAuthenticated) return undefined;

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion';
 import { getLineOutputText } from '../../utils/parseLyrics';
 import { resolveBackendUrl } from '../../utils/network';
-import { calculateOptimalFontSize } from '../../utils/maxLinesCalculator';
+import { resolveBackgroundBandLines, resolveMaxLinesFit } from '../../utils/maxLinesCalculator';
+import useMaxLinesFit from '../../hooks/useMaxLinesFit';
 import { paintToCss } from '../../utils/paint';
 import { logError } from '../../utils/logger';
 import ProjectionExitHint from '../ProjectionExitHint';
@@ -12,7 +13,7 @@ import {
   getTransitionVariants,
   normalizeTransitionDuration,
 } from '../../../shared/transitionSettings.js';
-import { KINETIC_TRANSITION } from '../../../shared/kineticTypography.js';
+import { KINETIC_TRANSITION, segmentKineticText } from '../../../shared/kineticTypography.js';
 import {
   LYRIC_VIDEO_BACKGROUND_SOURCES,
   normalizeLyricVideoVisualizer,
@@ -45,6 +46,10 @@ const IMMEDIATE_BACKGROUND_VARIANTS = {
   hidden: { opacity: 0 },
   visible: { opacity: 1 },
 };
+
+// Kinetic text draws each word as its own unbreakable box, so the fit probe does too.
+const KINETIC_PROBE_WORD_STYLE = { display: 'inline-block', whiteSpace: 'pre' };
+const FIT_KEY_SEPARATOR = '\u241f';
 
 const FullScreenBackgroundLayer = ({
   background,
@@ -261,9 +266,6 @@ export default function LyricVisualFrame({
   kineticSongKey = '',
   kineticSection = null,
 }) {
-  const [adjustedFontSize, setAdjustedFontSize] = useState(null);
-  const textContainerRef = useRef(null);
-
   const safeSettings = settings || {};
   const displayLine = typeof line === 'string' ? line : (getLineOutputText(currentLine) || '');
 
@@ -293,7 +295,6 @@ export default function LyricVisualFrame({
     backgroundOpacity = 0,
     backgroundBandVerticalPadding = 20,
     backgroundBandHeightMode = 'adaptive',
-    backgroundBandCustomLines = 3,
     lyricsPosition = 'lower',
     fullScreenMode = false,
     fullScreenBackgroundType = 'color',
@@ -344,9 +345,6 @@ export default function LyricVisualFrame({
     paddingRight: `${horizontalMarginRem}rem`,
     boxSizing: 'border-box',
   };
-  const dropShadowPadding = (maxLinesEnabled && dropShadowStrength > 0)
-    ? Math.max(dropShadowBlur, Math.abs(dropShadowOffsetY))
-    : 0;
 
   const getTextShadow = () => {
     if (!dropShadowColor || dropShadowStrength === 0) return 'none';
@@ -362,8 +360,8 @@ export default function LyricVisualFrame({
       return undefined;
     }
 
-    const effectiveFontSize = adjustedFontSize ?? fontSize;
-    const textHeight = backgroundBandCustomLines * effectiveFontSize * (lineSpacing ?? 1);
+    const bandLines = resolveBackgroundBandLines(safeSettings);
+    const textHeight = bandLines * effectiveFontSize * (lineSpacing ?? 1);
     const totalPadding = 2 * backgroundBandVerticalPadding;
     return `${textHeight + totalPadding}px`;
   };
@@ -657,81 +655,19 @@ export default function LyricVisualFrame({
     WebkitPaintOrder: 'stroke fill',
   };
   const processDisplayText = (text) => (allCaps ? text.toUpperCase() : text);
-
-  // Every report is published to the backend and relayed to each controller, so an unchanged
-  // result (the usual case on a line change) is not reported again to the same listener.
-  const lastAutosizeReportRef = useRef({ listener: null, signature: null });
-  const reportAutosize = useCallback((report) => {
-    if (typeof onAutosizeChange !== 'function') return;
-    const signature = `${report.adjustedFontSize}|${report.autosizerActive}`;
-    const last = lastAutosizeReportRef.current;
-    if (last.listener === onAutosizeChange && last.signature === signature) return;
-    lastAutosizeReportRef.current = { listener: onAutosizeChange, signature };
-    onAutosizeChange(report);
-  }, [onAutosizeChange]);
-
-  useEffect(() => {
-    if (!maxLinesEnabled) {
-      if (adjustedFontSize !== null) {
-        setAdjustedFontSize(null);
-      }
-      reportAutosize({ adjustedFontSize: null, autosizerActive: false });
-      return;
-    }
-
-    if (!displayLine || !isVisible) return;
-
-    const rafId = requestAnimationFrame(() => {
-      const containerWidth = textContainerRef.current ? textContainerRef.current.clientWidth : null;
-      const result = calculateOptimalFontSize({
-        text: displayLine,
-        fontSize,
-        maxLines,
-        minFontSize,
-        fontStyle,
-        bold,
-        italic,
-        horizontalMarginRem,
-        processDisplayText,
-        currentAdjustedSize: adjustedFontSize,
-        maxLinesEnabled,
-        containerWidth,
-      });
-
-      const safeAdjusted = (result.adjustedSize === null)
-        ? null
-        : (Number.isFinite(result.adjustedSize) && result.adjustedSize > 0 ? result.adjustedSize : null);
-      setAdjustedFontSize(safeAdjusted);
-      reportAutosize({
-        adjustedFontSize: safeAdjusted,
-        autosizerActive: Boolean(maxLinesEnabled && safeAdjusted !== null && safeAdjusted !== fontSize),
-      });
-    });
-
-    return () => cancelAnimationFrame(rafId);
-  }, [
-    maxLinesEnabled,
-    displayLine,
-    fontSize,
-    maxLines,
-    minFontSize,
-    fontStyle,
-    bold,
-    italic,
-    horizontalMarginRem,
-    allCaps,
-    isVisible,
-    adjustedFontSize,
-    reportAutosize,
-  ]);
+  const processedText = processDisplayText(displayLine);
+  const isStackedText = processedText.includes('\n');
 
   // Stacked lines (translations and grouped lines) with the styling each one is drawn with.
-  const getStackedContentLines = (processedText) => {
-    const lines = processedText.split('\n');
+  const getStackedContentLines = (text) => {
+    const lines = text.split('\n');
     const isTranslationGroup = currentLine?.type === 'group' && lines.length === 2;
-    const effectiveTranslationSize = translationFontSizeMode === 'custom'
-      ? translationFontSize
-      : (adjustedFontSize ?? fontSize);
+    const customTranslationSize = Number(translationFontSize);
+    // Bound translations follow the lyric's size; custom ones never outgrow it, even while the
+    // lyric is shrunk to fit.
+    const translationSize = translationFontSizeMode === 'custom' && customTranslationSize > 0
+      ? `min(${customTranslationSize}px, 1em)`
+      : 'inherit';
 
     return lines.map((lineText, index) => {
       const isTranslationLine = isTranslationGroup && index > 0;
@@ -739,77 +675,159 @@ export default function LyricVisualFrame({
         text: isTranslationLine
           ? lineText.replace(/^[\[({<]|[\])}>\s]*$/g, '').trim()
           : lineText,
+        isTranslationLine,
         style: {
           ...textStrokeStyles,
           color: isTranslationLine ? translationLineColor : 'inherit',
-          fontSize: isTranslationLine ? `${effectiveTranslationSize}px` : 'inherit',
+          fontSize: isTranslationLine ? translationSize : 'inherit',
           fontWeight: bold ? 'bold' : 'normal',
         },
       };
     });
   };
 
-  const renderContent = () => {
-    const processedText = processDisplayText(displayLine);
+  const contentLines = isStackedText
+    ? getStackedContentLines(processedText)
+    : [{ text: processedText, isTranslationLine: false, style: undefined }];
 
-    if (processedText.includes('\n')) {
-      return (
-        <div className="space-y-1">
-          {getStackedContentLines(processedText).map((contentLine, index) => (
-            <div key={index} style={contentLine.style}>
-              {contentLine.text}
-            </div>
-          ))}
-        </div>
-      );
-    }
+  // Max lines: a hidden probe beside the lyric finds the largest size that keeps it within max
+  // lines, before the line is first painted. See useMaxLinesFit.
+  const maxLinesFit = resolveMaxLinesFit({ maxLinesEnabled, maxLines, minFontSize, fontSize });
+  const shouldMeasureFit = maxLinesFit.enabled && isVisible && Boolean(processedText);
+  const fitContentKey = shouldMeasureFit
+    ? [
+      useKineticText ? 'kinetic' : 'text',
+      fontStyle,
+      bold ? 'bold' : 'normal',
+      italic ? 'italic' : 'normal',
+      letterSpacing,
+      lineSpacing,
+      translationFontSizeMode,
+      translationFontSize,
+      ...contentLines.map((contentLine) => `${contentLine.isTranslationLine ? 't:' : ''}${contentLine.text}`),
+    ].join(FIT_KEY_SEPARATOR)
+    : '';
+  const maxLinesFitState = useMaxLinesFit({
+    enabled: maxLinesFit.enabled,
+    contentKey: fitContentKey,
+    preferredFontSize: maxLinesFit.preferredFontSize,
+    minFontSize: maxLinesFit.minFontSize,
+    maxLines: maxLinesFit.maxLines,
+    truncate: !useKineticText,
+  });
+  const effectiveFontSize = maxLinesFitState.fontSize ?? maxLinesFit.preferredFontSize;
+  // A lyric that overflows even at the minimum size draws only the words that fit, ending in an
+  // ellipsis. Nothing is clipped, so no part of a hidden line can show under the last one.
+  // Kinetic text keeps every word, as it always has.
+  const truncatedTexts = useKineticText ? null : maxLinesFitState.lines;
+  const visibleLines = truncatedTexts
+    ? truncatedTexts.map((text, index) => ({ ...contentLines[index], text }))
+    : contentLines;
 
-    return processedText;
-  };
+  const adjustedFontSize = maxLinesFitState.fontSize;
+  const autosizerActive = adjustedFontSize !== null;
+  // Every report is published to the backend and relayed to each controller, so an unchanged
+  // result (the usual case on a line change) is not reported again to the same listener.
+  const lastAutosizeReportRef = useRef({ listener: null, signature: null });
+  useEffect(() => {
+    if (typeof onAutosizeChange !== 'function') return;
+    const signature = `${adjustedFontSize}|${autosizerActive}`;
+    const last = lastAutosizeReportRef.current;
+    if (last.listener === onAutosizeChange && last.signature === signature) return;
+    lastAutosizeReportRef.current = { listener: onAutosizeChange, signature };
+    onAutosizeChange({ adjustedFontSize, autosizerActive });
+  }, [adjustedFontSize, autosizerActive, onAutosizeChange]);
 
-  const renderKineticText = () => {
-    const processedText = isVisible ? processDisplayText(displayLine) : '';
-    const stackedLines = processedText.includes('\n') ? getStackedContentLines(processedText) : null;
-
-    return (
-      <KineticLyricText
-        text={stackedLines ? stackedLines.map((contentLine) => contentLine.text).join('\n') : processedText}
-        lineStyles={stackedLines ? stackedLines.map((contentLine) => contentLine.style) : []}
-        lineKey={frameKey}
-        songKey={kineticSongKey}
-        section={kineticSection}
-        settings={safeSettings}
-        containerRef={textContainerRef}
-        style={textStyles}
-      />
-    );
-  };
-
-  const textStyles = {
+  // Everything that decides where a lyric wraps. The fit probe is laid out with exactly this.
+  const textLayoutStyles = {
     fontFamily: fontStyle,
-    fontSize: `${(adjustedFontSize ?? fontSize)}px`,
     fontWeight: bold ? 'bold' : 'normal',
     fontStyle: italic ? 'italic' : 'normal',
-    textDecoration: underline ? 'underline' : 'none',
-    color: fontColor,
-    textShadow: getTextShadow(),
-    ...textStrokeStyles,
     textAlign,
     letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
     width: '100%',
     maxWidth: '100%',
     lineHeight: lineSpacing ?? 1,
-    display: maxLinesEnabled ? '-webkit-box' : 'block',
-    WebkitBoxOrient: maxLinesEnabled ? 'vertical' : undefined,
-    WebkitLineClamp: maxLinesEnabled ? String(maxLines) : undefined,
-    overflow: maxLinesEnabled ? 'hidden' : 'visible',
-    textOverflow: maxLinesEnabled ? 'ellipsis' : 'clip',
     whiteSpace: 'pre-wrap',
     wordWrap: 'break-word',
     wordBreak: 'break-word',
     overflowWrap: 'break-word',
-    paddingBottom: dropShadowPadding ? `${dropShadowPadding}px` : undefined,
   };
+
+  const textStyles = {
+    ...textLayoutStyles,
+    fontSize: `${effectiveFontSize}px`,
+    textDecoration: underline ? 'underline' : 'none',
+    color: fontColor,
+    textShadow: getTextShadow(),
+    ...textStrokeStyles,
+    display: 'block',
+    overflow: 'visible',
+  };
+
+  const renderKineticProbeWords = (text) => (segmentKineticText(text)[0] || []).map((word, index) => (
+    <React.Fragment key={index}>
+      {index > 0 ? ' ' : null}
+      <span style={KINETIC_PROBE_WORD_STYLE}>{word.text}</span>
+    </React.Fragment>
+  ));
+
+  // As wide as the lyric (the host's padding is mirrored by left/right) and sized independently
+  // of its content, so resizing the probe while measuring relays out nothing around it.
+  const renderMaxLinesFitProbe = () => {
+    if (!shouldMeasureFit) return null;
+
+    return (
+      <div
+        aria-hidden="true"
+        data-lyric-fit-probe="true"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: `${horizontalMarginRem}rem`,
+          right: `${horizontalMarginRem}rem`,
+          visibility: 'hidden',
+          pointerEvents: 'none',
+          overflow: 'hidden',
+          contain: 'size layout style',
+        }}
+      >
+        <div ref={maxLinesFitState.measureRef} style={textLayoutStyles}>
+          {contentLines.map((contentLine, index) => (
+            <div key={index} style={contentLine.style}>
+              {useKineticText ? renderKineticProbeWords(contentLine.text) : contentLine.text}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderContent = () => {
+    if (!isStackedText) return visibleLines[0].text;
+
+    return (
+      <div className="space-y-1">
+        {visibleLines.map((contentLine, index) => (
+          <div key={index} style={contentLine.style}>
+            {contentLine.text}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderKineticText = () => (
+    <KineticLyricText
+      text={isVisible ? contentLines.map((contentLine) => contentLine.text).join('\n') : ''}
+      lineStyles={isVisible && isStackedText ? contentLines.map((contentLine) => contentLine.style) : []}
+      lineKey={frameKey}
+      songKey={kineticSongKey}
+      section={kineticSection}
+      settings={safeSettings}
+      style={textStyles}
+    />
+  );
 
   const renderTextBlock = (keyPrefix) => {
     if (useKineticText) {
@@ -822,7 +840,6 @@ export default function LyricVisualFrame({
           {isVisible && (
             <motion.div
               key={`text-${keyPrefix}-${frameKey}-${displayLine}`}
-              ref={textContainerRef}
               variants={animationVariants}
               initial="hidden"
               animate="visible"
@@ -842,10 +859,9 @@ export default function LyricVisualFrame({
 
     return (
       <div
-        ref={textContainerRef}
         style={{
           ...textStyles,
-          transition: previewMode ? undefined : 'font-size 200ms ease-out, opacity 500ms ease-in-out',
+          transition: previewMode ? undefined : 'opacity 500ms ease-in-out',
         }}
       >
         {renderContent()}
@@ -916,6 +932,7 @@ export default function LyricVisualFrame({
                 paddingBottom: `${backgroundVerticalPaddingRem}rem`,
                 ...horizontalPaddingStyle,
                 height: getBackgroundBandHeight(),
+                position: 'relative',
                 display: 'flex',
                 justifyContent: 'center',
                 alignItems: 'center',
@@ -927,11 +944,13 @@ export default function LyricVisualFrame({
               className="leading-none"
             >
               {renderTextBlock('band')}
+              {renderMaxLinesFitProbe()}
             </div>
           ) : (
             <div
               className="leading-none"
               style={{
+                position: 'relative',
                 display: 'flex',
                 justifyContent: 'center',
                 alignItems: 'center',
@@ -943,6 +962,7 @@ export default function LyricVisualFrame({
               }}
             >
               {renderTextBlock('full')}
+              {renderMaxLinesFitProbe()}
             </div>
           )}
         </div>

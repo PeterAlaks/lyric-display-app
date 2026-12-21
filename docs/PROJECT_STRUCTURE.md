@@ -346,7 +346,7 @@ This store is both UI state and a local persistence cache. The backend remains a
 - `src/utils/asyncLyricsParser.js` chooses Electron IPC, browser worker, or synchronous parsing based on runtime and format.
 - `src/utils/parseLyrics.js`, `lyricsFormat.js`, `lyricLineNavigation.js`, and timestamp helpers adapt parsed lyric data for UI behavior.
 - `src/utils/network.js`, `clientType.js`, `secureTokenStore.js`, and `connectionManager.js` own renderer network/auth connection details.
-- `src/utils/maxLinesCalculator.js`, `paint.js`, `outputLabels.js`, and `outputTemplates.js` support output presentation/settings.
+- `src/utils/maxLinesCalculator.js`, `paint.js`, `outputLabels.js`, and `outputTemplates.js` support output presentation/settings. `maxLinesCalculator.js` holds the DOM-free max-lines rules; `src/hooks/useMaxLinesFit.js` measures them against a hidden probe beside the lyric in `LyricVisualFrame.jsx`.
 - `src/utils/timerUtils.js` supports renderer display/control calculations; authoritative validation/revision logic belongs in `shared/timerAuthority.js` and server realtime modules.
 - `src/utils/logger.js` is the renderer logging facade. Keep sensitive values out of all log calls.
 
