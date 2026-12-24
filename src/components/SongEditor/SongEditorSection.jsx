@@ -94,12 +94,12 @@ function SectionNameField({ value, options, darkMode, openRequested, onOpenHandl
   );
 }
 
-function LineRow({ line, darkMode, registerInput, onChange, onKeyDown, onPaste, onFocus, onRemove }) {
+function LineRow({ line, darkMode, registerInput, onChange, onKeyDown, onPaste, onFocus, onRemove, onContextMenu }) {
   const role = ROLE_STYLES[line.role] ? line.role : 'lyric';
   const style = ROLE_STYLES[role];
 
   return (
-    <div className={`group/line flex items-center gap-2 ${role === 'translation' ? 'pl-5' : ''}`}>
+    <div onContextMenu={onContextMenu} className={`group/line flex items-center gap-2 ${role === 'translation' ? 'pl-5' : ''}`}>
       <Tooltip content="Change line role (Lyric, Translation, Stage only)" side="left">
         <button
           type="button"
@@ -162,6 +162,7 @@ export default function SongEditorSection({
   onRemoveLine,
   onMergeSlide,
   onRemoveSlide,
+  onContextMenu,
 }) {
   const label = section.label || '';
   const hotkey = getSectionHotkey(label);
@@ -172,6 +173,7 @@ export default function SongEditorSection({
     <section
       className={`rounded-xl border ${darkMode ? 'border-gray-700 bg-gray-800/60' : 'border-gray-200 bg-white'}`}
       aria-label={label || 'Untitled section'}
+      onContextMenu={(event) => onContextMenu(event, { section })}
     >
       <header className={`flex items-center gap-2 border-b px-3 py-2 ${darkMode ? 'border-gray-700' : 'border-gray-100'}`}>
         <SectionNameField
@@ -230,6 +232,7 @@ export default function SongEditorSection({
           return (
             <div
               key={slide.id}
+              onContextMenu={(event) => onContextMenu(event, { section, slide })}
               className={`rounded-lg border p-2 transition-colors ${selected
                 ? darkMode ? 'border-blue-500/50 bg-gray-900/60' : 'border-blue-300 bg-blue-50/40'
                 : darkMode ? 'border-gray-700/80 bg-gray-900/30' : 'border-gray-200 bg-gray-50/60'
@@ -272,6 +275,7 @@ export default function SongEditorSection({
                     onPaste={onLinePaste}
                     onFocus={(focusedLine) => onLineFocus(focusedLine, slide)}
                     onRemove={onRemoveLine}
+                    onContextMenu={(event) => onContextMenu(event, { section, slide, line })}
                   />
                 ))}
               </div>

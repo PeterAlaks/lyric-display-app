@@ -109,7 +109,7 @@ export const ContextMenuItem = forwardRef(function ContextMenuItem(
           : darkMode
             ? 'hover:bg-gray-700 focus-visible:bg-gray-700'
             : 'hover:bg-gray-100 focus-visible:bg-gray-100',
-        destructive && 'text-red-600',
+        destructive && (darkMode ? 'text-red-400' : 'text-red-600'),
         className
       )}
       disabled={disabled}

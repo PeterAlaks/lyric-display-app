@@ -31,6 +31,8 @@ import {
   addEditorSlide,
   createEditorDocument,
   duplicateEditorLine,
+  duplicateEditorSection,
+  duplicateEditorSlide,
   getEditorPlayOrder,
   getEditorSlideIssues,
   hasEarlierEditorSection,
@@ -44,20 +46,23 @@ import {
   mergeEditorSlideWithPrevious,
   moveEditorLine,
   moveEditorSection,
+  moveEditorSlide,
   removeEditorLine,
   removeEditorSection,
   removeEditorSlide,
+  renameEditorSection,
   splitEditorLine,
   splitEditorSectionAtSlide,
   splitEditorSlide,
+  syncEditorPlayOrder,
   toLdsongDocument,
   updateEditorLine,
   updateEditorMetadata,
-  updateEditorSection,
   writePreferredSongEditor,
 } from '../utils/songDocumentEditing.js';
 import SongCanvasHeader from './NewSongCanvas/SongCanvasHeader';
 import EditorModeSwitcher from './SongEditor/EditorModeSwitcher';
+import SongEditorContextMenu from './SongEditor/SongEditorContextMenu';
 import SongEditorSection from './SongEditor/SongEditorSection';
 import SongEditorSidebar from './SongEditor/SongEditorSidebar';
 
@@ -160,6 +165,7 @@ const findLineContext = (document, lineId) => {
 const startingDocument = () => addEditorSection(createEditorDocument(), { label: 'Verse 1' });
 
 const MULTILINE_REGEX = /[\r\n]/;
+const slideText = (slide) => slide.lines.map((line) => line.text.trim()).filter(Boolean).join('\n');
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 const SongEditor = () => {
@@ -182,10 +188,13 @@ const SongEditor = () => {
   const { settings: output1Settings } = useOutputSettings('output1');
 
   const initial = useMemo(() => startingDocument(), []);
-  const { document, commit, reset, undo, redo, canUndo, canRedo } = useDocumentHistory(initial.document);
+  const { document, commit: commitDocument, reset, undo, redo, canUndo, canRedo } = useDocumentHistory(initial.document);
   // The latest document, so a toast's Undo only reverts the paste it describes.
   const documentRef = useRef(document);
   documentRef.current = document;
+  const commit = useCallback((nextDocument, options) => {
+    commitDocument(syncEditorPlayOrder(documentRef.current, nextDocument), options);
+  }, [commitDocument]);
   const [title, setTitle] = useState(UNTITLED_LYRICS_TITLE);
   const [fileName, setFileName] = useState('');
   const [currentFilePath, setCurrentFilePath] = useState('');
@@ -193,6 +202,8 @@ const SongEditor = () => {
   const [nameRequestSectionId, setNameRequestSectionId] = useState(null);
   const [selectedSlideId, setSelectedSlideId] = useState(initial.slideId);
   const [pendingFocus, setPendingFocus] = useState(mode === 'new' ? initial.lineId : null);
+  const [contextMenu, setContextMenu] = useState(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const baseContentRef = useRef('');
   const baseTitleRef = useRef(UNTITLED_LYRICS_TITLE);
   const inputRefs = useRef(new Map());
@@ -244,7 +255,7 @@ const SongEditor = () => {
         showModal({ title: 'Song can’t be opened', description: error, variant: 'warn', dismissLabel: 'Close' });
         return;
       }
-      const nextDocument = createEditorDocument(parsed);
+      const nextDocument = createEditorDocument(parsed, { keepSavedOrder: true });
       const nextTitle = parsed.metadata.title || baseName || UNTITLED_LYRICS_TITLE;
       reset(nextDocument);
       setTitle(nextTitle);
@@ -333,11 +344,12 @@ const SongEditor = () => {
 
     if (forceLayout || isSongSizedPaste(value, { sectionTagPhrases }) || !lineId) {
       const replacesStarter = isEditorDocumentEmpty(document);
-      const { document: nextDocument, summary } = layOutPastedLyrics(document, value, {
+      const { document: laidOut, summary } = layOutPastedLyrics(document, value, {
         parsingOptions,
         afterSectionId: sectionId,
         linesPerSlide: pasteLinesPerSlide,
       });
+      const nextDocument = syncEditorPlayOrder(document, laidOut);
       commit(nextDocument);
       if (replacesStarter) prefillTitle(nextDocument);
 
@@ -412,6 +424,16 @@ const SongEditor = () => {
     setPendingFocus(result.lineId);
   }, [commit, document]);
 
+  const handleDuplicateLine = useCallback((lineId) => {
+    const result = duplicateEditorLine(document, lineId);
+    commit(result.document);
+    setPendingFocus(result.lineId);
+  }, [commit, document]);
+
+  const handleToggleStageOnly = useCallback((line) => {
+    commit(updateEditorLine(document, line.id, { role: line.role === 'stage' ? 'lyric' : 'stage' }));
+  }, [commit, document]);
+
   const handleLineKeyDown = useCallback((event, line) => {
     const modifier = event.ctrlKey || event.metaKey;
     const index = orderedLineIds.indexOf(line.id);
@@ -470,20 +492,15 @@ const SongEditor = () => {
       handleAddLine(line.id, 'translation');
     } else if (modifier && event.key === '/') {
       event.preventDefault();
-      commit(updateEditorLine(document, line.id, { role: line.role === 'stage' ? 'lyric' : 'stage' }));
+      handleToggleStageOnly(line);
+    } else if (modifier && !event.shiftKey && (event.key === 'd' || event.key === 'D')) {
+      event.preventDefault();
+      handleDuplicateLine(line.id);
     }
-  }, [commit, document, handleAddLine, orderedLineIds]);
+  }, [commit, document, handleAddLine, handleDuplicateLine, handleToggleStageOnly, orderedLineIds]);
 
   const handleLabelChange = useCallback((sectionId, label) => {
-    const previous = document.sections.find((section) => section.id === sectionId)?.label || '';
-    let nextDocument = updateEditorSection(document, sectionId, { label, repeat: false });
-    if (nextDocument.arrangement && previous.trim()) {
-      nextDocument = {
-        ...nextDocument,
-        arrangement: nextDocument.arrangement.map((entry) => (entry === previous ? label : entry)),
-      };
-    }
-    commit(nextDocument, { coalesceKey: `label:${sectionId}` });
+    commit(renameEditorSection(document, sectionId, label), { coalesceKey: `label:${sectionId}` });
   }, [commit, document]);
 
   const handleAddSection = useCallback((base) => {
@@ -537,7 +554,6 @@ const SongEditor = () => {
 
   const activeContext = useMemo(() => findLineContext(document, activeLineId), [activeLineId, document]);
   const activeLine = activeContext?.line || null;
-  const getActiveInput = () => (activeLineId ? inputRefs.current.get(activeLineId) : null);
 
   const handleCleanup = useCallback(() => {
     const options = getCleanupOptions();
@@ -573,12 +589,12 @@ const SongEditor = () => {
     });
   }, [activeLine, commit, document]);
 
-  const readActiveSelection = () => {
-    const input = getActiveInput();
-    if (!input || !activeLine) return null;
+  const readLineSelection = (line) => {
+    const input = line ? inputRefs.current.get(line.id) : null;
+    if (!input) return null;
     const start = input.selectionStart ?? 0;
     const end = input.selectionEnd ?? 0;
-    return end > start ? { start, end, text: activeLine.text.slice(start, end) } : null;
+    return end > start ? { start, end, text: line.text.slice(start, end) } : null;
   };
 
   const writeClipboard = useCallback(async (text) => {
@@ -591,21 +607,21 @@ const SongEditor = () => {
     }
   }, [showToast]);
 
-  const handleCopy = async () => {
-    const selection = readActiveSelection();
+  const handleCopy = async (line = activeLine) => {
+    const selection = readLineSelection(line);
     if (selection) await writeClipboard(selection.text);
   };
 
-  const handleCut = async () => {
-    const selection = readActiveSelection();
+  const handleCut = async (line = activeLine) => {
+    const selection = readLineSelection(line);
     if (!selection || !(await writeClipboard(selection.text))) return;
-    commit(updateEditorLine(document, activeLine.id, {
-      text: activeLine.text.slice(0, selection.start) + activeLine.text.slice(selection.end),
+    commit(updateEditorLine(document, line.id, {
+      text: line.text.slice(0, selection.start) + line.text.slice(selection.end),
     }));
-    setPendingFocus(activeLine.id);
+    setPendingFocus({ lineId: line.id, caret: selection.start });
   };
 
-  const handleToolbarPaste = async () => {
+  const handlePasteIntoLine = async (line = activeLine) => {
     let text = '';
     try {
       text = await navigator.clipboard.readText();
@@ -617,37 +633,113 @@ const SongEditor = () => {
       showToast({ title: 'Clipboard is empty', message: 'Copy some lyrics first, then paste them here.', variant: 'info' });
       return;
     }
-    const input = getActiveInput();
-    if (activeLine && input && !MULTILINE_REGEX.test(text.trim())) {
-      const start = input.selectionStart ?? activeLine.text.length;
+    const input = line ? inputRefs.current.get(line.id) : null;
+    if (input && !MULTILINE_REGEX.test(text.trim())) {
+      const start = input.selectionStart ?? line.text.length;
       const end = input.selectionEnd ?? start;
-      commit(updateEditorLine(document, activeLine.id, {
-        text: activeLine.text.slice(0, start) + text.trim() + activeLine.text.slice(end),
+      commit(updateEditorLine(document, line.id, {
+        text: line.text.slice(0, start) + text.trim() + line.text.slice(end),
       }));
-      setPendingFocus(activeLine.id);
+      setPendingFocus({ lineId: line.id, caret: start + text.trim().length });
       return;
     }
-    applyPastedText(text, activeLine ? { lineId: activeLine.id } : { forceLayout: true });
+    applyPastedText(text, line ? { lineId: line.id } : { forceLayout: true });
   };
 
-  const handleDeleteActiveLine = () => {
-    if (!activeLine) return;
-    const index = orderedLineIds.indexOf(activeLine.id);
-    commit(removeEditorLine(document, activeLine.id));
+  const handleDeleteLine = (lineId) => {
+    const index = orderedLineIds.indexOf(lineId);
+    commit(removeEditorLine(document, lineId));
     setPendingFocus(orderedLineIds[index - 1] || orderedLineIds[index + 1] || null);
   };
 
-  const handleDuplicateActiveLine = () => {
-    if (!activeLine) return;
-    const result = duplicateEditorLine(document, activeLine.id);
-    commit(result.document);
-    setPendingFocus(result.lineId);
+  const handleMoveLine = (lineId, delta) => {
+    commit(moveEditorLine(document, lineId, delta));
+    setPendingFocus(lineId);
   };
 
-  const handleMoveActiveLine = (delta) => {
-    if (!activeLine) return;
-    commit(moveEditorLine(document, activeLine.id, delta));
-    setPendingFocus(activeLine.id);
+  const showNewSlide = (result) => {
+    commit(result.document);
+    setPendingFocus(result.lineId);
+    setSelectedSlideId(result.slideId);
+  };
+
+  const getLineMenuItems = (section, slide, line) => {
+    const lineIndex = slide.lines.findIndex((entry) => entry.id === line.id);
+    const hasSelection = Boolean(readLineSelection(line));
+    return [
+      { label: 'Cut', shortcut: 'Ctrl+X', disabled: !hasSelection, onSelect: () => handleCut(line) },
+      hasSelection
+        ? { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => handleCopy(line) }
+        : { label: 'Copy line', disabled: !line.text.trim(), onSelect: () => writeClipboard(line.text) },
+      { label: 'Paste', shortcut: 'Ctrl+V', onSelect: () => handlePasteIntoLine(line) },
+      null,
+      { label: 'Duplicate line', shortcut: 'Ctrl+D', onSelect: () => handleDuplicateLine(line.id) },
+      { label: 'Add translation', shortcut: 'Ctrl+T', disabled: line.role !== 'lyric' || !line.text.trim(), onSelect: () => handleAddLine(line.id, 'translation') },
+      { label: line.role === 'stage' ? 'Show on all outputs' : 'Show on stage only', shortcut: 'Ctrl+/', onSelect: () => handleToggleStageOnly(line) },
+      { label: 'Move line up', disabled: lineIndex === 0, onSelect: () => handleMoveLine(line.id, -1) },
+      { label: 'Move line down', disabled: lineIndex === slide.lines.length - 1, onSelect: () => handleMoveLine(line.id, 1) },
+      null,
+      { label: 'Start a new slide here', disabled: lineIndex === 0, onSelect: () => {
+        commit(splitEditorSlide(document, slide.lines[lineIndex - 1].id).document);
+        setPendingFocus(line.id);
+      } },
+      { label: 'Duplicate slide', onSelect: () => showNewSlide(duplicateEditorSlide(document, slide.id)) },
+      { label: 'Duplicate section', onSelect: () => handleDuplicateSection(section) },
+      null,
+      { label: 'Delete line', destructive: true, onSelect: () => handleDeleteLine(line.id) },
+      { label: 'Delete slide', destructive: true, onSelect: () => commit(removeEditorSlide(document, slide.id)) },
+    ];
+  };
+
+  const getSlideMenuItems = (section, slide) => {
+    const slideIndex = section.slides.findIndex((entry) => entry.id === slide.id);
+    return [
+      { label: 'Duplicate slide', onSelect: () => showNewSlide(duplicateEditorSlide(document, slide.id)) },
+      { label: 'Add slide below', onSelect: () => showNewSlide(addEditorSlide(document, section.id, { afterSlideId: slide.id })) },
+      { label: 'Copy slide lyrics', disabled: !slideText(slide), onSelect: () => writeClipboard(slideText(slide)) },
+      null,
+      { label: 'Move slide up', disabled: slideIndex === 0, onSelect: () => commit(moveEditorSlide(document, slide.id, -1)) },
+      { label: 'Move slide down', disabled: slideIndex === section.slides.length - 1, onSelect: () => commit(moveEditorSlide(document, slide.id, 1)) },
+      { label: 'Merge into slide above', disabled: slideIndex === 0, onSelect: () => commit(mergeEditorSlideWithPrevious(document, slide.id)) },
+      { label: 'Start a new section here', disabled: slideIndex === 0, onSelect: () => handleStartSectionAtSlide(slide.id) },
+      null,
+      { label: 'Delete slide', destructive: true, onSelect: () => commit(removeEditorSlide(document, slide.id)) },
+    ];
+  };
+
+  const handleDuplicateSection = (section) => {
+    const base = section.label.trim().replace(/\s+\d+$/, '');
+    commit(duplicateEditorSection(document, section.id, { label: base ? nextSectionLabel(document, base) : '' }).document);
+  };
+
+  const getSectionMenuItems = (section) => {
+    const index = document.sections.findIndex((entry) => entry.id === section.id);
+    const text = section.slides.map(slideText).filter(Boolean).join('\n\n');
+    return [
+      { label: 'Duplicate section', disabled: section.slides.length === 0, onSelect: () => handleDuplicateSection(section) },
+      { label: 'Add slide', onSelect: () => showNewSlide(addEditorSlide(document, section.id)) },
+      { label: 'Copy section lyrics', disabled: !text, onSelect: () => writeClipboard(text) },
+      { label: 'Rename section', onSelect: () => setNameRequestSectionId(section.id) },
+      null,
+      { label: 'Move section up', disabled: index === 0, onSelect: () => commit(moveEditorSection(document, section.id, -1)) },
+      { label: 'Move section down', disabled: index === document.sections.length - 1, onSelect: () => commit(moveEditorSection(document, section.id, 1)) },
+      null,
+      { label: 'Delete section', destructive: true, onSelect: () => commit(removeEditorSection(document, section.id)) },
+    ];
+  };
+
+  const openContextMenu = (event, items) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({ x: event.clientX, y: event.clientY, items });
+  };
+
+  // Right-clicking a line, a slide, or the section around them acts on what was clicked.
+  const handleSectionContextMenu = (event, { section, slide, line }) => {
+    let items;
+    if (line) items = getLineMenuItems(section, slide, line);
+    else items = slide ? getSlideMenuItems(section, slide) : getSectionMenuItems(section);
+    openContextMenu(event, items);
   };
 
   const { handleSave, handleSaveAndLoad } = useFileSave({
@@ -787,21 +879,21 @@ const SongEditor = () => {
         handleBack={handleBack}
         handleCleanup={handleCleanup}
         handleChangeSelectionCase={handleChangeSelectionCase}
-        handleCopy={handleCopy}
+        handleCopy={() => handleCopy()}
         handleCopyActiveLine={() => activeLine && writeClipboard(activeLine.text)}
-        handleCut={handleCut}
-        handleDeleteActiveLine={handleDeleteActiveLine}
-        handleDuplicateActiveLine={handleDuplicateActiveLine}
-        handleMoveActiveLineDown={() => handleMoveActiveLine(1)}
-        handleMoveActiveLineUp={() => handleMoveActiveLine(-1)}
-        handlePaste={handleToolbarPaste}
+        handleCut={() => handleCut()}
+        handleDeleteActiveLine={() => activeLine && handleDeleteLine(activeLine.id)}
+        handleDuplicateActiveLine={() => activeLine && handleDuplicateLine(activeLine.id)}
+        handleMoveActiveLineDown={() => activeLine && handleMoveLine(activeLine.id, 1)}
+        handleMoveActiveLineUp={() => activeLine && handleMoveLine(activeLine.id, -1)}
+        handlePaste={() => handlePasteIntoLine()}
         handleRedo={redo}
         handleSave={handleSave}
         handleSaveAndLoad={handleSaveAndLoad}
         handleStartNewSong={handleStartNewSong}
         handleTitleBlur={() => { if (!title.trim()) setTitle(UNTITLED_LYRICS_TITLE); }}
         handleTitleChange={(event) => setTitle(event.target.value)}
-        handleToggleStageOnlyActiveLine={() => activeLine && commit(updateEditorLine(document, activeLine.id, { role: activeLine.role === 'stage' ? 'lyric' : 'stage' }))}
+        handleToggleStageOnlyActiveLine={() => activeLine && handleToggleStageOnly(activeLine)}
         handleUndo={undo}
         hasUnsavedChanges={hasUnsavedChanges}
         hasTextSelection={activeLineHasContent}
@@ -867,11 +959,12 @@ const SongEditor = () => {
                 onRemoveLine={(lineId) => commit(removeEditorLine(document, lineId))}
                 onMergeSlide={(slideId) => commit(mergeEditorSlideWithPrevious(document, slideId))}
                 onRemoveSlide={(slideId) => commit(removeEditorSlide(document, slideId))}
+                onContextMenu={handleSectionContextMenu}
               />
             ))}
 
             <p className={`pb-2 text-xs leading-5 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-              Enter adds a line, or splits it at the cursor · Shift+Enter starts a new slide · Backspace at the start of a line joins it to the line above · Ctrl+T adds a translation · Ctrl+/ marks a stage-only note
+              Enter adds a line, or splits it at the cursor · Shift+Enter starts a new slide · Backspace at the start of a line joins it to the line above · Right-click a line, slide, or section for more
             </p>
           </div>
 
@@ -910,10 +1003,12 @@ const SongEditor = () => {
           hasCustomOrder={Boolean(document.arrangement?.length)}
           sectionLabels={sectionLabels}
           onPlayOrderChange={(order) => commit({ ...document, arrangement: order && order.length > 0 ? order : null })}
+          onContextMenu={openContextMenu}
           selectedSlide={selectedSlide}
           issues={issues}
         />
       </div>
+      <SongEditorContextMenu menu={contextMenu} onClose={closeContextMenu} darkMode={darkMode} />
     </div>
   );
 };

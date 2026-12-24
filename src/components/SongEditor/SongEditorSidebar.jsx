@@ -1,5 +1,8 @@
 import React from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, GripVertical, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -210,6 +213,101 @@ function OutputChips({ outputIds, value, onChange, darkMode }) {
   );
 }
 
+const keepVertical = ({ transform }) => ({ ...transform, x: 0 });
+const skipDropAnimation = () => false;
+
+function PlayOrderItem({ id, index, label, darkMode, onRemove, onContextMenu }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    animateLayoutChanges: skipDropAnimation,
+  });
+  const iconClass = darkMode ? 'text-gray-500 hover:text-gray-200' : 'text-gray-400 hover:text-gray-800';
+
+  return (
+    <li
+      ref={setNodeRef}
+      onContextMenu={onContextMenu}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        'group/order relative flex h-8 items-center gap-1.5 rounded-md pl-1 pr-1.5 text-[13px]',
+        darkMode ? 'text-gray-200 hover:bg-white/[0.04]' : 'text-gray-800 hover:bg-black/[0.03]',
+        isDragging && cn('z-10 shadow-md', darkMode ? 'bg-gray-700 hover:bg-gray-700' : 'bg-white ring-1 ring-black/10 hover:bg-white')
+      )}
+    >
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder ${label}`}
+        className={cn('flex h-7 w-6 shrink-0 touch-none items-center justify-center rounded', isDragging ? 'cursor-grabbing' : 'cursor-grab', iconClass)}
+      >
+        <GripVertical className="h-3.5 w-3.5" />
+      </button>
+      <span className={cn('w-5 shrink-0 font-mono text-[11px] tabular-nums', darkMode ? 'text-gray-500' : 'text-gray-400')}>{String(index + 1).padStart(2, '0')}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+      <button
+        type="button"
+        aria-label={`Remove ${label} from the play order`}
+        onClick={onRemove}
+        className={cn('rounded p-1 opacity-0 focus-visible:opacity-100 group-hover/order:opacity-100', iconClass)}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </li>
+  );
+}
+
+// The same section can play many times, so each entry is identified by its name and occurrence.
+function PlayOrderList({ order, onChange, onContextMenu, darkMode }) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+  const seen = new Map();
+  const ids = order.map((label) => {
+    const count = (seen.get(label) || 0) + 1;
+    seen.set(label, count);
+    return `${label}#${count}`;
+  });
+  const remove = (index) => onChange(order.toSpliced(index, 1));
+
+  const getMenuItems = (label, index) => [
+    { label: 'Play again after this', onSelect: () => onChange(order.toSpliced(index + 1, 0, label)) },
+    { label: 'Move to start', disabled: index === 0, onSelect: () => onChange(arrayMove(order, index, 0)) },
+    { label: 'Move to end', disabled: index === order.length - 1, onSelect: () => onChange(arrayMove(order, index, order.length - 1)) },
+    null,
+    { label: 'Remove from play order', destructive: true, onSelect: () => remove(index) },
+  ];
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[keepVertical]}
+      onDragEnd={({ active, over }) => {
+        if (over && active.id !== over.id) onChange(arrayMove(order, ids.indexOf(active.id), ids.indexOf(over.id)));
+      }}
+    >
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <ol className="-mx-2">
+          {order.map((label, index) => (
+            <PlayOrderItem
+              key={ids[index]}
+              id={ids[index]}
+              index={index}
+              label={label}
+              darkMode={darkMode}
+              onRemove={() => remove(index)}
+              onContextMenu={(event) => onContextMenu(event, getMenuItems(label, index))}
+            />
+          ))}
+        </ol>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
 export default function SongEditorSidebar({
   darkMode,
   metadata,
@@ -218,6 +316,7 @@ export default function SongEditorSidebar({
   hasCustomOrder,
   sectionLabels,
   onPlayOrderChange,
+  onContextMenu,
   selectedSlide,
   issues,
 }) {
@@ -233,19 +332,6 @@ export default function SongEditorSidebar({
   const { settings: previewOutputSettings } = useOutputSettings(previewOutputId);
   const resolution = OUTPUT_PREVIEW_RESOLUTIONS[preview.resolutionIndex];
   const writers = Array.isArray(metadata.artists) ? metadata.artists.join(', ') : '';
-
-  const moveOrderEntry = (index, delta) => {
-    const next = [...playOrder];
-    const target = index + delta;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    onPlayOrderChange(next);
-  };
-
-  const orderButtonClass = cn(
-    'rounded p-1 transition-colors',
-    darkMode ? 'text-gray-500 hover:bg-white/[0.08] hover:text-gray-200' : 'text-gray-400 hover:bg-black/[0.05] hover:text-gray-800'
-  );
 
   return (
     <aside className={cn(
@@ -289,10 +375,10 @@ export default function SongEditorSidebar({
 
       <InspectorSection
         title="Play order"
-        description="The order sections appear in the control panel when this song is loaded. Write a chorus once, then repeat it here instead of typing it again."
+        description="A chorus or refrain written once plays after every verse. Drag to change the order."
         darkMode={darkMode}
         aside={hasCustomOrder ? (
-          <Tooltip content="Play sections in the order written" side="bottom">
+          <Tooltip content="Go back to the automatic order" side="bottom">
             <button
               type="button"
               onClick={() => onPlayOrderChange(null)}
@@ -306,27 +392,7 @@ export default function SongEditorSidebar({
         {playOrder.length === 0 ? (
           <p className={cn('text-[13px]', mutedText(darkMode))}>Name your sections to arrange the order they play in.</p>
         ) : (
-          <ol className="-mx-2">
-            {playOrder.map((label, index) => (
-              <li
-                key={`${label}_${index}`}
-                className={cn(
-                  'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] transition-colors',
-                  darkMode ? 'text-gray-200 hover:bg-white/[0.04]' : 'text-gray-800 hover:bg-black/[0.03]'
-                )}
-              >
-                <span className={cn('w-5 shrink-0 font-mono text-[11px] tabular-nums', darkMode ? 'text-gray-500' : 'text-gray-400')}>{String(index + 1).padStart(2, '0')}</span>
-                <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
-                {hasCustomOrder && (
-                  <span className="flex items-center">
-                    <button type="button" aria-label="Move earlier" onClick={() => moveOrderEntry(index, -1)} className={orderButtonClass}><ArrowUp className="h-3.5 w-3.5" /></button>
-                    <button type="button" aria-label="Move later" onClick={() => moveOrderEntry(index, 1)} className={orderButtonClass}><ArrowDown className="h-3.5 w-3.5" /></button>
-                    <button type="button" aria-label="Remove from play order" onClick={() => onPlayOrderChange(playOrder.filter((_, entry) => entry !== index))} className={orderButtonClass}><X className="h-3.5 w-3.5" /></button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
+          <PlayOrderList order={playOrder} onChange={onPlayOrderChange} onContextMenu={onContextMenu} darkMode={darkMode} />
         )}
         {sectionLabels.length > 0 && (
           <div className="mt-2">

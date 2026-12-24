@@ -529,6 +529,7 @@ const ButterchurnBackground = forwardRef(function ButterchurnBackground({
     waitUntilReady,
     reset,
     renderFrame,
+    getCanvas: () => canvasRef.current,
   }));
 
   useLayoutEffect(() => {

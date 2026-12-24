@@ -1,7 +1,7 @@
-import { BrowserWindow, app, dialog, ipcMain } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, nativeImage } from 'electron';
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises';
 import { constants as fsConstants } from 'fs';
 import path from 'path';
 import { isDev, resolveProductionPath } from '../paths.js';
@@ -16,10 +16,10 @@ import {
 } from '../../shared/lyricVideoVisualizer.js';
 import { extractZipArchive } from '../archiveExtraction.js';
 import { runProbeProcess } from './ffmpegProbe.js';
+import { createExportArgs, createFrameList, encodeOpaquePng, getEncoderOutputArgs, getSoftwareEncoderPlan } from './lyricVideoEncoding.js';
 import { getBackendPort } from '../backend.js';
 
 let activeExport = null;
-let captureRawFormatCache = null;
 const hardwareEncoderProbeCache = new Map();
 
 const MAX_EXPORT_FRAMES = 250_000;
@@ -27,7 +27,14 @@ const FFMPEG_READINESS_TIMEOUT_MS = 6000;
 const ENCODER_PROBE_TIMEOUT_MS = 8000;
 const FFMPEG_DISCOVERY_MAX_ENTRIES = 2500;
 const FFMPEG_DISCOVERY_MAX_DEPTH = 5;
-const RAW_CAPTURE_FORMATS = ['bgra', 'rgba', 'argb', 'abgr'];
+// A strip below each captured picture carries its id, so a capture taken before the page
+// repainted is recognized and taken again.
+const MARKER_HEIGHT = 4;
+const MARKER_BITS = 10;
+const MAX_CAPTURE_ATTEMPTS = 400;
+const MAX_PENDING_PICTURES = 4;
+const VISUALIZER_BATCH_BYTES = 32 * 1024 * 1024;
+const MAX_VISUALIZER_BATCH_FRAMES = 8;
 const EXPORT_PERFORMANCE_MODES = new Set(['balanced', 'faster', 'best']);
 const VALID_GAP_BEHAVIORS = new Set([
   'background-only',
@@ -118,11 +125,6 @@ const isZipFile = (filePath) => String(filePath || '').toLowerCase().endsWith('.
 const isVideoMedia = (media = {}) => (
   media?.mimeType?.startsWith?.('video/')
   || (!media?.mimeType && typeof media?.url === 'string' && /\.(mp4|webm|ogg|m4v|mov)$/i.test(media.url))
-);
-
-const isImageMedia = (media = {}) => (
-  media?.mimeType?.startsWith?.('image/')
-  || (!media?.mimeType && typeof media?.url === 'string' && /\.(png|jpe?g|webp|gif|bmp)$/i.test(media.url))
 );
 
 const fileExists = async (filePath) => {
@@ -367,32 +369,6 @@ const getHardwareEncoderCandidates = async () => {
   return [];
 };
 
-const getEncoderQualityArgs = ({ encoder, mode, width, height, fps }) => {
-  if (encoder === 'libx264') {
-    if (mode === 'best') return ['-preset', 'slow', '-crf', '18'];
-    if (mode === 'faster') return ['-preset', 'ultrafast', '-crf', '23'];
-    return ['-preset', 'veryfast', '-crf', '20'];
-  }
-
-  const pixelsPerSecond = Math.max(1, width * height * fps);
-  const targetMbps = Math.round(Math.min(24, Math.max(4, (pixelsPerSecond * 0.07) / 1_000_000)));
-  const maxrateMbps = Math.round(targetMbps * 1.5);
-  const bufsizeMbps = Math.round(targetMbps * 2);
-
-  if (encoder === 'h264_nvenc') return ['-preset', 'fast', '-b:v', `${targetMbps}M`, '-maxrate', `${maxrateMbps}M`, '-bufsize', `${bufsizeMbps}M`];
-  if (encoder === 'h264_amf') return ['-quality', 'speed', '-b:v', `${targetMbps}M`, '-maxrate', `${maxrateMbps}M`, '-bufsize', `${bufsizeMbps}M`];
-  if (encoder === 'h264_qsv') return ['-preset', 'veryfast', '-b:v', `${targetMbps}M`, '-maxrate', `${maxrateMbps}M`, '-bufsize', `${bufsizeMbps}M`];
-  if (encoder === 'h264_videotoolbox') return ['-b:v', `${targetMbps}M`, '-maxrate', `${maxrateMbps}M`, '-bufsize', `${bufsizeMbps}M`];
-  if (encoder === 'h264_vaapi') return ['-b:v', `${targetMbps}M`, '-maxrate', `${maxrateMbps}M`, '-bufsize', `${bufsizeMbps}M`];
-  return [];
-};
-
-const getEncoderOutputArgs = ({ encoder, mode, width, height, fps }) => [
-  '-c:v', encoder,
-  ...getEncoderQualityArgs({ encoder, mode, width, height, fps }),
-  '-pix_fmt', 'yuv420p',
-];
-
 const probeHardwareEncoder = async (ffmpegPath, candidate, exportSettings) => {
   const args = [
     '-hide_banner',
@@ -458,163 +434,13 @@ const getVerifiedHardwareEncoder = async (ffmpegPath, exportSettings) => {
   return hardwareEncoderProbeCache.get(cacheKey);
 };
 
-const getSoftwareEncoderPlan = (mode) => ({
-  encoder: 'libx264',
-  label: mode === 'best' ? 'libx264 best quality' : mode === 'faster' ? 'libx264 faster fallback' : 'libx264 balanced',
-  hardware: false,
-  mode,
-});
-
-const resolveEncoderPlan = async ({ ffmpegPath, mode, exportSettings }) => {
-  if (mode !== 'faster') {
-    return {
-      plan: getSoftwareEncoderPlan(mode),
-      probe: null,
-      fallbackReason: mode === 'best' ? 'Best quality mode uses libx264 for predictable quality.' : 'Balanced mode uses libx264 for broad compatibility.',
-    };
-  }
+const resolveEncoderPlan = async ({ ffmpegPath, mode, exportSettings, holdsPictures }) => {
+  // Held pictures cost the software encoder almost nothing, so quality never has to be traded.
+  if (holdsPictures) return getSoftwareEncoderPlan(mode === 'best' ? 'best' : 'balanced');
+  if (mode !== 'faster') return getSoftwareEncoderPlan(mode);
 
   const probe = await getVerifiedHardwareEncoder(ffmpegPath, exportSettings);
-  if (probe?.selected) {
-    return {
-      plan: {
-        ...probe.selected,
-        hardware: true,
-        mode,
-      },
-      probe,
-      fallbackReason: null,
-    };
-  }
-
-  return {
-    plan: getSoftwareEncoderPlan(mode),
-    probe,
-    fallbackReason: 'No verified hardware H.264 encoder was available; using libx264.',
-  };
-};
-
-const identifyPixelFormat = (samples) => {
-  const expected = [
-    [255, 0, 0, 255],
-    [0, 255, 0, 255],
-    [0, 0, 255, 255],
-    [255, 255, 255, 255],
-  ];
-  const formatToBytes = {
-    rgba: ([r, g, b, a]) => [r, g, b, a],
-    bgra: ([r, g, b, a]) => [b, g, r, a],
-    argb: ([r, g, b, a]) => [a, r, g, b],
-    abgr: ([r, g, b, a]) => [a, b, g, r],
-  };
-  const matches = (actual, expectedBytes) => actual.every((value, index) => Math.abs(value - expectedBytes[index]) <= 2);
-  return RAW_CAPTURE_FORMATS.find((format) => (
-    samples.every((sample, index) => matches(sample, formatToBytes[format](expected[index])))
-  )) || null;
-};
-
-const detectCaptureRawFormat = async (win) => {
-  if (captureRawFormatCache) return captureRawFormatCache;
-
-  const probeId = `lyric-video-raw-probe-${Date.now()}`;
-  try {
-    await win.webContents.executeJavaScript(`
-      (() => {
-        const existing = document.getElementById(${JSON.stringify(probeId)});
-        if (existing) existing.remove();
-        const overlay = document.createElement('div');
-        overlay.id = ${JSON.stringify(probeId)};
-        overlay.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:1px;display:flex;z-index:2147483647;pointer-events:none;transform:none;opacity:1;';
-        ['#ff0000', '#00ff00', '#0000ff', '#ffffff'].forEach((color) => {
-          const pixel = document.createElement('div');
-          pixel.style.cssText = 'width:1px;height:1px;background:' + color + ';flex:0 0 1px;';
-          overlay.appendChild(pixel);
-        });
-        document.body.appendChild(overlay);
-        return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      })()
-    `, true);
-
-    const image = await win.webContents.capturePage({ x: 0, y: 0, width: 4, height: 1 });
-    const size = image.getSize();
-    const bitmap = image.toBitmap();
-    await win.webContents.executeJavaScript(`
-      (() => {
-        const probe = document.getElementById(${JSON.stringify(probeId)});
-        if (probe) probe.remove();
-        return true;
-      })()
-    `, true).catch(() => { });
-
-    if (!size.width || !size.height || bitmap.length < size.width * size.height * 4) {
-      captureRawFormatCache = { supported: false, reason: 'Unexpected bitmap dimensions from capture probe.' };
-      console.warn('[LyricVideoExport] Raw capture probe failed', captureRawFormatCache);
-      return captureRawFormatCache;
-    }
-
-    const samples = [0, 1, 2, 3].map((index) => {
-      const x = Math.min(size.width - 1, Math.max(0, Math.floor(((index + 0.5) * size.width) / 4)));
-      const offset = x * 4;
-      return [bitmap[offset], bitmap[offset + 1], bitmap[offset + 2], bitmap[offset + 3]];
-    });
-    const pixelFormat = identifyPixelFormat(samples);
-    captureRawFormatCache = pixelFormat
-      ? { supported: true, pixelFormat, sampleWidth: size.width, sampleHeight: size.height }
-      : { supported: false, reason: 'Captured bitmap channel order did not match a known raw video pixel format.', samples };
-
-    const log = captureRawFormatCache.supported ? console.info : console.warn;
-    log('[LyricVideoExport] Raw capture probe completed', captureRawFormatCache);
-    return captureRawFormatCache;
-  } catch (error) {
-    try {
-      await win.webContents.executeJavaScript(`
-        (() => {
-          const probe = document.getElementById(${JSON.stringify(probeId)});
-          if (probe) probe.remove();
-          return true;
-        })()
-      `, true);
-    } catch { }
-    captureRawFormatCache = {
-      supported: false,
-      reason: error?.message || 'Raw capture probe failed.',
-    };
-    console.warn('[LyricVideoExport] Raw capture probe failed', captureRawFormatCache);
-    return captureRawFormatCache;
-  }
-};
-
-const captureFrame = async ({ win, pipeline, rawPixelFormat }) => {
-  const captureStarted = nowMs();
-  const image = await win.webContents.capturePage();
-  const captureMs = nowMs() - captureStarted;
-  const size = image.getSize();
-  const convertStarted = nowMs();
-  let buffer;
-  let nextPipeline = pipeline;
-  let fallbackReason = null;
-
-  if (pipeline === 'raw') {
-    buffer = image.toBitmap();
-    const expectedLength = size.width * size.height * 4;
-    if (!rawPixelFormat || !size.width || !size.height || buffer.length !== expectedLength) {
-      fallbackReason = `Raw frame was ${buffer.length} bytes; expected ${expectedLength} bytes for ${size.width}x${size.height}.`;
-      buffer = image.toPNG();
-      nextPipeline = 'png';
-    }
-  } else {
-    buffer = image.toPNG();
-  }
-
-  const convertMs = nowMs() - convertStarted;
-  return {
-    buffer,
-    size,
-    pipeline: nextPipeline,
-    fallbackReason,
-    captureMs,
-    convertMs,
-  };
+  return probe?.selected ? { ...probe.selected, hardware: true, mode } : getSoftwareEncoderPlan(mode);
 };
 
 const getUploadDataRoots = () => {
@@ -682,43 +508,16 @@ const resolveMediaFilePath = async (media = {}) => {
   return null;
 };
 
-const normalizeHexColor = (value, fallback = '#000000') => {
-  const text = String(value || '').trim();
-  if (/^#[0-9a-f]{6}$/i.test(text)) return text;
-  if (/^#[0-9a-f]{3}$/i.test(text)) {
-    const [, r, g, b] = text;
-    return `#${r}${r}${g}${g}${b}${b}`;
-  }
-  return fallback;
-};
-
-const getBackgroundPlan = async (settings = {}) => {
-  const fullScreenMode = settings.fullScreenMode !== false;
-  const backgroundType = settings.fullScreenBackgroundType || 'color';
+// A background video plays behind the lyrics in FFmpeg. Any other background is drawn with them.
+const getBackgroundVideo = async (settings = {}) => {
   const media = settings.fullScreenBackgroundMedia;
+  if (!settings.fullScreenMode || settings.fullScreenBackgroundType !== 'media' || !media || !isVideoMedia(media)) return null;
 
-  if (fullScreenMode && backgroundType === 'media' && media) {
-    const filePath = await resolveMediaFilePath(media);
-    if (filePath && isVideoMedia(media)) {
-      return { type: 'video', filePath, source: media.url, bundled: media.bundled === true };
-    }
-    if (filePath && isImageMedia(media)) {
-      return { type: 'image', filePath, source: media.url, bundled: media.bundled === true };
-    }
-    if (isVideoMedia(media)) {
-      throw new Error('The selected background video could not be resolved to a local media file for export. Re-select it from User Media and try again.');
-    }
+  const filePath = await resolveMediaFilePath(media);
+  if (!filePath) {
+    throw new Error('The selected background video could not be resolved to a local media file for export. Re-select it from User Media and try again.');
   }
-
-  const paint = settings.fullScreenBackgroundPaint;
-  if (fullScreenMode && backgroundType === 'color' && (!paint || paint.type !== 'linear')) {
-    return {
-      type: 'color',
-      color: normalizeHexColor(paint?.color || settings.fullScreenBackgroundColor || '#000000'),
-    };
-  }
-
-  return { type: 'capture' };
+  return { filePath, bundled: media.bundled === true, opacity: clampNumber(settings.fullScreenBackgroundOpacity, 10, 0, 10) / 10 };
 };
 
 const materializeBundledBackground = async ({ plan, exportState }) => {
@@ -739,60 +538,189 @@ const materializeBundledBackground = async ({ plan, exportState }) => {
   };
 };
 
-const setExportRenderMode = async (win, mode) => {
-  await win.webContents.executeJavaScript(
-    `window.__lyricVideoExportSetRenderMode(${JSON.stringify(mode)})`,
-    true
-  );
-};
-
-const captureStaticBackground = async ({ win, exportState }) => {
-  const tempDir = await mkdtemp(path.join(app.getPath('temp'), 'lyric-video-background-'));
-  exportState.tempDirs.push(tempDir);
-  const backgroundPath = path.join(tempDir, 'background.png');
-  await setExportRenderMode(win, 'background');
-  const image = await win.webContents.capturePage();
-  await writeFile(backgroundPath, image.toPNG());
-  return backgroundPath;
-};
-
-const createBackgroundInput = ({ plan, width, height, fps }) => {
-  if (plan.type === 'video') {
-    return {
-      inputArgs: ['-stream_loop', '-1', '-i', plan.filePath],
-      filterInput: '[1:v]',
-    };
-  }
-
-  if (plan.type === 'image' || plan.type === 'capture') {
-    return {
-      inputArgs: ['-loop', '1', '-framerate', String(fps), '-i', plan.filePath],
-      filterInput: '[1:v]',
-    };
-  }
-
-  return {
-    inputArgs: ['-f', 'lavfi', '-i', `color=c=${String(plan.color || '#000000').replace('#', '0x')}:s=${width}x${height}:r=${fps}`],
-    filterInput: '[1:v]',
-  };
-};
-
-const createExportWindow = ({ width, height }) => (
-  new BrowserWindow({
+// Offscreen, because a normal window is shrunk to fit this computer's screen and scaled with it,
+// which would change the size and layout of the video.
+const createExportWindow = ({ width, height }) => {
+  const win = new BrowserWindow({
     width,
-    height,
+    height: height + MARKER_HEIGHT,
     show: false,
     frame: false,
-    resizable: false,
     transparent: true,
     backgroundColor: '#00000000',
-    autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      backgroundThrottling: false,
+      offscreen: { deviceScaleFactor: 1 },
     },
-  })
-);
+  });
+  win.setContentSize(width, height + MARKER_HEIGHT);
+  win.webContents.setFrameRate(120);
+  return win;
+};
+
+const readPictureId = (image, height) => {
+  const strip = image.crop({ x: 0, y: height, width: MARKER_BITS * MARKER_HEIGHT, height: MARKER_HEIGHT }).toBitmap();
+  const row = (MARKER_HEIGHT / 2) * MARKER_BITS * MARKER_HEIGHT;
+  let id = 0;
+  for (let bit = 0; bit < MARKER_BITS; bit += 1) {
+    const offset = (row + bit * MARKER_HEIGHT + MARKER_HEIGHT / 2) * 4;
+    // White is 255 in every channel whatever the channel order; black is not.
+    if (Math.min(...strip.subarray(offset, offset + 4)) > 127) id |= 1 << bit;
+  }
+  return id;
+};
+
+const capturePicture = async ({ win, runInPage, timeMs, id, width, height }) => {
+  await runInPage(`window.__lyricVideoExport.show(${timeMs}, ${id})`);
+  for (let attempt = 0; attempt < MAX_CAPTURE_ATTEMPTS; attempt += 1) {
+    const image = await win.webContents.capturePage();
+    const size = image.getSize();
+    if (size.width !== width || size.height !== height + MARKER_HEIGHT) {
+      throw new Error(`The export renderer drew ${size.width}x${size.height - MARKER_HEIGHT} instead of ${width}x${height}.`);
+    }
+    if (readPictureId(image, height) === id) return image.crop({ x: 0, y: 0, width, height });
+    await sleep(5);
+  }
+  throw new Error('The export renderer stopped drawing new frames.');
+};
+
+// Electron's bitmap channel order depends on the platform.
+const isRedFirst = () => nativeImage
+  .createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC')
+  .toBitmap()[0] > 127;
+
+/** Run FFmpeg to completion, reporting encoded frames and optionally feeding its input. */
+const runFfmpeg = async ({ ffmpegPath, args, exportState, onFrame, writeInput = null }) => {
+  // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- executable resolved at the resolveFfmpegPath() trust boundary; no shell, args passed as an array
+  const ffmpeg = spawn(ffmpegPath, args, {
+    windowsHide: true,
+    shell: false,
+    stdio: [writeInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  });
+  exportState.ffmpeg = ffmpeg;
+  let stderr = '';
+  ffmpeg.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-12000); });
+  ffmpeg.stdout.on('data', (chunk) => {
+    const frame = [...chunk.toString().matchAll(/^frame=\s*(\d+)/gm)].at(-1)?.[1];
+    if (frame) onFrame?.(Number(frame));
+  });
+  ffmpeg.stdin?.on('error', () => { });
+
+  const finished = new Promise((resolve, reject) => {
+    ffmpeg.once('error', reject);
+    ffmpeg.once('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`FFmpeg export failed.${stderr ? `\n${stderr}` : ''}`));
+    });
+  });
+  finished.catch(() => { });
+
+  try {
+    if (writeInput) {
+      try {
+        await writeInput((chunk) => writeToStream(ffmpeg.stdin, chunk));
+        ffmpeg.stdin.end();
+      } catch (error) {
+        // A closed input only says that FFmpeg stopped; its own message says why.
+        if (ffmpeg.exitCode !== null || error?.code === 'EPIPE' || error?.code === 'EOF') await finished;
+        throw error;
+      }
+    }
+    await finished;
+  } catch (error) {
+    if (ffmpeg.exitCode === null && ffmpeg.pid) {
+      ffmpeg.kill('SIGTERM');
+      await Promise.race([finished.catch(() => { }), sleep(3000)]);
+    }
+    throw error;
+  } finally {
+    exportState.ffmpeg = null;
+  }
+};
+
+/** Draw every distinct picture once and list how long each is held. */
+const writePictures = async ({ win, runInPage, segments, settings, opaque, exportState, ffmpegPath, onProgress }) => {
+  const directory = await mkdtemp(path.join(app.getPath('temp'), 'lyric-video-frames-'));
+  exportState.tempDirs.push(directory);
+  const { width, height } = settings;
+  const redFirst = isRedFirst();
+  const files = new Map();
+  const pictures = [];
+  const writes = [];
+  try {
+    for (const [index, segment] of segments.entries()) {
+      if (!files.has(segment.key)) {
+        const file = `${files.size}.png`;
+        const id = (files.size + 1) % (1 << MARKER_BITS);
+        const image = await capturePicture({ win, runInPage, timeMs: segment.timeMs, id, width, height });
+        const write = (async () => writeFile(
+          path.join(directory, file),
+          opaque ? await encodeOpaquePng(image.toBitmap(), { width, height, redFirst }) : image.toPNG()
+        ))();
+        write.catch(() => { });
+        writes.push(write);
+        files.set(segment.key, file);
+        // The next picture is drawn while these are written, but only so many are kept in memory.
+        if (writes.length >= MAX_PENDING_PICTURES) await writes[writes.length - MAX_PENDING_PICTURES];
+      }
+      pictures.push({ file: files.get(segment.key), frameCount: segment.frameCount });
+      onProgress((index + 1) / segments.length);
+    }
+    await Promise.all(writes);
+  } finally {
+    // The folder cannot be removed while a canceled export is still writing to it.
+    await Promise.allSettled(writes);
+  }
+
+  const listPath = path.join(directory, 'frames.txt');
+  await writeFile(listPath, createFrameList(pictures, settings.fps));
+  const check = await runProbeProcess(
+    ffmpegPath,
+    ['-v', 'error', '-f', 'concat', '-safe', '0', '-i', listPath, '-frames:v', '1', '-f', 'null', '-'],
+    FFMPEG_READINESS_TIMEOUT_MS,
+    'frame list check'
+  );
+  if (!check.ok) await writeFile(listPath, createFrameList(pictures, settings.fps, { precise: false }));
+  return { listPath, pictureCount: files.size };
+};
+
+/** Hand the visualizer page each distinct lyric picture, to be drawn over its frames. */
+const loadLyricPictures = async ({ win, runInPage, segments, settings, onProgress }) => {
+  const loaded = new Set();
+  for (const [index, segment] of segments.entries()) {
+    if (!loaded.has(segment.key)) {
+      loaded.add(segment.key);
+      const image = await capturePicture({ win, runInPage, timeMs: segment.timeMs, id: loaded.size % (1 << MARKER_BITS), ...settings });
+      await runInPage(`window.__lyricVideoExport.setLyricPicture(${JSON.stringify(segment.key)}, 'data:image/png;base64,${image.toPNG().toString('base64')}')`);
+    }
+    onProgress((index + 1) / segments.length);
+  }
+  return loaded.size;
+};
+
+const writeVisualizerFrames = async ({ write, runInPage, frameCount, settings, onProgress }) => {
+  const frameBytes = (settings.width * settings.height * 3) / 2;
+  const batchSize = Math.max(1, Math.min(MAX_VISUALIZER_BATCH_FRAMES, Math.floor(VISUALIZER_BATCH_BYTES / frameBytes)));
+  const render = (start) => {
+    const count = Math.min(batchSize, frameCount - start);
+    if (count <= 0) return null;
+    const batch = runInPage(`window.__lyricVideoExport.renderVisualizerFrames(${start}, ${count})`);
+    batch.catch(() => { });
+    return batch;
+  };
+
+  await runInPage('window.__lyricVideoExport.resetVisualizer()');
+  // The next batch renders while FFmpeg takes this one.
+  let next = render(0);
+  for (let start = 0; next; start += batchSize) {
+    const bytes = await next;
+    next = render(start + batchSize);
+    await write(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    onProgress(Math.min(frameCount, start + batchSize) / frameCount);
+  }
+};
 
 const waitForExportApi = async (win) => {
   const deadline = Date.now() + 20_000;
@@ -802,7 +730,7 @@ const waitForExportApi = async (win) => {
     }
 
     const ready = await win.webContents.executeJavaScript(
-      'typeof window.__lyricVideoExportLoad === "function" && typeof window.__lyricVideoExportReset === "function" && typeof window.__lyricVideoExportSeek === "function"',
+      'typeof window.__lyricVideoExport === "object"',
       true
     ).catch(() => false);
 
@@ -869,7 +797,8 @@ const sanitizeExportPayload = (payload = {}) => {
     },
     exportSettings: {
       format: 'mp4',
-      width: Math.round(width / 2) * 2,
+      // Visualizer frames are read back four pixels at a time.
+      width: Math.round(width / 4) * 4,
       height: Math.round(height / 2) * 2,
       fps,
       introPaddingMs,
@@ -980,9 +909,7 @@ export function registerLyricVideoExportHandlers() {
     const exportState = activeExport;
     const exportDonePromise = exportState.donePromise;
     exportState.canceled = true;
-    try {
-      exportState.ffmpeg?.stdin?.destroy?.();
-    } catch { }
+    exportState.abort?.(new Error('Export canceled'));
     try {
       exportState.ffmpeg?.kill('SIGTERM');
     } catch { }
@@ -1045,9 +972,8 @@ export function registerLyricVideoExportHandlers() {
       ? saveResult.filePath
       : `${saveResult.filePath}.mp4`;
     const ffmpegPath = await resolveFfmpegPath();
-    const { width, height, fps, introPaddingMs, introDurationMs, totalDurationMs } = normalized.exportSettings;
+    const { fps, introPaddingMs, introDurationMs, totalDurationMs, performanceMode } = normalized.exportSettings;
     const frameCount = Math.max(1, Math.ceil((totalDurationMs / 1000) * fps));
-    const frameDurationMs = 1000 / fps;
 
     if (frameCount > MAX_EXPORT_FRAMES) {
       return {
@@ -1057,16 +983,20 @@ export function registerLyricVideoExportHandlers() {
     }
 
     let exportWindow = null;
-    let ffmpeg = null;
-
     let resolveExportDone = null;
+    let abort = null;
     const donePromise = new Promise((resolve) => {
       resolveExportDone = resolve;
     });
+    const aborted = new Promise((_resolve, reject) => {
+      abort = reject;
+    });
+    aborted.catch(() => { });
     const exportState = {
       canceled: false,
       window: null,
       ffmpeg: null,
+      abort,
       donePromise,
       resolveDone: resolveExportDone,
       tempDirs: [],
@@ -1074,23 +1004,28 @@ export function registerLyricVideoExportHandlers() {
     };
     activeExport = exportState;
 
-    const sendProgress = (progress) => {
+    let lastPercent = -1;
+    const sendProgress = (phase, fraction) => {
+      const percent = Math.max(0, Math.min(100, Math.floor(fraction * 100)));
+      if (percent === lastPercent && phase !== 'complete') return;
+      lastPercent = percent;
       try {
-        event.sender.send('lyric-video:export-progress', progress);
+        event.sender.send('lyric-video:export-progress', { phase, percent });
       } catch { }
     };
+    // Written beside the target and renamed when complete, so a canceled or failed export never
+    // replaces a finished video.
+    const partialPath = outputPath.replace(/\.mp4$/i, '.partial.mp4');
 
     try {
       await assertFfmpegAvailable(ffmpegPath);
-
-      exportWindow = createExportWindow({ width, height });
-      exportState.window = exportWindow;
-      const loadPromise = waitForLoad(exportWindow);
-      exportWindow.loadURL(getExportFrameUrl());
-      await loadPromise;
-      await waitForExportApi(exportWindow);
-
-      if (isButterchurnBackground(normalized.visualizer)) {
+      const startedAt = nowMs();
+      const visualizerEnabled = isButterchurnBackground(normalized.visualizer);
+      const backgroundVideo = visualizerEnabled
+        ? null
+        : await materializeBundledBackground({ plan: await getBackgroundVideo(normalized.settings), exportState });
+      const holdsPictures = !visualizerEnabled && !backgroundVideo;
+      if (visualizerEnabled) {
         const extension = path.extname(normalized.audio.filePath).toLowerCase();
         normalized.audio.sourceUrl = grantLyricVideoMediaFile(
           normalized.audio.filePath,
@@ -1099,372 +1034,102 @@ export function registerLyricVideoExportHandlers() {
         exportState.mediaSourceUrls.push(normalized.audio.sourceUrl);
       }
 
-      await exportWindow.webContents.executeJavaScript(
-        `window.__lyricVideoExportLoad(${JSON.stringify(normalized)})`,
-        true
-      );
+      sendProgress('drawing', 0);
+      exportWindow = createExportWindow(normalized.exportSettings);
+      exportState.window = exportWindow;
+      exportWindow.webContents.once('render-process-gone', () => abort(new Error('The export renderer stopped unexpectedly.')));
+      const runInPage = (code) => Promise.race([exportWindow.webContents.executeJavaScript(code, true), aborted]);
+      const loadPromise = waitForLoad(exportWindow);
+      exportWindow.loadURL(getExportFrameUrl()).catch(() => { });
+      await Promise.race([loadPromise, aborted]);
+      await Promise.race([waitForExportApi(exportWindow), aborted]);
 
-      let backgroundPlan = isButterchurnBackground(normalized.visualizer)
-        ? { type: 'color', color: '#000000' }
-        : await getBackgroundPlan(normalized.settings);
-      backgroundPlan = await materializeBundledBackground({
-        plan: backgroundPlan,
-        exportState,
-      });
-      if (backgroundPlan.type === 'capture') {
-        const filePath = await captureStaticBackground({ win: exportWindow, exportState });
-        backgroundPlan = { ...backgroundPlan, filePath };
+      const pagePayload = {
+        ...normalized,
+        renderMode: holdsPictures ? 'picture' : 'overlay',
+        markerHeight: MARKER_HEIGHT,
+        markerBits: MARKER_BITS,
+      };
+      await runInPage(`window.__lyricVideoExport.load(${JSON.stringify(pagePayload)})`);
+      const segments = await runInPage(`window.__lyricVideoExport.plan(${frameCount})`);
+
+      const settings = normalized.exportSettings;
+      const drawingShare = holdsPictures ? 0.3 : 0.15;
+      const onDrawn = (fraction) => sendProgress('drawing', fraction * drawingShare);
+      let source;
+      let pictureCount;
+      if (visualizerEnabled) {
+        pictureCount = await loadLyricPictures({ win: exportWindow, runInPage, segments, settings, onProgress: onDrawn });
+        source = { type: 'stream' };
+      } else {
+        const pictures = await writePictures({ win: exportWindow, runInPage, segments, settings, opaque: holdsPictures, exportState, ffmpegPath, onProgress: onDrawn });
+        pictureCount = pictures.pictureCount;
+        source = { type: 'pictures', listPath: pictures.listPath, backgroundVideo };
       }
-      await setExportRenderMode(exportWindow, 'overlay');
-      console.info('[LyricVideoExport] Background compositor plan selected', {
-        type: backgroundPlan.type,
-        filePath: backgroundPlan.filePath,
-        source: backgroundPlan.source,
-        color: backgroundPlan.color,
-      });
+      const drawnAt = nowMs();
 
-      const requestedMode = normalized.exportSettings.performanceMode;
-      const encoderSelection = await resolveEncoderPlan({
-        ffmpegPath,
-        mode: requestedMode,
-        exportSettings: normalized.exportSettings,
-      });
-
-      if (encoderSelection.fallbackReason) {
-        console.info('[LyricVideoExport] Encoder fallback selected before export', {
-          mode: requestedMode,
-          reason: encoderSelection.fallbackReason,
-        });
-      }
-
-      const runExportAttempt = async ({ encoderPlan, attempt, retryReason = null }) => {
-        const attemptStartedAt = nowMs();
-        const metrics = {
-          seekMs: 0,
-          captureMs: 0,
-          convertMs: 0,
-          writeWaitMs: 0,
-          framesCaptured: 0,
-          framesWritten: 0,
-          inputBytes: 0,
-        };
-        let stderr = '';
-        let pipeline = 'png';
-        let rawProbe = null;
-        let firstFrame = null;
-
-        if (exportState.canceled) {
-          throw new Error('Export canceled');
-        }
-
-        if (isButterchurnBackground(normalized.visualizer)) {
-          await exportWindow.webContents.executeJavaScript(
-            'window.__lyricVideoExportReset()',
-            true
-          );
-        }
-
-        const allowRawPipeline = requestedMode === 'faster' && Boolean(encoderPlan.hardware);
-        if (allowRawPipeline) {
-          rawProbe = await detectCaptureRawFormat(exportWindow);
-          if (rawProbe.supported) {
-            pipeline = 'raw';
-          }
-        }
-
-        const seekAndCapture = async (frame, desiredPipeline) => {
-          const timelineTimeMs = Math.max(0, frame * frameDurationMs);
-          const seekStarted = nowMs();
-          await exportWindow.webContents.executeJavaScript(
-            `window.__lyricVideoExportSeek(${timelineTimeMs})`,
-            true
-          );
-          metrics.seekMs += nowMs() - seekStarted;
-          const captured = await captureFrame({
-            win: exportWindow,
-            pipeline: desiredPipeline,
-            rawPixelFormat: rawProbe?.pixelFormat,
-          });
-          metrics.captureMs += captured.captureMs;
-          metrics.convertMs += captured.convertMs;
-          metrics.framesCaptured += 1;
-          return captured;
-        };
-
-        sendProgress({ phase: attempt > 1 ? 'retrying' : 'rendering', frame: 0, frameCount, percent: 0 });
-        firstFrame = await seekAndCapture(0, pipeline);
-        if (firstFrame.fallbackReason) {
-          console.warn('[LyricVideoExport] Raw frame pipeline disabled after first capture', {
-            reason: firstFrame.fallbackReason,
-          });
-        }
-        pipeline = firstFrame.pipeline;
-
-        const inputArgs = pipeline === 'raw'
-          ? [
-              '-f', 'rawvideo',
-              '-pix_fmt', rawProbe.pixelFormat,
-              '-video_size', `${firstFrame.size.width}x${firstFrame.size.height}`,
-              '-framerate', String(fps),
-              '-i', 'pipe:0',
-            ]
-          : [
-              '-f', 'image2pipe',
-              '-framerate', String(fps),
-              '-i', 'pipe:0',
-            ];
-        const backgroundInput = createBackgroundInput({
-          plan: backgroundPlan,
-          width: firstFrame.size.width,
-          height: firstFrame.size.height,
-          fps,
-        });
-        const filterComplex = [
-          `${backgroundInput.filterInput}scale=${firstFrame.size.width}:${firstFrame.size.height}:force_original_aspect_ratio=increase,crop=${firstFrame.size.width}:${firstFrame.size.height},setsar=1,fps=${fps},format=rgba[bg]`,
-          '[0:v]format=rgba[ov]',
-          '[bg][ov]overlay=0:0:format=auto,format=yuv420p[v]',
-        ].join(';');
-
-        const ffmpegArgs = [
-          '-y',
-          '-hide_banner',
-          ...(encoderPlan.extraInputArgs || []),
-          ...inputArgs,
-          ...backgroundInput.inputArgs,
-          '-itsoffset', String((introDurationMs + introPaddingMs) / 1000),
-          '-i', normalized.audio.filePath,
-          '-filter_complex', filterComplex,
-          '-map', '[v]',
-          '-map', '2:a:0?',
-          ...(encoderPlan.extraOutputArgs || []),
-          ...getEncoderOutputArgs({
-            encoder: encoderPlan.encoder,
-            mode: encoderPlan.mode,
-            width: firstFrame.size.width,
-            height: firstFrame.size.height,
-            fps,
-          }),
-          '-c:a', 'aac',
-          '-t', String(totalDurationMs / 1000),
-          '-movflags', '+faststart',
-          outputPath,
-        ];
-
-        console.info('[LyricVideoExport] Export attempt starting', {
-          attempt,
-          retryReason,
-          mode: requestedMode,
+      const encode = async (encoderPlan) => {
+        const onEncoded = (fraction) => sendProgress('encoding', drawingShare + Math.min(1, fraction) * (1 - drawingShare));
+        console.info('[LyricVideoExport] Encoding started', {
+          mode: performanceMode,
           encoder: encoderPlan.encoder,
-          encoderLabel: encoderPlan.label,
-          hardware: Boolean(encoderPlan.hardware),
-          pipeline,
-          backgroundType: backgroundPlan.type,
-          introDurationMs,
-          rawPixelFormat: pipeline === 'raw' ? rawProbe.pixelFormat : null,
+          source: visualizerEnabled ? 'visualizer' : backgroundVideo ? 'background video' : 'pictures',
+          pictureCount,
           frameCount,
           fps,
-          requestedResolution: `${width}x${height}`,
-          captureResolution: `${firstFrame.size.width}x${firstFrame.size.height}`,
-          outputPath,
+          resolution: `${settings.width}x${settings.height}`,
         });
-
-        ffmpeg = spawn(ffmpegPath, ffmpegArgs, {
-          windowsHide: true,
-          stdio: ['pipe', 'ignore', 'pipe'],
+        await runFfmpeg({
+          ffmpegPath,
+          args: createExportArgs({
+            source,
+            settings: { ...settings, audioDelayMs: introDurationMs + introPaddingMs },
+            encoderPlan,
+            audioPath: normalized.audio.filePath,
+            outputPath: partialPath,
+          }),
+          exportState,
+          onFrame: visualizerEnabled ? null : (frame) => onEncoded(frame / frameCount),
+          writeInput: visualizerEnabled
+            ? (write) => writeVisualizerFrames({ write, runInPage, frameCount, settings, onProgress: onEncoded })
+            : null,
         });
-        exportState.ffmpeg = ffmpeg;
-        const ffmpegExit = new Promise((resolve) => {
-          ffmpeg.once('exit', (...args) => resolve(args));
-        });
-
-        ffmpeg.stderr.on('data', (chunk) => {
-          stderr += chunk.toString();
-          if (stderr.length > 12000) {
-            stderr = stderr.slice(-12000);
-          }
-        });
-
-        let ffmpegFailure = null;
-        ffmpeg.once('error', (error) => {
-          ffmpegFailure = error;
-        });
-        ffmpeg.stdin?.on('error', (error) => {
-          ffmpegFailure = error;
-          if (!exportState.canceled) {
-            console.warn('[LyricVideoExport] FFmpeg stdin error', {
-              error: error?.message || String(error),
-              code: error?.code,
-            });
-          }
-        });
-        ffmpeg.once('exit', (code) => {
-          if (code !== 0 && !ffmpegFailure) {
-            ffmpegFailure = new Error(`FFmpeg exited with code ${code}`);
-          }
-        });
-
-        const writeFrame = async (frameBuffer) => {
-          if (ffmpegFailure) {
-            throw ffmpegFailure;
-          }
-          const writeStarted = nowMs();
-          await writeToStream(ffmpeg.stdin, frameBuffer);
-          if (ffmpegFailure) {
-            throw ffmpegFailure;
-          }
-          metrics.writeWaitMs += nowMs() - writeStarted;
-          metrics.framesWritten += 1;
-          metrics.inputBytes += frameBuffer.length;
-        };
-
-        try {
-          await writeFrame(firstFrame.buffer);
-          sendProgress({
-            phase: 'rendering',
-            frame: 1,
-            frameCount,
-            percent: Math.round((1 / frameCount) * 100),
-          });
-
-          for (let frame = 1; frame < frameCount; frame += 1) {
-            if (exportState.canceled) {
-              throw new Error('Export canceled');
-            }
-
-            const captured = await seekAndCapture(frame, pipeline);
-            if (captured.pipeline !== pipeline) {
-              throw new Error('Frame pipeline changed during export. Try again with the PNG compatibility path.');
-            }
-            await writeFrame(captured.buffer);
-
-            if (frame === frameCount - 1 || frame % Math.max(1, Math.floor(fps / 2)) === 0) {
-              sendProgress({
-                phase: 'rendering',
-                frame: frame + 1,
-                frameCount,
-                percent: Math.round(((frame + 1) / frameCount) * 100),
-              });
-            }
-          }
-
-          ffmpeg.stdin.end();
-          const inputEndedAt = nowMs();
-          sendProgress({ phase: 'encoding', frame: frameCount, frameCount, percent: 100 });
-
-          const [exitCode] = await ffmpegExit;
-          const completedAt = nowMs();
-          if (exportState.canceled) {
-            return { canceled: true };
-          }
-          if (exitCode !== 0) {
-            const error = new Error(`FFmpeg export failed.${stderr ? `\n${stderr}` : ''}`);
-            error.encoderPlan = encoderPlan;
-            error.stderr = stderr;
-            throw error;
-          }
-
-          const durationMs = completedAt - attemptStartedAt;
-          console.info('[LyricVideoExport] Export attempt completed', {
-            attempt,
-            mode: requestedMode,
-            encoder: encoderPlan.encoder,
-            hardware: Boolean(encoderPlan.hardware),
-            pipeline,
-            durationMs: Math.round(durationMs),
-            postInputEncodeMs: Math.round(completedAt - inputEndedAt),
-            frameCount,
-            framesCaptured: metrics.framesCaptured,
-            framesWritten: metrics.framesWritten,
-            fps,
-            resolution: `${firstFrame.size.width}x${firstFrame.size.height}`,
-            avgSeekMs: Math.round(metrics.seekMs / Math.max(1, metrics.framesCaptured)),
-            avgCaptureMs: Math.round(metrics.captureMs / Math.max(1, metrics.framesCaptured)),
-            avgConvertMs: Math.round(metrics.convertMs / Math.max(1, metrics.framesCaptured)),
-            avgWriteWaitMs: Math.round(metrics.writeWaitMs / Math.max(1, metrics.framesWritten)),
-            inputMb: Number((metrics.inputBytes / 1024 / 1024).toFixed(1)),
-          });
-
-          return { success: true, outputPath };
-        } catch (error) {
-          try {
-            if (ffmpeg && !ffmpeg.killed) {
-              ffmpeg.stdin?.destroy?.();
-              ffmpeg.kill('SIGTERM');
-            }
-          } catch { }
-          error.encoderPlan = error.encoderPlan || encoderPlan;
-          error.stderr = error.stderr || stderr;
-          console.warn('[LyricVideoExport] Export attempt failed', {
-            attempt,
-            mode: requestedMode,
-            encoder: encoderPlan.encoder,
-            hardware: Boolean(encoderPlan.hardware),
-            pipeline,
-            frameCount,
-            framesCaptured: metrics.framesCaptured,
-            framesWritten: metrics.framesWritten,
-            error: error?.message || String(error),
-            stderr: stderr.slice(-2000),
-          });
-          throw error;
-        } finally {
-          if (activeExport === exportState) {
-            exportState.ffmpeg = null;
-          }
-          ffmpeg = null;
-        }
       };
 
-      let attemptResult;
+      const encoderPlan = await resolveEncoderPlan({ ffmpegPath, mode: performanceMode, exportSettings: settings, holdsPictures });
       try {
-        attemptResult = await runExportAttempt({
-          encoderPlan: encoderSelection.plan,
-          attempt: 1,
-        });
+        await encode(encoderPlan);
       } catch (error) {
-        if (exportState.canceled || error?.message === 'Export canceled') {
-          return { success: false, canceled: true };
-        }
-        if (encoderSelection.plan.hardware) {
-          const retryReason = error?.message || 'Hardware encoder failed.';
-          console.warn('[LyricVideoExport] Retrying export with libx264 after hardware encoder failure', {
-            failedEncoder: encoderSelection.plan.encoder,
-            retryReason,
-          });
-          attemptResult = await runExportAttempt({
-            encoderPlan: getSoftwareEncoderPlan('faster'),
-            attempt: 2,
-            retryReason,
-          });
-        } else {
-          throw error;
-        }
+        if (exportState.canceled || !encoderPlan.hardware) throw error;
+        console.warn('[LyricVideoExport] Retrying export with libx264 after hardware encoder failure', {
+          failedEncoder: encoderPlan.encoder,
+          reason: error?.message || String(error),
+        });
+        await encode(getSoftwareEncoderPlan('faster'));
       }
+      if (exportState.canceled) return { success: false, canceled: true };
 
-      if (attemptResult?.canceled || exportState.canceled) {
-        return { success: false, canceled: true };
-      }
-
-      sendProgress({ phase: 'complete', frame: frameCount, frameCount, percent: 100, outputPath });
+      await rename(partialPath, outputPath);
+      console.info('[LyricVideoExport] Export completed', {
+        drawMs: Math.round(drawnAt - startedAt),
+        encodeMs: Math.round(nowMs() - drawnAt),
+        videoMs: totalDurationMs,
+      });
+      sendProgress('complete', 1);
       return { success: true, outputPath };
     } catch (error) {
-      if (exportState.canceled || error?.message === 'Export canceled') {
-        return { success: false, canceled: true };
-      }
+      if (exportState.canceled) return { success: false, canceled: true };
+      console.warn('[LyricVideoExport] Export failed', { error: error?.message || String(error) });
       return { success: false, error: error?.message || 'Failed to export lyric video' };
     } finally {
       try {
-        if (ffmpeg && !ffmpeg.killed) {
-          ffmpeg.stdin?.destroy?.();
-        }
-      } catch { }
-      try {
         exportWindow?.destroy();
       } catch { }
-      await Promise.allSettled((exportState.tempDirs || []).map((tempDir) => (
-        rm(tempDir, { recursive: true, force: true })
-      )));
-      (exportState.mediaSourceUrls || []).forEach((sourceUrl) => {
+      await Promise.allSettled([
+        rm(partialPath, { force: true }),
+        ...exportState.tempDirs.map((tempDir) => rm(tempDir, { recursive: true, force: true })),
+      ]);
+      exportState.mediaSourceUrls.forEach((sourceUrl) => {
         revokeLyricVideoMediaFile(sourceUrl);
       });
       if (activeExport === exportState) {

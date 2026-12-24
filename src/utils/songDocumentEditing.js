@@ -4,6 +4,7 @@
 import { createEmptyLdsongDocument, documentFromProcessedLines, ldsongDocumentToLyrics } from '../../shared/lyricsParsing/ldsong.js';
 import { isStageOnlyLine } from '../../shared/lyricsParsing/lineClassification.js';
 import { normalizePastedLyrics } from '../../shared/lyricsParsing/pastedLyrics.js';
+import { parseRepeatableSectionMarker } from '../../shared/lyricsParsing/repeatableSections.js';
 import { isStructureTag } from '../../shared/lyricsParsing/structureTags.js';
 import { parseTxtContent } from '../../shared/lyricsParsing/txtParser.js';
 import { readPersistentStorageItem, writePersistentStorageItem } from './persistentStorage.js';
@@ -19,6 +20,7 @@ const createId = (prefix) => {
 
 const createLine = (text = '', role = 'lyric') => ({ id: createId('line'), role, text });
 const createSlide = (lines = [createLine()]) => ({ id: createId('slide'), lines });
+const copySlide = (slide) => createSlide(slide.lines.map((line) => createLine(line.text, line.role)));
 const createSection = (label = '', slides = [createSlide()]) => ({ id: createId('section'), label, slides });
 
 /**
@@ -44,19 +46,69 @@ export function writePreferredSongEditor(kind) {
   if (SONG_EDITOR_KINDS.includes(kind)) writePersistentStorageItem(PREFERRED_SONG_EDITOR_KEY, kind);
 }
 
-export function createEditorDocument(document = null) {
+const labelKey = (label) => String(label || '').replace(/\s+/g, ' ').trim().toLowerCase();
+const sameOrder = (a, b) => a.length === b.length && a.every((label, index) => labelKey(label) === labelKey(b[index]));
+const getWrittenOrder = (sections) => sections.map((section) => String(section.label || '').trim()).filter(Boolean);
+
+/**
+ * The order sections play in until the user arranges them: as written, with a chorus or refrain
+ * that was written once also following every verse. Songs that already spell out their repeats,
+ * have more than one chorus, or could not be saved as a list of section names keep their order.
+ */
+function getAutomaticPlayOrder(sections) {
+  const written = getWrittenOrder(sections);
+  const entries = sections.map((section) => ({
+    label: String(section.label || '').trim(),
+    kind: section.label ? parseRepeatableSectionMarker(`[${String(section.label).trim()}]`)?.baseKey : null,
+  }));
+  const named = entries.filter((entry) => entry.label);
+  const isChorus = (entry) => entry?.kind === 'chorus' || entry?.kind === 'refrain';
+  const choruses = named.filter(isChorus);
+  const chorus = choruses[0];
+  if (!chorus || choruses.some((entry) => labelKey(entry.label) !== labelKey(chorus.label))) return written;
+
+  // A saved order finds sections by name and plays unnamed lyrics first.
+  const definitions = sections.filter((section) => !section.repeat && section.label).map((section) => labelKey(section.label));
+  const firstNamed = entries.findIndex((entry) => entry.label);
+  if (
+    new Set(definitions).size !== definitions.length
+    || entries.slice(firstNamed).some((entry) => !entry.label)
+    || named.some((entry) => entry.label.includes(','))
+  ) return written;
+
+  const needsChorus = (index) => {
+    const entry = named[index];
+    const endsVerse = entry.kind === 'verse' || (entry.kind === 'pre-chorus' && named[index - 1]?.kind === 'verse');
+    return endsVerse && named[index + 1]?.kind !== 'pre-chorus' && !isChorus(named[index + 1]);
+  };
+  // Once repeats are written out, a verse without one is deliberate, unless it was just added last.
+  if (choruses.length > 1 && named.some((_, index) => index < named.length - 1 && needsChorus(index))) return written;
+
+  return named.flatMap((entry, index) => (needsChorus(index) ? [entry.label, chorus.label] : [entry.label]));
+}
+
+/**
+ * @param {object|null} document - An .ldsong document.
+ * @param {{ keepSavedOrder?: boolean }} options - For a song opened from a file: when it was saved
+ *   without an arrangement, keep playing it as written instead of repeating its chorus.
+ */
+export function createEditorDocument(document = null, { keepSavedOrder = false } = {}) {
   const source = document || createEmptyLdsongDocument();
+  const sections = (source.sections || []).map((section) => ({
+    ...createSection(section.label || '', (section.slides || []).map((slide) => createSlide(
+      (slide.lines || []).map((line) => createLine(line.text, LINE_ROLES.includes(line.role) ? line.role : 'lyric'))
+    ))),
+    // A section with no lines in a saved song repeats an earlier one of the same name.
+    repeat: (section.slides || []).length === 0 && Boolean(section.label),
+  }));
+  const saved = Array.isArray(source.arrangement) && source.arrangement.length > 0 ? [...source.arrangement] : null;
+  const order = saved || (keepSavedOrder ? getWrittenOrder(sections) : null);
   return {
     metadata: { ...(source.metadata || {}) },
-    arrangement: Array.isArray(source.arrangement) && source.arrangement.length > 0 ? [...source.arrangement] : null,
+    // null follows the automatic order, so a song saved with it keeps updating as verses are added.
+    arrangement: order?.length > 0 && !sameOrder(order, getAutomaticPlayOrder(sections)) ? order : null,
     extraHeaders: [...(source.extraHeaders || [])],
-    sections: (source.sections || []).map((section) => ({
-      ...createSection(section.label || '', (section.slides || []).map((slide) => createSlide(
-        (slide.lines || []).map((line) => createLine(line.text, LINE_ROLES.includes(line.role) ? line.role : 'lyric'))
-      ))),
-      // A section with no lines in a saved song repeats an earlier one of the same name.
-      repeat: (section.slides || []).length === 0 && Boolean(section.label),
-    })),
+    sections,
   };
 }
 
@@ -74,15 +126,16 @@ export function toLdsongDocument(editorDocument) {
         }))
         .filter((slide) => slide.lines.length > 0),
     }))
-    .filter((section) => section.slides.length > 0 || (section.repeat && section.label))
-    .map(({ label, slides }) => ({ label, slides }));
+    .filter((section) => section.slides.length > 0 || (section.repeat && section.label));
 
-  const arrangement = (editorDocument?.arrangement || []).map((label) => String(label || '').trim()).filter(Boolean);
+  const custom = (editorDocument?.arrangement || []).map((label) => String(label || '').trim()).filter(Boolean);
+  const automatic = getAutomaticPlayOrder(sections);
+  const arrangement = custom.length > 0 || sameOrder(automatic, getWrittenOrder(sections)) ? custom : automatic;
   return {
     ...createEmptyLdsongDocument(editorDocument?.metadata || {}),
     arrangement: arrangement.length > 0 ? arrangement : null,
     extraHeaders: [...(editorDocument?.extraHeaders || [])],
-    sections,
+    sections: sections.map(({ label, slides }) => ({ label, slides })),
   };
 }
 
@@ -145,6 +198,50 @@ export function updateEditorSection(document, sectionId, patch) {
   };
 }
 
+/** Rename a section, keeping its places in a custom play order. */
+export function renameEditorSection(document, sectionId, label) {
+  const section = document.sections.find((entry) => entry.id === sectionId);
+  if (!section) return document;
+  const renamed = updateEditorSection(document, sectionId, { label, repeat: false });
+  if (!document.arrangement) return renamed;
+
+  // Names are typed a letter at a time and can match another section on the way. That
+  // section's places are its own, so they are neither renamed nor added to.
+  const previousKey = labelKey(section.label);
+  const others = new Set(document.sections.filter((entry) => entry.id !== sectionId).map((entry) => labelKey(entry.label)));
+  if (others.has(previousKey)) return renamed;
+  const arrangement = others.has(labelKey(label))
+    ? document.arrangement.filter((entry) => labelKey(entry) !== previousKey)
+    : document.arrangement.map((entry) => (labelKey(entry) === previousKey ? label.trim() : entry));
+  return { ...renamed, arrangement };
+}
+
+/**
+ * Keep a custom play order complete after an edit: sections new to the song are placed after the
+ * section written before them, and removed sections leave the order.
+ */
+export function syncEditorPlayOrder(previous, next) {
+  if (!next.arrangement || previous.sections === next.sections) return next;
+  const previousKeys = new Set(previous.sections.map((section) => labelKey(section.label)));
+  const nextKeys = next.sections.map((section) => labelKey(section.label));
+  const arrangement = next.arrangement.filter((label) => {
+    const key = labelKey(label);
+    return !key || nextKeys.includes(key) || !previousKeys.has(key);
+  });
+  let changed = arrangement.length !== next.arrangement.length;
+
+  nextKeys.forEach((key, index) => {
+    if (!key || previousKeys.has(key) || arrangement.some((label) => labelKey(label) === key)) return;
+    const before = nextKeys.slice(0, index).reverse().find(Boolean);
+    const position = before ? arrangement.findLastIndex((label) => labelKey(label) === before) : -1;
+    const fallback = index === 0 ? 0 : arrangement.length;
+    arrangement.splice(position === -1 ? fallback : position + 1, 0, next.sections[index].label.trim());
+    changed = true;
+  });
+  if (!changed) return next;
+  return { ...next, arrangement: arrangement.length > 0 ? arrangement : null };
+}
+
 export function removeEditorSection(document, sectionId) {
   return { ...document, sections: document.sections.filter((section) => section.id !== sectionId) };
 }
@@ -159,14 +256,50 @@ export function moveEditorSection(document, sectionId, delta) {
   return { ...document, sections };
 }
 
-export function addEditorSlide(document, sectionId) {
+/** Copy a section, with its slides, directly below it. */
+export function duplicateEditorSection(document, sectionId, { label } = {}) {
+  const index = document.sections.findIndex((section) => section.id === sectionId);
+  if (index === -1) return { document, sectionId: null };
+  const source = document.sections[index];
+  const copy = { ...createSection(label ?? source.label, source.slides.map(copySlide)), repeat: false };
+  const sections = [...document.sections];
+  sections.splice(index + 1, 0, copy);
+  return { document: { ...document, sections }, sectionId: copy.id };
+}
+
+const insertSlide = (document, sectionIndex, slideIndex, slide) => ({
+  document: replaceSlides(document, sectionIndex, (slides) => slides.toSpliced(slideIndex, 0, slide)),
+  slideId: slide.id,
+  lineId: slide.lines[0]?.id ?? null,
+});
+
+/** Add an empty slide after the given one, or at the end of the section. */
+export function addEditorSlide(document, sectionId, { afterSlideId = null } = {}) {
   const sectionIndex = document.sections.findIndex((section) => section.id === sectionId);
-  if (sectionIndex === -1) return { document, lineId: null };
-  const slide = createSlide();
-  return {
-    document: replaceSlides(document, sectionIndex, (slides) => [...slides, slide]),
-    lineId: slide.lines[0].id,
-  };
+  if (sectionIndex === -1) return { document, slideId: null, lineId: null };
+  const { slides } = document.sections[sectionIndex];
+  const index = afterSlideId ? slides.findIndex((slide) => slide.id === afterSlideId) : -1;
+  return insertSlide(document, sectionIndex, index === -1 ? slides.length : index + 1, createSlide());
+}
+
+export function duplicateEditorSlide(document, slideId) {
+  const location = findSlide(document, slideId);
+  if (!location) return { document, slideId: null, lineId: null };
+  const { sectionIndex, slideIndex } = location;
+  return insertSlide(document, sectionIndex, slideIndex + 1, copySlide(document.sections[sectionIndex].slides[slideIndex]));
+}
+
+/** Move a slide up or down within its section. */
+export function moveEditorSlide(document, slideId, delta) {
+  const location = findSlide(document, slideId);
+  if (!location) return document;
+  const { sectionIndex, slideIndex } = location;
+  const { slides } = document.sections[sectionIndex];
+  const target = slideIndex + delta;
+  if (target < 0 || target >= slides.length) return document;
+  return replaceSlides(document, sectionIndex, () => (
+    slides.toSpliced(slideIndex, 1).toSpliced(target, 0, slides[slideIndex])
+  ));
 }
 
 export function addEditorLine(document, { afterLineId = null, role = 'lyric', text = '' } = {}) {
@@ -471,8 +604,8 @@ export function getEditorSlideIssues(slide, { maxLines = 4, longLineLength = 60 
 
 /** Section labels in the order they will play. */
 export function getEditorPlayOrder(document) {
-  if (Array.isArray(document?.arrangement) && document.arrangement.length > 0) return [...document.arrangement];
-  return (document?.sections || []).map((section) => String(section.label || '').trim()).filter(Boolean);
+  const custom = (document?.arrangement || []).filter((label) => String(label || '').trim());
+  return custom.length > 0 ? custom : getAutomaticPlayOrder(document?.sections || []);
 }
 
 /** Apply a line transform to every line, or only to the given line ids. */
@@ -525,7 +658,7 @@ export function splitEditorSectionAtSlide(document, slideId, label = '') {
   const section = document.sections[sectionIndex];
   if (slideIndex === 0) {
     return {
-      document: updateEditorSection(document, section.id, { label, repeat: false }),
+      document: renameEditorSection(document, section.id, label),
       sectionId: section.id,
     };
   }

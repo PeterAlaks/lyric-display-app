@@ -1054,7 +1054,7 @@ export default function LyricVideoStudio() {
     setIsExporting(true);
     exportInFlightRef.current = true;
     exportCancelRequestedRef.current = false;
-    setExportProgress({ phase: 'starting', frame: 0, frameCount: 0, percent: 0 });
+    setExportProgress({ phase: 'starting', percent: 0 });
     setExportResult(null);
     showToast({
       title: 'Export started',

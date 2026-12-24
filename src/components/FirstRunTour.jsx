@@ -1,548 +1,476 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  FileText,
-  FolderOpen,
-  Globe,
-  Keyboard,
-  ListMusic,
-  MonitorUp,
-  MousePointer2,
-  Power,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
-import { FIRST_RUN_TOUR_STEP_EVENT, getTourCardPosition } from '../utils/firstRunTour';
+import { FilePlusCorner, FolderOpen, Globe, Mic, MonitorUp, Video } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
+import { getTourCardPosition } from '../utils/firstRunTour';
+import { outputTemplates } from '../utils/outputTemplates';
+import LyricVisualFrame from './output/LyricVisualFrame';
+
+// One sample song runs through the whole tour on a real output, so every step shows what the
+// control does. Nothing here touches the user's own songs, outputs, or live switch.
+const SAMPLE_SONGS = [
+  {
+    title: 'Morning Breaks',
+    lines: ['Morning breaks with hope anew', 'Every heart can find its song', 'We lift our voices, clear and strong'],
+  },
+  {
+    title: 'Rivers Run',
+    lines: ['Rivers run and mountains stand', 'All creation knows Your name', 'We are safe within Your hand'],
+  },
+  {
+    title: 'Home at Last',
+    lines: ['Through the valley, through the night', 'You have brought us home at last', 'Every shadow turns to light'],
+  },
+];
+
+const SAMPLE_LOOKS = [
+  { id: 'fullscreen-stained-glass', label: 'Stained glass' },
+  { id: 'fullscreen-worship-gradient', label: 'Worship' },
+  { id: 'hymn-fullscreen-texture', label: 'Hymn' },
+  { id: 'transparent-lyric-video-impact', label: 'Impact' },
+].map((look) => {
+  const { settings } = outputTemplates.find((template) => template.id === look.id);
+  // The sample screen is small, so its lyrics are drawn larger than on a real one.
+  return { ...look, settings: { ...settings, fontSize: settings.fontSize * 1.8, yMargin: 4 } };
+});
+
+const COMMAND_KEY = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent) ? 'Cmd' : 'Ctrl';
 
 const TOUR_STEPS = [
   {
     id: 'welcome',
-    kind: 'welcome',
-    logoSrc: '/LyricDisplay-icon.png',
-    eyebrow: 'Welcome to LyricDisplay',
-    title: 'Your lyrics, live in minutes',
-    description: 'Let’s walk through the essentials for preparing lyrics, styling an output, and presenting with confidence.',
+    title: 'Welcome to LyricDisplay',
+    description: 'This is what your audience sees. Take a minute to learn how to run it.',
+    showsOutput: true,
+    wide: true,
   },
   {
-    id: 'load',
+    id: 'add',
     selector: '[data-tour="load-lyrics"]',
-    icon: FolderOpen,
-    eyebrow: 'Bring in a song',
-    title: 'Start with your lyrics',
-    description: 'Search your indexed lyric folders, drag a file into the workspace, or create a song from scratch. LyricDisplay also supports online search from the globe button above.',
-    tip: 'Shortcut: Ctrl/Cmd + O',
+    title: 'Add your first song',
     placement: 'right',
-  },
-  {
-    id: 'online-lyrics',
-    selector: '[data-tour="online-lyrics"]',
-    icon: Globe,
-    eyebrow: 'Skip the copy and paste',
-    title: 'Find lyrics from inside the app',
-    description: 'Search trusted online providers, compare available results, and import a song directly into your workspace.',
-    tip: 'Shortcut: Ctrl/Cmd + Shift + O',
-    placement: 'bottom',
+    rows: [
+      { icon: FolderOpen, label: 'Open a file', detail: 'Text, LRC, or a LyricDisplay song', shortcut: `${COMMAND_KEY}+O` },
+      { icon: FilePlusCorner, label: 'Write your own', detail: 'Type or paste it into the song editor', shortcut: `${COMMAND_KEY}+N` },
+      { icon: Globe, label: 'Search online', detail: 'Find the words and import them', shortcut: `${COMMAND_KEY}+Shift+O` },
+    ],
   },
   {
     id: 'setlist',
     selector: '[data-tour="setlist-manager"]',
-    icon: ListMusic,
-    eyebrow: 'Plan the whole event',
-    title: 'Build and run a setlist',
-    description: 'Collect songs in service order, switch between them quickly, and export a setlist for another LyricDisplay operator.',
-    tip: 'Shortcut: Ctrl/Cmd + Shift + S',
+    title: 'Line up the whole event',
+    description: 'A setlist keeps your songs in order. Switch to another one here.',
     placement: 'bottom',
+    showsOutput: true,
   },
   {
-    id: 'workspace',
+    id: 'line',
     selector: '[data-tour="lyrics-workspace"]',
-    icon: MousePointer2,
-    eyebrow: 'Operate the show',
-    title: 'Select the line your audience sees',
-    description: 'Your lyrics appear here. Click a line—or use the arrow keys—to advance it across every active output in real time.',
-    tip: 'The empty workspace also accepts drag-and-drop files.',
-    placement: 'top',
-    compactTarget: true,
+    title: 'Click a line to show it',
+    description: 'Lyrics fill this area once a song is loaded. Try a line, or use the up and down arrows.',
+    placement: 'inside',
+    showsOutput: true,
   },
   {
     id: 'style',
     selector: '[data-tour="output-settings"]',
-    icon: SlidersHorizontal,
-    eyebrow: 'Make it yours',
-    title: 'Style every output independently',
-    description: 'Switch between Output 1, Output 2, and Stage here. The controls below let you tune typography, spacing, transitions, backgrounds, and more.',
-    tip: 'Add more outputs with the + tab when your setup grows.',
+    title: 'Give each output its own look',
+    description: 'Start from a template, then adjust it.',
     placement: 'right',
+    showsOutput: true,
   },
   {
     id: 'project',
     selector: '[data-tour="project-output"]',
-    icon: MonitorUp,
-    eyebrow: 'Choose a destination',
-    title: 'Project to the right display',
-    description: 'Use Project to Display to send an output to a connected screen. For OBS, vMix, or browser-source workflows, open the Integration Guide from Help.',
+    title: 'Send it to a screen',
     placement: 'bottom',
+    rows: [
+      { icon: MonitorUp, label: 'Projector or TV', detail: 'Fills the screen you choose' },
+      { icon: Mic, label: 'Stage monitor', detail: 'Shows singers what comes next' },
+      { icon: Video, label: 'OBS, vMix, or Wirecast', detail: 'Add the output as a browser source' },
+    ],
   },
   {
-    id: 'go-live',
+    id: 'live',
     selector: '[data-tour="master-output"]',
-    icon: Power,
-    eyebrow: 'Your safety switch',
-    title: 'Go live when you are ready',
-    description: 'This master switch controls whether lyrics are visible on audience outputs. Keep it off while preparing, then turn it on when the service or event begins.',
-    tip: 'Space toggles the display output on and off.',
+    title: 'Go live when you’re ready',
+    description: 'This switch shows or hides the lyrics on every output. Try it.',
     placement: 'right',
-  },
-  {
-    id: 'complete',
-    kind: 'complete',
-    icon: CheckCircle2,
-    eyebrow: 'Setup complete',
-    title: 'You’re ready to present',
-    description: 'Load a song, select a line, and switch the display on. Timers, mobile control, video creation, OBS setup, and production checks are ready when you need them.',
+    showsOutput: true,
   },
 ];
 
+const OUTPUT_WIDTH = 1920;
+const OUTPUT_HEIGHT = 1080;
 const SPOTLIGHT_PADDING = 7;
 const VIEWPORT_MARGIN = 10;
-const EXIT_ANIMATION_MS = 220;
+const TITLE_BAR_CLEARANCE = 48;
+const EXIT_ANIMATION_MS = 150;
+const WELCOME_LINE_MS = 2600;
 
-const getSpotlightRect = (element, compactTarget) => {
-  if (!element) return null;
-  const rect = element.getBoundingClientRect();
-  if (!rect.width || !rect.height) return null;
+const prefersReducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
-  let top = rect.top;
-  let height = rect.height;
-  if (compactTarget && rect.height > 260) {
-    top = rect.top + Math.max(24, rect.height * 0.28);
-    height = Math.min(220, rect.height * 0.42);
-  }
+const getSpotlightRect = (element) => {
+  const rect = element?.getBoundingClientRect();
+  if (!rect?.width || !rect.height) return null;
 
   const left = Math.max(VIEWPORT_MARGIN, rect.left - SPOTLIGHT_PADDING);
-  const paddedTop = Math.max(VIEWPORT_MARGIN, top - SPOTLIGHT_PADDING);
+  const top = Math.max(VIEWPORT_MARGIN, rect.top - SPOTLIGHT_PADDING);
   const right = Math.min(window.innerWidth - VIEWPORT_MARGIN, rect.right + SPOTLIGHT_PADDING);
-  const bottom = Math.min(window.innerHeight - VIEWPORT_MARGIN, top + height + SPOTLIGHT_PADDING);
-
-  return {
-    left,
-    top: paddedTop,
-    right,
-    bottom,
-    width: Math.max(0, right - left),
-    height: Math.max(0, bottom - paddedTop),
-  };
+  const bottom = Math.min(window.innerHeight - VIEWPORT_MARGIN, rect.bottom + SPOTLIGHT_PADDING);
+  return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 };
 
-const Shortcut = ({ children, darkMode }) => (
-  <span className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
-    darkMode ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
-  }`}>
-    <Keyboard className="h-3.5 w-3.5" />
-    {children}
-  </span>
-);
+function SampleOutput({ line, look, live }) {
+  const boxRef = useRef(null);
+  const [scale, setScale] = useState(0);
+
+  useLayoutEffect(() => {
+    const update = () => setScale(boxRef.current.clientWidth / OUTPUT_WIDTH);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(boxRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={boxRef} className="relative aspect-video overflow-hidden bg-black" role="img" aria-label={live ? `Sample output showing: ${line}` : 'Sample output, hidden'}>
+      {scale > 0 && (
+        <div
+          className={cn('absolute left-0 top-0 origin-top-left transition-opacity duration-300 motion-reduce:transition-none', live ? 'opacity-100' : 'opacity-0')}
+          style={{ width: OUTPUT_WIDTH, height: OUTPUT_HEIGHT, transform: `scale(${scale})` }}
+          aria-hidden="true"
+        >
+          <LyricVisualFrame
+            line={line}
+            settings={look.settings}
+            previewMode
+            frameKey={line}
+            label="Sample output"
+            className="relative h-full w-full overflow-hidden"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChoiceList({ label, items, selectedIndex, onSelect, darkMode }) {
+  return (
+    <div role="group" aria-label={label} className="space-y-0.5">
+      {items.map((item, index) => {
+        const selected = index === selectedIndex;
+        return (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(index)}
+            className={cn(
+              'block w-full rounded-lg px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50',
+              selected
+                ? 'bg-blue-500 font-medium text-white'
+                : darkMode ? 'text-gray-200 hover:bg-white/[0.06]' : 'text-gray-800 hover:bg-black/[0.04]'
+            )}
+          >
+            {item}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function LookPicker({ selectedIndex, onSelect, darkMode }) {
+  return (
+    <div role="group" aria-label="Sample looks" className="grid grid-cols-4 gap-2">
+      {SAMPLE_LOOKS.map((look, index) => {
+        const { settings } = look;
+        const selected = index === selectedIndex;
+        const image = settings.fullScreenMode ? settings.fullScreenBackgroundMedia?.url : null;
+        return (
+          <button
+            key={look.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(index)}
+            className="group rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
+          >
+            <span
+              className={cn(
+                'flex aspect-video items-center justify-center rounded-lg border bg-black bg-cover bg-center text-lg leading-none',
+                selected
+                  ? 'border-blue-500 ring-1 ring-blue-500'
+                  : darkMode ? 'border-white/15 group-hover:border-white/40' : 'border-black/15 group-hover:border-black/40'
+              )}
+              style={{
+                backgroundImage: image ? `url(${image})` : undefined,
+                color: settings.fontColor,
+                fontFamily: settings.fontStyle,
+                fontWeight: settings.bold ? 700 : 400,
+                textShadow: '0 1px 3px rgba(0, 0, 0, 0.6)',
+              }}
+              aria-hidden="true"
+            >
+              Aa
+            </span>
+            <span className={cn('mt-1 block truncate text-xs', selected
+              ? darkMode ? 'text-gray-100' : 'text-gray-900'
+              : darkMode ? 'text-gray-400' : 'text-gray-500')}
+            >
+              {look.label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function TourRows({ rows, darkMode }) {
+  return (
+    <ul className={cn('divide-y', darkMode ? 'divide-white/[0.08]' : 'divide-black/[0.07]')}>
+      {rows.map(({ icon: Icon, label, detail, shortcut }) => (
+        <li key={label} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+          <Icon className={cn('h-4 w-4 shrink-0', darkMode ? 'text-gray-300' : 'text-gray-600')} aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium leading-5">{label}</div>
+            <div className={cn('text-[13px] leading-5', darkMode ? 'text-gray-400' : 'text-gray-500')}>{detail}</div>
+          </div>
+          {shortcut && (
+            <kbd className={cn('shrink-0 font-sans text-xs', darkMode ? 'text-gray-400' : 'text-gray-500')}>{shortcut}</kbd>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function FirstRunTour({ darkMode = false, onFinish, onSkip }) {
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState(null);
   const [cardPosition, setCardPosition] = useState(null);
-  const [confirmingSkip, setConfirmingSkip] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
+  const [songIndex, setSongIndex] = useState(0);
+  const [lineIndex, setLineIndex] = useState(0);
+  const [lookIndex, setLookIndex] = useState(0);
+  const [live, setLive] = useState(false);
   const cardRef = useRef(null);
-  const dialogRef = useRef(null);
   const exitTimerRef = useRef(null);
-  const exitStartedRef = useRef(false);
-  const currentStep = TOUR_STEPS[stepIndex];
-  const isCentered = !currentStep.selector || !targetRect;
+  const step = TOUR_STEPS[stepIndex];
+  const song = SAMPLE_SONGS[songIndex];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TOUR_STEPS.length - 1;
 
-  const moveToStep = useCallback((nextIndex) => {
-    setConfirmingSkip(false);
-    setTargetRect(null);
-    setCardPosition(null);
-    setStepIndex(Math.min(Math.max(nextIndex, 0), TOUR_STEPS.length - 1));
+  const selectSong = useCallback((index) => {
+    setSongIndex(index);
+    setLineIndex(0);
   }, []);
 
-  const closeWithAnimation = useCallback((outcome) => {
-    if (exitStartedRef.current) return;
-    exitStartedRef.current = true;
+  const close = useCallback((onClosed) => {
+    if (exitTimerRef.current) return;
     setIsExiting(true);
-
-    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    exitTimerRef.current = window.setTimeout(() => {
-      if (outcome === 'finish') {
-        onFinish?.();
-      } else {
-        onSkip?.();
-      }
-    }, prefersReducedMotion ? 0 : EXIT_ANIMATION_MS);
-  }, [onFinish, onSkip]);
+    exitTimerRef.current = window.setTimeout(() => onClosed?.(), prefersReducedMotion() ? 0 : EXIT_ANIMATION_MS);
+  }, []);
 
   const handleNext = useCallback(() => {
-    if (isLast) {
-      closeWithAnimation('finish');
-      return;
-    }
-    moveToStep(stepIndex + 1);
-  }, [closeWithAnimation, isLast, moveToStep, stepIndex]);
+    if (isLast) close(onFinish);
+    else setStepIndex(stepIndex + 1);
+  }, [close, isLast, onFinish, stepIndex]);
 
-  const handleBack = useCallback(() => {
-    if (!isFirst) moveToStep(stepIndex - 1);
-  }, [isFirst, moveToStep, stepIndex]);
-
-  const requestSkip = useCallback(() => setConfirmingSkip(true), []);
+  const handleBack = useCallback(() => setStepIndex(Math.max(0, stepIndex - 1)), [stepIndex]);
+  const handleSkip = useCallback(() => close(onSkip), [close, onSkip]);
 
   useLayoutEffect(() => {
-    if (!currentStep.selector) {
-      setTargetRect(null);
-      return undefined;
-    }
-
-    let frameId;
-    let resizeObserver;
+    const target = step.selector ? document.querySelector(step.selector) : null;
     const updateLayout = () => {
-      const element = document.querySelector(currentStep.selector);
-      const nextTargetRect = getSpotlightRect(element, currentStep.compactTarget);
+      const nextTargetRect = getSpotlightRect(target);
       setTargetRect(nextTargetRect);
-
-      if (!nextTargetRect) {
-        setCardPosition(null);
-        return;
-      }
-
-      const cardRect = cardRef.current?.getBoundingClientRect();
       setCardPosition(getTourCardPosition({
         targetRect: nextTargetRect,
-        cardWidth: cardRect?.width || 400,
-        cardHeight: cardRect?.height || 280,
+        cardWidth: cardRef.current.offsetWidth,
+        cardHeight: cardRef.current.offsetHeight,
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
-        preferred: currentStep.placement,
+        preferred: step.placement,
+        topMargin: TITLE_BAR_CLEARANCE,
       }));
     };
 
-    frameId = window.requestAnimationFrame(() => {
-      updateLayout();
-      const element = document.querySelector(currentStep.selector);
-      if (element && window.ResizeObserver) {
-        resizeObserver = new ResizeObserver(updateLayout);
-        resizeObserver.observe(element);
-      }
-    });
+    updateLayout();
+    const observer = new ResizeObserver(updateLayout);
+    observer.observe(cardRef.current);
+    if (target) observer.observe(target);
     window.addEventListener('resize', updateLayout);
-
     return () => {
-      window.cancelAnimationFrame(frameId);
+      observer.disconnect();
       window.removeEventListener('resize', updateLayout);
-      resizeObserver?.disconnect();
     };
-  }, [currentStep]);
-
-  useLayoutEffect(() => {
-    if (!targetRect || !cardRef.current) return;
-    const cardRect = cardRef.current.getBoundingClientRect();
-    setCardPosition(getTourCardPosition({
-      targetRect,
-      cardWidth: cardRect.width,
-      cardHeight: cardRect.height,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-      preferred: currentStep.placement,
-    }));
-  }, [confirmingSkip, currentStep.placement, stepIndex, targetRect]);
+  }, [step]);
 
   useEffect(() => {
     const previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const focusTimer = window.setTimeout(() => {
-      const preferredFocus = dialogRef.current?.querySelector('[data-tour-primary="true"]');
-      (preferredFocus || dialogRef.current)?.focus?.();
-    }, 40);
-
     return () => {
       document.body.style.overflow = previousBodyOverflow;
-      window.clearTimeout(focusTimer);
       window.clearTimeout(exitTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent(FIRST_RUN_TOUR_STEP_EVENT, {
-      detail: { stepId: currentStep.id },
-    }));
+    cardRef.current?.querySelector('[data-tour-primary="true"]')?.focus({ preventScroll: true });
+  }, [stepIndex]);
 
-    return () => {
-      window.dispatchEvent(new CustomEvent(FIRST_RUN_TOUR_STEP_EVENT, {
-        detail: { stepId: null },
-      }));
-    };
-  }, [currentStep.id]);
+  useEffect(() => {
+    if (!isFirst || prefersReducedMotion()) return undefined;
+    const timer = window.setInterval(
+      () => setLineIndex((index) => (index + 1) % SAMPLE_SONGS[0].lines.length),
+      WELCOME_LINE_MS
+    );
+    return () => window.clearInterval(timer);
+  }, [isFirst]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
+      // The control panel behind the tour must not react to keys, least of all its live switch.
+      event.stopPropagation();
       if (isExiting) {
-        if (['Escape', 'ArrowRight', 'ArrowLeft', 'Tab'].includes(event.key)) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
+        event.preventDefault();
         return;
       }
 
+      const move = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
       if (event.key === 'Escape') {
         event.preventDefault();
-        event.stopPropagation();
-        if (confirmingSkip) {
-          setConfirmingSkip(false);
-        } else {
-          requestSkip();
-        }
-        return;
-      }
-
-      if (!confirmingSkip && event.key === 'ArrowRight') {
+        handleSkip();
+      } else if (event.key === 'ArrowRight') {
         event.preventDefault();
         handleNext();
-        return;
-      }
-      if (!confirmingSkip && event.key === 'ArrowLeft' && !isFirst) {
+      } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
         handleBack();
-        return;
-      }
-
-      if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = Array.from(dialogRef.current.querySelectorAll(
-        'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])'
-      ));
-      if (focusable.length === 0) {
+      } else if (move && step.id === 'line') {
         event.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+        setLineIndex((index) => Math.min(Math.max(index + move, 0), song.lines.length - 1));
+      } else if (move && step.id === 'setlist') {
         event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
+        selectSong(Math.min(Math.max(songIndex + move, 0), SAMPLE_SONGS.length - 1));
+      } else if (event.key === 'Tab') {
+        const focusable = [...cardRef.current.querySelectorAll('button:not(:disabled)')];
+        const edge = event.shiftKey ? focusable[0] : focusable.at(-1);
+        if (document.activeElement === edge || !cardRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? focusable.at(-1) : focusable[0]).focus();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [confirmingSkip, handleBack, handleNext, isExiting, isFirst, requestSkip]);
+  }, [handleBack, handleNext, handleSkip, isExiting, selectSong, song, songIndex, step]);
 
-  const progress = useMemo(
-    () => TOUR_STEPS.map((step, index) => ({ id: step.id, complete: index < stepIndex, active: index === stepIndex })),
-    [stepIndex]
+  const mutedClass = darkMode ? 'text-gray-400' : 'text-gray-500';
+  const quietButtonClass = cn(
+    'h-9 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50',
+    darkMode ? 'text-gray-300 hover:bg-white/[0.07]' : 'text-gray-600 hover:bg-black/[0.04]'
   );
-  const Icon = currentStep.icon;
-  const cardStyle = isCentered
-    ? undefined
-    : {
-      left: cardPosition?.left ?? 16,
-      top: cardPosition?.top ?? 16,
-      visibility: cardPosition ? 'visible' : 'hidden',
-    };
+  const dimColor = 'rgba(0, 0, 0, 0.55)';
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-10000 font-sans transition-opacity duration-200 ease-out ${isExiting ? 'opacity-0' : 'opacity-100'}`}
+      className={cn('fixed inset-0 z-10000 font-sans transition-opacity duration-150', isExiting ? 'opacity-0' : 'opacity-100')}
       data-first-run-tour="true"
     >
-      {!targetRect && (
-        <div className="absolute inset-0 bg-slate-950/72 backdrop-blur-[1px]" aria-hidden="true" />
-      )}
-      {targetRect && (
+      {targetRect ? (
         <div
-          className="pointer-events-none fixed rounded-2xl border-2 border-blue-400 bg-transparent transition-[top,left,width,height] duration-300 ease-out"
+          className="pointer-events-none fixed rounded-xl transition-[top,left,width,height] duration-300 ease-out motion-reduce:transition-none"
           style={{
             left: targetRect.left,
             top: targetRect.top,
             width: targetRect.width,
             height: targetRect.height,
-            boxShadow: '0 0 0 5px rgba(96, 165, 250, 0.18), 0 0 0 9999px rgba(2, 6, 23, 0.72), 0 18px 60px rgba(0, 0, 0, 0.38)',
+            boxShadow: `0 0 0 2px rgba(255, 255, 255, 0.8), 0 0 0 9999px ${dimColor}`,
           }}
           aria-hidden="true"
         />
+      ) : (
+        <div className="absolute inset-0" style={{ background: dimColor }} aria-hidden="true" />
       )}
 
-      <div className={isCentered ? 'absolute inset-0 flex items-center justify-center p-4' : ''}>
-        <section
-          ref={(node) => {
-            cardRef.current = node;
-            dialogRef.current = node;
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="first-run-tour-title"
-          aria-describedby="first-run-tour-description"
-          tabIndex={-1}
-          style={cardStyle}
-          className={`${isCentered ? 'relative w-full max-w-135' : 'fixed w-[min(400px,calc(100vw-32px))]'} overflow-hidden rounded-3xl border shadow-2xl outline-none transition-[transform,opacity] duration-200 ease-out ${isExiting ? 'translate-y-2 scale-[0.97] opacity-0' : 'translate-y-0 scale-100 opacity-100 animate-in fade-in-0 zoom-in-95'} ${
-            darkMode
-              ? 'border-slate-700/80 bg-slate-900 text-white shadow-black/50'
-              : 'border-white/80 bg-white text-slate-950 shadow-slate-950/25'
-          }`}
-        >
-          <div className="h-1.5 w-full bg-linear-to-r from-blue-500 via-violet-500 to-fuchsia-500" />
-          <div className={`${isCentered ? 'p-7 sm:p-9' : 'p-6'}`}>
-            {confirmingSkip ? (
-              <div className="space-y-5">
-                <div className={`flex h-11 w-11 items-center justify-center rounded-2xl ${darkMode ? 'bg-amber-400/10 text-amber-300' : 'bg-amber-50 text-amber-700'}`}>
-                  <X className="h-5 w-5" />
-                </div>
-                <div className="space-y-2">
-                  <h2 id="first-run-tour-title" className="text-xl font-bold">Skip the product tour?</h2>
-                  <p id="first-run-tour-description" className={`text-sm leading-6 ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
-                    You can always replay it later from Help → Take the Product Tour.
-                  </p>
-                </div>
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingSkip(false)}
-                    data-tour-primary="true"
-                    className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${darkMode ? 'bg-slate-800 text-slate-100 hover:bg-slate-700' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`}
-                  >
-                    Continue tour
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => closeWithAnimation('skip')}
-                    className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${darkMode ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'}`}
-                  >
-                    Skip tour
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-start justify-between gap-4">
-                  {currentStep.logoSrc ? (
-                    <img
-                      src={currentStep.logoSrc}
-                      alt=""
-                      className="h-10 w-10 shrink-0"
-                      draggable={false}
-                    />
-                  ) : (
-                    <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
-                      currentStep.kind === 'complete'
-                        ? darkMode ? 'bg-emerald-400/10 text-emerald-300' : 'bg-emerald-50 text-emerald-700'
-                        : darkMode ? 'bg-blue-400/10 text-blue-300' : 'bg-blue-50 text-blue-700'
-                    }`}>
-                      <Icon className="h-5 w-5" />
-                    </div>
-                  )}
-                  {!isLast && (
-                    <button
-                      type="button"
-                      onClick={requestSkip}
-                      className={`rounded-lg px-2 py-1 text-xs font-medium transition-colors ${darkMode ? 'text-slate-400 hover:bg-slate-800 hover:text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}
-                    >
-                      Skip tour
-                    </button>
-                  )}
-                </div>
+      <section
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="first-run-tour-title"
+        aria-describedby={step.description ? 'first-run-tour-description' : undefined}
+        style={{
+          left: cardPosition?.left ?? 0,
+          top: cardPosition?.top ?? 0,
+          width: `min(${step.wide ? 560 : 400}px, calc(100vw - 32px))`,
+          visibility: cardPosition ? 'visible' : 'hidden',
+        }}
+        className={cn(
+          'fixed max-h-[calc(100vh-64px)] overflow-y-auto rounded-2xl border shadow-lg',
+          !isFirst && 'transition-[left,top] duration-300 ease-out motion-reduce:transition-none',
+          darkMode ? 'border-white/[0.12] bg-gray-900 text-gray-100' : 'border-black/[0.09] bg-white text-gray-900'
+        )}
+      >
+        {step.showsOutput && (
+          <SampleOutput
+            line={song.lines[lineIndex]}
+            look={SAMPLE_LOOKS[lookIndex]}
+            live={step.id !== 'live' || live}
+          />
+        )}
 
-                <div className="mt-5 space-y-2">
-                  <p className={`text-[11px] font-bold uppercase tracking-[0.16em] ${darkMode ? 'text-blue-300' : 'text-blue-700'}`}>
-                    {currentStep.eyebrow}
-                  </p>
-                  <h2 id="first-run-tour-title" className={`${isCentered ? 'text-2xl sm:text-3xl' : 'text-xl'} font-bold tracking-tight`}>
-                    {currentStep.title}
-                  </h2>
-                  <p id="first-run-tour-description" className={`text-sm leading-6 ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
-                    {currentStep.description}
-                  </p>
-                </div>
+        <div className="p-5">
+          <h2 id="first-run-tour-title" className={cn('font-semibold', step.wide ? 'text-xl leading-7' : 'text-base leading-6')}>
+            {step.title}
+          </h2>
+          {step.description && (
+            <p id="first-run-tour-description" className={cn('mt-1 text-sm leading-5', darkMode ? 'text-gray-300' : 'text-gray-600')}>
+              {step.description}
+            </p>
+          )}
 
-                {currentStep.kind === 'welcome' && (
-                  <div className="mt-6 grid grid-cols-3 gap-2">
-                    {[
-                      [FileText, 'Import'],
-                      [SlidersHorizontal, 'Style'],
-                      [MonitorUp, 'Present'],
-                    ].map(([FeatureIcon, label]) => (
-                      <div key={label} className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-xs font-semibold ${darkMode ? 'border-slate-700 bg-slate-800/70 text-slate-300' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
-                        <FeatureIcon className="h-4 w-4" />
-                        {label}
-                      </div>
-                    ))}
-                  </div>
-                )}
+          {!step.wide && (
+            <div className="mt-4">
+              {step.rows && <TourRows rows={step.rows} darkMode={darkMode} />}
+              {step.id === 'setlist' && (
+                <ChoiceList label="Sample setlist" items={SAMPLE_SONGS.map(({ title }) => title)} selectedIndex={songIndex} onSelect={selectSong} darkMode={darkMode} />
+              )}
+              {step.id === 'line' && (
+                <ChoiceList label="Sample lyrics" items={song.lines} selectedIndex={lineIndex} onSelect={setLineIndex} darkMode={darkMode} />
+              )}
+              {step.id === 'style' && <LookPicker selectedIndex={lookIndex} onSelect={setLookIndex} darkMode={darkMode} />}
+              {step.id === 'live' && (
+                <label className="flex w-fit cursor-pointer items-center gap-3 text-sm font-medium">
+                  <Switch size="large" variant="control" checked={live} onCheckedChange={setLive} aria-label="Try the live switch" />
+                  {live ? 'Live' : 'Off air'}
+                </label>
+              )}
+            </div>
+          )}
 
-                {currentStep.kind === 'complete' && (
-                  <div className={`mt-6 space-y-3 rounded-2xl border p-4 ${darkMode ? 'border-slate-700 bg-slate-800/60' : 'border-slate-200 bg-slate-50'}`}>
-                    {['Load or create a song', 'Choose a line to display', 'Switch Display Output on'].map((label) => (
-                      <div key={label} className={`flex items-center gap-3 text-sm ${darkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-white">
-                          <Check className="h-3 w-3" />
-                        </span>
-                        {label}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {currentStep.tip && (
-                  <div className="mt-5">
-                    <Shortcut darkMode={darkMode}>{currentStep.tip}</Shortcut>
-                  </div>
-                )}
-
-                <div className="mt-7 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-1.5" aria-label={`Step ${stepIndex + 1} of ${TOUR_STEPS.length}`}>
-                    {progress.map((item, index) => (
-                      <span
-                        key={item.id}
-                        className={`h-1.5 rounded-full transition-all duration-300 ${item.active ? 'w-5 bg-blue-500' : item.complete ? 'w-1.5 bg-blue-400' : `w-1.5 ${darkMode ? 'bg-slate-700' : 'bg-slate-200'}`}`}
-                        aria-hidden="true"
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {!isFirst && (
-                      <button
-                        type="button"
-                        onClick={handleBack}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${darkMode ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'}`}
-                      >
-                        <ArrowLeft className="h-4 w-4" />
-                        Back
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleNext}
-                      data-tour-primary="true"
-                      className="inline-flex items-center gap-2 rounded-xl bg-linear-to-r from-blue-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:from-blue-500 hover:to-violet-500 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2"
-                    >
-                      {isLast ? 'Start using LyricDisplay' : isFirst ? 'Take the tour' : 'Next'}
-                      {!isLast && <ArrowRight className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <p className={`mt-4 text-center text-[11px] ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                  Use ← and → to move between steps · Replay from Help → Take the Product Tour
-                </p>
-              </>
-            )}
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <span className={cn('text-[13px] tabular-nums', mutedClass)}>{isFirst ? '' : `${stepIndex} of ${TOUR_STEPS.length - 1}`}</span>
+            <div className="flex items-center gap-1">
+              {!isLast && <button type="button" onClick={handleSkip} className={quietButtonClass}>Skip</button>}
+              {!isFirst && <button type="button" onClick={handleBack} className={quietButtonClass}>Back</button>}
+              <button
+                type="button"
+                onClick={handleNext}
+                data-tour-primary="true"
+                className="ml-1 h-9 rounded-lg bg-blue-500 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+              >
+                {isFirst ? 'Show me around' : isLast ? 'Finish' : 'Next'}
+              </button>
+            </div>
           </div>
-        </section>
-      </div>
-      <span className="sr-only" aria-live="polite">Step {stepIndex + 1} of {TOUR_STEPS.length}: {currentStep.title}</span>
+        </div>
+      </section>
+      <span className="sr-only" aria-live="polite">{step.title}</span>
     </div>,
     document.body
   );

@@ -130,3 +130,79 @@ export function getActiveLyricVideoLine({
     gapMs: inGap ? Math.max(0, effectiveTimeMs - clearAtMs) : 0,
   };
 }
+
+export const getIntroDurationMs = (intro = {}) => (
+  intro?.enabled ? Math.max(0, Number(intro.durationMs) || 0) : 0
+);
+
+export const getIntroOpacity = (intro, currentTimeMs) => {
+  const durationMs = getIntroDurationMs(intro);
+  const timeMs = Math.max(0, Number(currentTimeMs) || 0);
+  if (timeMs >= durationMs) return 0;
+  const fadeMs = Math.max(250, Math.min(900, durationMs / 3));
+  return clamp(Math.min(timeMs, durationMs - timeMs) / fadeMs, 0, 1);
+};
+
+const getExportIntro = (payload) => payload?.intro || payload?.openingScreen || {};
+
+/** When the song (and its audio) starts, after the opening screen and any padding. */
+export const getLyricVideoSongStartMs = (payload) => (
+  getIntroDurationMs(getExportIntro(payload)) + Math.max(0, Number(payload?.exportSettings?.introPaddingMs) || 0)
+);
+
+/**
+ * What an exported video shows at a point in time.
+ * @returns {{ line: string, activeLine: any, introOpacity: number, key: string }} Frames with
+ *   the same key look the same.
+ */
+export function getLyricVideoExportFrame(payload, currentTimeMs) {
+  const introOpacity = getIntroOpacity(getExportIntro(payload), currentTimeMs);
+  const songTimeMs = currentTimeMs - getLyricVideoSongStartMs(payload);
+  let activeLine = null;
+  let line = '';
+  if (songTimeMs >= 0) {
+    activeLine = getActiveLyricVideoLine({ ...payload, currentTimeMs: songTimeMs }).activeLine;
+    line = getLyricVideoLineOutputText(activeLine)
+      || (payload?.gapBehavior === GAP_BEHAVIORS.SHOW_TITLE ? payload.title || '' : '');
+  }
+  return { line, activeLine, introOpacity, key: JSON.stringify([line, activeLine?.type || null, introOpacity]) };
+}
+
+/**
+ * Split an export into runs of identical frames, so each distinct picture is drawn only once.
+ * @returns {Array<{ startFrame: number, frameCount: number, timeMs: number, key: string }>}
+ */
+export function planLyricVideoExportFrames(payload, frameCount) {
+  const frameMs = 1000 / (Number(payload?.exportSettings?.fps) || 30);
+  const songStartMs = getLyricVideoSongStartMs(payload);
+  const introDurationMs = getIntroDurationMs(getExportIntro(payload));
+  const offsetMs = Number(payload?.offsetMs) || 0;
+  const clearAfterMs = Math.max(0, Number(payload?.clearAfterMs) || 0);
+
+  const candidates = new Set([0]);
+  // The neighbours of each change absorb rounding; frames that look the same merge below.
+  const addChangeAt = (timeMs) => {
+    const frame = Math.round(timeMs / frameMs);
+    for (const candidate of [frame - 1, frame, frame + 1]) {
+      if (candidate > 0 && candidate < frameCount) candidates.add(candidate);
+    }
+  };
+  for (let frame = 0; frame * frameMs < introDurationMs && frame < frameCount; frame += 1) candidates.add(frame);
+  addChangeAt(introDurationMs);
+  addChangeAt(songStartMs);
+  getTimedEntries(payload?.lyrics, payload?.timestamps).forEach(({ timeMs }) => {
+    addChangeAt(songStartMs + timeMs - offsetMs);
+    addChangeAt(songStartMs + timeMs - offsetMs + clearAfterMs);
+  });
+
+  const segments = [];
+  [...candidates].sort((a, b) => a - b).forEach((startFrame) => {
+    const timeMs = startFrame * frameMs;
+    const { key } = getLyricVideoExportFrame(payload, timeMs);
+    if (segments.at(-1)?.key !== key) segments.push({ startFrame, timeMs, key });
+  });
+  return segments.map((segment, index) => ({
+    ...segment,
+    frameCount: (segments[index + 1]?.startFrame ?? frameCount) - segment.startFrame,
+  }));
+}

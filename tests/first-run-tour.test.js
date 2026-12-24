@@ -53,6 +53,34 @@ test('uses the preferred side when enough space is available', () => {
   assert.equal(position.top, 120);
 });
 
+test('keeps cards clear of the title bar', () => {
+  const position = getTourCardPosition({
+    targetRect: { left: 10, top: 80, right: 400, bottom: 130, width: 390, height: 50 },
+    cardWidth: 400,
+    cardHeight: 420,
+    viewportWidth: 1200,
+    viewportHeight: 800,
+    preferred: 'right',
+    topMargin: 48,
+  });
+
+  assert.equal(position.placement, 'right');
+  assert.equal(position.top, 48);
+});
+
+test('centers a card inside a large target when asked to', () => {
+  const position = getTourCardPosition({
+    targetRect: { left: 300, top: 40, right: 1200, bottom: 800, width: 900, height: 760 },
+    cardWidth: 400,
+    cardHeight: 460,
+    viewportWidth: 1200,
+    viewportHeight: 800,
+    preferred: 'inside',
+  });
+
+  assert.deepEqual(position, { left: 550, top: 190, placement: 'inside' });
+});
+
 test('falls back to a side that fits and keeps the card in the viewport', () => {
   const position = getTourCardPosition({
     targetRect: { left: 900, top: 300, right: 1100, bottom: 360, width: 200, height: 60 },

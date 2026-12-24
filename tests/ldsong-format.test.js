@@ -16,11 +16,17 @@ import { createLdsongFromImportedText, parseLyricImportContent, prepareLyricText
 import {
   addEditorLine,
   addEditorSection,
+  addEditorSlide,
   createEditorDocument,
   duplicateEditorLine,
+  duplicateEditorSection,
+  duplicateEditorSlide,
   mapEditorLines,
   moveEditorLine,
+  moveEditorSlide,
+  renameEditorSection,
   splitEditorSectionAtSlide,
+  syncEditorPlayOrder,
   getEditorPlayOrder,
   getEditorSlideCues,
   getEditorSlideIssues,
@@ -32,6 +38,7 @@ import {
   mergeEditorLineWithPrevious,
   mergeEditorSlideWithPrevious,
   removeEditorLine,
+  removeEditorSection,
   resolveSongEditorKind,
   splitEditorLine,
   splitEditorSlide,
@@ -694,6 +701,111 @@ test('play order follows the arrangement or falls back to document order', () =>
   assert.deepEqual(getEditorPlayOrder(doc), ['Verse 1', 'Chorus']);
   doc = { ...doc, arrangement: ['Chorus', 'Verse 1', 'Chorus'] };
   assert.deepEqual(getEditorPlayOrder(doc), ['Chorus', 'Verse 1', 'Chorus']);
+});
+
+const songWithSections = (...labels) => createEditorDocument({
+  sections: labels.map((label, index) => (label.startsWith('=')
+    ? { label: label.slice(1), slides: [] }
+    : { label, slides: [{ lines: [{ role: 'lyric', text: `${label || 'Opening'} words ${index}` }] }] })),
+});
+
+test('a chorus or refrain written once plays after every verse', () => {
+  const order = (...labels) => getEditorPlayOrder(songWithSections(...labels));
+
+  assert.deepEqual(order('Verse 1', 'Chorus', 'Verse 2', 'Verse 3'), ['Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Verse 3', 'Chorus']);
+  assert.deepEqual(order('Verse 1', 'Verse 2', 'Refrain'), ['Verse 1', 'Refrain', 'Verse 2', 'Refrain']);
+  // A chorus that opens the song still opens it.
+  assert.deepEqual(order('Chorus', 'Verse 1', 'Verse 2'), ['Chorus', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus']);
+  // A pre-chorus stays between its verse and the chorus, and a bridge keeps its place.
+  assert.deepEqual(order('Verse 1', 'Pre-Chorus', 'Chorus', 'Verse 2', 'Bridge'), ['Verse 1', 'Pre-Chorus', 'Chorus', 'Verse 2', 'Chorus', 'Bridge']);
+  assert.deepEqual(order('Verse 1', 'Bridge', 'Chorus'), ['Verse 1', 'Chorus', 'Bridge', 'Chorus']);
+});
+
+test('automatic play order leaves a deliberately written order alone', () => {
+  const unchanged = (...labels) => assert.deepEqual(
+    getEditorPlayOrder(songWithSections(...labels)),
+    labels.map((label) => label.replace(/^=/, '')).filter(Boolean),
+  );
+
+  // The repeats are already written out, and one verse deliberately has none.
+  unchanged('Verse 1', 'Verse 2', 'Chorus', 'Verse 3', '=Chorus');
+  unchanged('Verse 1', 'Chorus', 'Verse 2', 'Chorus 2');
+  // Play order names sections, so these could not be told apart in a saved song.
+  unchanged('Verse', 'Chorus', 'Verse');
+  unchanged('Verse 1', 'Chorus', '', 'Verse 2');
+  unchanged('Verse 1, Choir', 'Chorus', 'Verse 2');
+
+  // A verse added to the end of a song with written repeats still gets its chorus.
+  assert.deepEqual(
+    getEditorPlayOrder(songWithSections('Verse 1', 'Chorus', 'Verse 2', '=Chorus', 'Verse 3')),
+    ['Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Verse 3', 'Chorus'],
+  );
+});
+
+test('automatic play order is saved with the song and stays automatic when it is reopened', () => {
+  const reopen = (doc) => createEditorDocument(parseLdsongDocument(serializeLdsongDocument(toLdsongDocument(doc))).document, { keepSavedOrder: true });
+  const doc = songWithSections('Verse 1', 'Chorus', 'Verse 2');
+
+  const lyrics = ldsongDocumentToLyrics(toLdsongDocument(doc));
+  assert.deepEqual(lyrics.warnings, []);
+  assert.deepEqual(lyrics.sections.map((section) => section.label), ['Verse 1', 'Chorus', 'Verse 2', 'Chorus']);
+
+  const reopened = reopen(doc);
+  assert.equal(reopened.arrangement, null);
+  const extended = addEditorSection(reopened, { label: 'Verse 3' }).document;
+  assert.deepEqual(getEditorPlayOrder(extended).slice(-2), ['Verse 3', 'Chorus']);
+
+  // Sections still being written are not saved, so they are not named in the saved order.
+  assert.deepEqual(toLdsongDocument(extended).arrangement, ['Verse 1', 'Chorus', 'Verse 2', 'Chorus']);
+
+  // A song saved earlier without an arrangement keeps playing exactly as it was saved.
+  const earlier = parseLdsongDocument('#LDSONG 1\n\n[Verse 1]\nOne\n\n[Chorus]\nSing\n\n[Verse 2]\nTwo\n').document;
+  assert.deepEqual(getEditorPlayOrder(createEditorDocument(earlier, { keepSavedOrder: true })), ['Verse 1', 'Chorus', 'Verse 2']);
+});
+
+test('a custom play order follows sections as they are added, renamed, and removed', () => {
+  const base = { ...songWithSections('Verse 1', 'Chorus'), arrangement: ['Chorus', 'Verse 1', 'Chorus'] };
+
+  const added = syncEditorPlayOrder(base, addEditorSection(base, { label: 'Verse 2' }).document);
+  assert.deepEqual(added.arrangement, ['Chorus', 'Verse 1', 'Chorus', 'Verse 2']);
+  assert.equal(syncEditorPlayOrder(base, added), added);
+
+  const removed = syncEditorPlayOrder(base, removeEditorSection(base, base.sections[1].id));
+  assert.deepEqual(removed.arrangement, ['Verse 1']);
+
+  const renamed = renameEditorSection(base, base.sections[1].id, 'Refrain');
+  assert.deepEqual(syncEditorPlayOrder(base, renamed).arrangement, ['Refrain', 'Verse 1', 'Refrain']);
+
+  // Typing "Verse 12" passes through "Verse 1", which must not take over the real Verse 1.
+  let typed = added;
+  for (const label of ['Verse', 'Verse ', 'Verse 1', 'Verse 12']) {
+    typed = syncEditorPlayOrder(typed, renameEditorSection(typed, typed.sections[2].id, label));
+  }
+  assert.deepEqual(typed.arrangement.filter((label) => label === 'Verse 1'), ['Verse 1']);
+  assert.equal(typed.arrangement.filter((label) => label === 'Verse 12').length, 1);
+});
+
+test('slides and sections duplicate and move as independent copies', () => {
+  let doc = songWithSections('Verse 1', 'Chorus');
+  const [verse] = doc.sections;
+
+  const slideCopy = duplicateEditorSlide(doc, verse.slides[0].id);
+  assert.deepEqual(slideTexts(slideCopy.document)[0], ['Verse 1', [['Verse 1 words 0'], ['Verse 1 words 0']]]);
+  assert.equal(slideCopy.document.sections[0].slides[1].id, slideCopy.slideId);
+  doc = updateEditorLine(slideCopy.document, slideCopy.lineId, { text: 'Changed copy' });
+  assert.deepEqual(slideTexts(doc)[0][1], [['Verse 1 words 0'], ['Changed copy']]);
+
+  assert.deepEqual(slideTexts(moveEditorSlide(doc, slideCopy.slideId, -1))[0][1], [['Changed copy'], ['Verse 1 words 0']]);
+  assert.equal(moveEditorSlide(doc, slideCopy.slideId, 1), doc);
+
+  const between = addEditorSlide(doc, verse.id, { afterSlideId: verse.slides[0].id });
+  assert.deepEqual(between.document.sections[0].slides.map((slide) => slide.lines[0].text), ['Verse 1 words 0', '', 'Changed copy']);
+
+  const sectionCopy = duplicateEditorSection(doc, verse.id, { label: 'Verse 2' });
+  assert.deepEqual(sectionCopy.document.sections.map((section) => section.label), ['Verse 1', 'Verse 2', 'Chorus']);
+  assert.deepEqual(slideTexts(sectionCopy.document)[1][1], slideTexts(doc)[0][1]);
+  const ids = sectionCopy.document.sections.flatMap((section) => [section.id, ...section.slides.flatMap((slide) => [slide.id, ...slide.lines.map((line) => line.id)])]);
+  assert.equal(new Set(ids).size, ids.length);
 });
 
 test('a section can start at any slide, so long pasted songs split where they are', () => {

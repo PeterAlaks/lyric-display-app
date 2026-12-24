@@ -145,6 +145,7 @@ export const SHORTCUTS = [
       { label: 'Add a line below', combo: 'Enter' },
       { label: 'Start a new slide after this line', combo: 'Shift + Enter' },
       { label: 'Add a translation line below', combo: 'Ctrl/Cmd + T' },
+      { label: 'Duplicate the current line', combo: 'Ctrl/Cmd + D' },
       { label: 'Mark a line as a stage-only note', combo: 'Ctrl/Cmd + /' },
       { label: 'Remove an empty line', combo: 'Backspace' },
       { label: 'Move between lines', combo: '↑ / ↓' },
@@ -181,7 +182,8 @@ export const SHORTCUTS = [
     category: 'First-Run Tour',
     items: [
       { label: 'Previous / next tour step', combo: '← / →' },
-      { label: 'Skip tour or close skip confirmation', combo: 'Escape' },
+      { label: 'Change the sample song or line', combo: '↑ / ↓' },
+      { label: 'Skip the tour', combo: 'Escape' },
     ],
   },
 ];
