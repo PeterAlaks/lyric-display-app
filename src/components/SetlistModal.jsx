@@ -458,6 +458,7 @@ const SetlistModal = () => {
   const [visible, setVisible] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [entering, setEntering] = useState(false);
+  const dialogRef = useRef(null);
   const animationDuration = 220;
   useEffect(() => {
     const handleAddSuccess = (event) => {
@@ -506,12 +507,27 @@ const SetlistModal = () => {
       const raf = requestAnimationFrame(() => setEntering(false));
       return () => cancelAnimationFrame(raf);
     } else {
+      // Hand the keyboard back at once, so the next key cues the song that was just loaded.
+      if (dialogRef.current?.contains(document.activeElement)) document.activeElement.blur();
       setEntering(false);
       setExiting(true);
       const t = setTimeout(() => { setExiting(false); setVisible(false); }, animationDuration);
       return () => clearTimeout(t);
     }
   }, [setlistModalOpen, animationDuration]);
+
+  // Live shortcuts only stand down while focus is inside the dialog. Removing the focused song or
+  // closing a confirmation drops focus to the page, so the next key brings it back here first.
+  useEffect(() => {
+    if (!setlistModalOpen || !visible) return undefined;
+    const focusDialog = () => dialogRef.current?.focus({ preventScroll: true });
+    const reclaimFocus = () => {
+      if (!document.activeElement || document.activeElement === document.body) focusDialog();
+    };
+    focusDialog();
+    window.addEventListener('keydown', reclaimFocus, true);
+    return () => window.removeEventListener('keydown', reclaimFocus, true);
+  }, [setlistModalOpen, visible]);
 
   useEffect(() => {
     const handleLoadSuccess = (event) => {
@@ -580,8 +596,15 @@ const SetlistModal = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ top: topMenuHeight }}>
+      ref={dialogRef}
+      className="fixed inset-0 z-50 flex items-center justify-center outline-none"
+      style={{ top: topMenuHeight }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="setlist-manager-title"
+      data-modal-root="true"
+      tabIndex={-1}
+    >
       {/* Backdrop */}
       <div
         className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
@@ -604,7 +627,7 @@ const SetlistModal = () => {
           ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}
         `}>
           <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold leading-6">Setlist Manager</h2>
+            <h2 id="setlist-manager-title" className="truncate text-base font-semibold leading-6">Setlist Manager</h2>
             <p className={`mt-0.5 text-[13px] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
               Add up to {maxSetlistFiles} lyric files to setlist ({setlistFiles.length}/{maxSetlistFiles})
             </p>
@@ -987,6 +1010,8 @@ const SetlistItemCard = ({
   }, [file.id, onRemove]);
 
   const handleKeyDown = (event) => {
+    // The drag handle and Remove button sit inside the card and use these keys themselves.
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       handleLoad();

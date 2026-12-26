@@ -26,6 +26,7 @@ const DraftApprovalModal = ({ darkMode }) => {
 
     const processedDraftsRef = useRef(new Set());
     const displayDraftRef = useRef(null);
+    const dialogRef = useRef(null);
 
     const { emitLyricsDraftApprove, emitLyricsDraftReject } = useControlSocket();
     const { setLyrics, setRawLyricsContent, setLyricsFileName, setLyricsTimestamps, setLyricsEnhancedTimestamps, selectLine } = useLyricsState();
@@ -105,6 +106,17 @@ const DraftApprovalModal = ({ darkMode }) => {
             return () => clearTimeout(t);
         }
     }, [currentDraft, visible]);
+
+    // A draft can arrive mid-song, so it never takes focus by itself: live shortcuts keep working
+    // until the operator clicks or tabs into it. Once inside, focus moves off the pressed button
+    // for the next draft, or Space and Enter would approve it unread.
+    const hasPendingDraft = Boolean(currentDraft) || draftQueue.length > 0;
+    useLayoutEffect(() => {
+        const focused = document.activeElement;
+        if (!dialogRef.current?.contains(focused)) return;
+        if (hasPendingDraft) dialogRef.current.focus({ preventScroll: true });
+        else focused.blur();
+    }, [currentDraft, hasPendingDraft]);
 
     const handleApprove = useCallback(async () => {
         if (!currentDraft || isProcessing) return;
@@ -243,8 +255,15 @@ const DraftApprovalModal = ({ darkMode }) => {
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center"
-            style={{ top: topMenuHeight }}>
+            ref={dialogRef}
+            className="fixed inset-0 z-50 flex items-center justify-center outline-none"
+            style={{ top: topMenuHeight }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="draft-approval-title"
+            data-modal-root="true"
+            tabIndex={-1}
+        >
             {/* Backdrop */}
             <div
                 className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
@@ -265,7 +284,7 @@ const DraftApprovalModal = ({ darkMode }) => {
         `}>
                     <div className="flex items-center gap-3">
                         <div>
-                            <h2 className="text-base font-semibold leading-6">Lyrics Draft Approval</h2>
+                            <h2 id="draft-approval-title" className="text-base font-semibold leading-6">Lyrics Draft Approval</h2>
                             <p className={`mt-0.5 text-[13px] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                                 {draftQueue.length > 1 ? `${draftQueue.length} drafts pending` : 'Review and approve'}
                             </p>

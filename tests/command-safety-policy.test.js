@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   CONTROL_COMMAND_INTENTS,
@@ -150,4 +151,15 @@ test('Ctrl+C copies an operator selection instead of clearing live output', () =
   assert.equal(resolveCopyShortcutAction({ selectedLineCount: 0, hasTextSelection: true }), 'native-copy');
   assert.equal(resolveCopyShortcutAction({ selectedLineCount: 4, hasTextSelection: true }), 'native-copy');
   assert.equal(resolveCopyShortcutAction(), 'clear-output');
+});
+
+// Live shortcuts only stand down when focus is inside a marked root, and a click on plain text
+// inside a window only lands there when the root itself can take focus.
+test('windows opened over the control panel keep live shortcuts out once they have focus', async () => {
+  for (const name of ['OnlineLyricsSearchModal', 'SetlistModal', 'DraftApprovalModal']) {
+    const source = await readFile(new URL(`../src/components/${name}.jsx`, import.meta.url), 'utf8');
+    const root = source.match(/<div(?:(?!<div)[\s\S])*?data-modal-root="true"[\s\S]*?>/)?.[0] ?? '';
+    assert.match(root, /fixed inset-0/, `${name} must mark its full-window root`);
+    assert.match(root, /tabIndex=\{-1\}/, `${name} root must be able to hold focus`);
+  }
 });
