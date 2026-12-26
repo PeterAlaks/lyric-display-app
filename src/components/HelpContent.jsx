@@ -34,7 +34,7 @@ export const ControlPanelHelp = ({ darkMode }) => (
         <HelpSection
             icon={ListMusic}
             title="Setlist Manager"
-            description="Build and organize your service setlist. Add songs up to your configured limit, reorder with drag-and-drop, and load lyrics instantly during live events. Perfect for planning your worship services."
+            description="Build and organize your service setlist. Click songs in the file navigator to pick them, up to your configured limit, then reorder with drag-and-drop and load lyrics instantly during live events. Perfect for planning your worship services."
             darkMode={darkMode}
         />
 
@@ -138,7 +138,7 @@ export const OutputSettingsHelp = ({ darkMode }) => (
         />
 
         <HelpTip label="Tip" darkMode={darkMode}>
-            Every output tab has independent settings, including Output 1/2 and custom outputs (Output 3-6). Use different outputs for in-house displays, broadcast overlays, and alternate screen layouts.
+            Every output tab has independent settings, including Output 1/2 and custom outputs (Output 3-6). Press a number key to switch to that output, 0 for Stage, or + to add an output. Use different outputs for in-house displays, broadcast overlays, and alternate screen layouts.
         </HelpTip>
     </div>
 );

@@ -9,6 +9,7 @@ import useLyricsStore from '../context/LyricsStore.js';
 import {
   getLyricImportFormatForName,
   getLyricOriginLabel,
+  readLyricFileText,
   stripLyricImportExtension,
 } from '../../shared/lyricImportRegistry.js';
 
@@ -111,7 +112,7 @@ const useMultipleFileUpload = () => {
           let rawContent;
           if (isLrc || fileType === 'txt' || fileType === 'ldsong') {
             try {
-              rawContent = await file.text();
+              rawContent = await readLyricFileText(file);
             } catch {
               rawContent = parsed.rawText;
             }

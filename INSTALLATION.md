@@ -267,9 +267,13 @@ Supported lyric inputs:
 | LyricDisplay setlist | `.ldset` |
 | LyricDisplay schedule | `.ldsch` |
 
-Open the built-in file navigator with **File > Load Lyrics** or `Ctrl/Cmd + O`. Search filenames, paths, and LDSONG/TXT/LRC lyric contents without leaving LyricDisplay. The navigator starts on recent files, supports Up/Down and Enter, previews LDSONG/TXT/LRC files, and watches indexed folders for changes. Drag and drop remains available. Create a song with **File > New Lyrics File** or `Ctrl/Cmd + N`.
+Open the built-in file navigator with **File > Load Lyrics** or `Ctrl/Cmd + O`. Search filenames, paths, and LDSONG/TXT/LRC lyric contents without leaving LyricDisplay. The navigator starts on recent files, supports Up/Down and Enter, and previews LDSONG/TXT/LRC files. Drag and drop remains available. Create a song with **File > New Lyrics File** or `Ctrl/Cmd + N`.
 
-**Song library.** LyricDisplay keeps your songs in a library at `Documents\LyricDisplay\Lyrics` (`~/Documents/LyricDisplay/Lyrics` on macOS). It is created and indexed automatically on first launch, appears as **Library** in the navigator, and is the default home for new songs and for EasyWorship and PowerPoint imports. It lives in Documents so it survives **Reset app** and uninstalling, and is included in your normal Documents backups. You can still index up to 10 more folders of your own; the library does not count toward that limit and cannot be removed.
+Your song list is saved between sessions and loaded while LyricDisplay starts, so every song is available as soon as the control panel opens. Folders are then checked in the background, and songs you add, edit, or delete on disk update in the navigator on their own.
+
+**Finding a song by its lyrics.** Type any line you remember; capitals, accents, punctuation, and apostrophes do not matter, and a longer line is still found when one word is wrong. Titles that match come first, then songs with that line, then looser matches. Put words in "quotes" to require that exact phrase, or add `ext:lrc` to search one file type.
+
+**Song library.** LyricDisplay keeps your songs in a library at `Documents\LyricDisplay\Lyrics` (`~/Documents/LyricDisplay/Lyrics` on macOS). It is created and indexed automatically on first launch, appears as **Library** in the navigator, and is the default home for new songs and for EasyWorship and PowerPoint imports. It lives in Documents so it survives **Reset app** and uninstalling, and is included in your normal Documents backups. You can still index up to 20 more folders of your own; the library does not count toward that limit and cannot be removed.
 
 Saving a song opens a smaller in-app destination picker. It lists the current indexed song folder first when available, then the library and your other indexed folders; use Up/Down and Enter for a fast save. Choose **Save in different folder…** only when you want the operating system's Save As dialog.
 
@@ -306,6 +310,7 @@ For live operation:
 - Use `Ctrl/Cmd + F` for search, and **Display Output** or Spacebar to show/hide the master lyric output.
 - Use **Output > Sync Outputs** when a connected display needs the full current state resent.
 - Open **Help > Keyboard Shortcuts** for the current complete shortcut list.
+- To add songs to the setlist, choose **Add Files** and click each song you want. The songs you pick are listed on the right and stay there while you search or switch folders; remove one from that list at any time, then choose **Add songs** (`Ctrl/Cmd + Enter`). Shift-click picks a range, and **Browse computer…** adds files from outside your folders.
 - Save a `.ldset` when the running order and song collection should be reused. A song can appear in a setlist more than once, for example as a reprise; the setlist manager numbers each entry and marks the one that is loaded. Next/previous song stops at the ends of the setlist instead of wrapping around.
 - In the Timer module, open **Schedule** to paste or import an agenda, build timed or manual items, configure transitions and an ideal end time, then save it as `.ldsch` for reuse.
 

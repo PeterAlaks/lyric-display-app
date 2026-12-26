@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import JSZip from 'jszip';
 import {
+  decodeLyricText,
   getLyricsAcceptAttribute,
   getLyricFormatLabel,
   getLyricImportFormatForName,
@@ -16,6 +17,23 @@ import {
 } from '../shared/documentTextExtraction.js';
 import { validateSetlistData } from '../main/setlistValidation.js';
 import { parseLyricsFileAsync } from '../src/utils/asyncLyricsParser.js';
+
+test('song text is decoded as it was saved, including by older Windows editors', async () => {
+  const lyric = 'Don’t let go, Olúwa é tóbi';
+  const windows1252 = Buffer.from([0x44, 0x6f, 0x6e, 0x92, 0x74, 0x20, 0x6c, 0xe9, 0x74]);
+  assert.equal(decodeLyricText(Buffer.from(lyric, 'utf8')), lyric);
+  assert.equal(decodeLyricText(windows1252), 'Don’t lét');
+  assert.equal(decodeLyricText(Buffer.from(`\uFEFF${lyric}`, 'utf16le')), lyric);
+  assert.equal(decodeLyricText(Buffer.from(`\uFEFF${lyric}`, 'utf16le').swap16()), lyric);
+  assert.equal(decodeLyricText(new Uint8Array()), '');
+
+  // One damaged byte in an otherwise modern file must not garble every accent in it.
+  const mostlyUtf8 = Buffer.concat([Buffer.from(lyric, 'utf8'), Buffer.from([0x92])]);
+  assert.equal(decodeLyricText(mostlyUtf8), `${lyric}\uFFFD`);
+
+  const dropped = await parseLyricsFileAsync(new File([windows1252], 'Song.txt'), { fileType: 'txt' });
+  assert.equal(dropped.rawText, 'Don’t lét');
+});
 
 async function createDocxBuffer(lines = []) {
   const zip = new JSZip();

@@ -93,7 +93,7 @@ Generated or machine-local paths are `node_modules/`, `server/node_modules/`, `d
 ### Electron startup
 
 1. [`main.js`](../main.js) establishes app identity and the custom media scheme, takes the single-instance lock, initializes file logging, registers IPC, and wires protocol/file-open lifecycle events.
-2. [`main/startup.js`](../main/startup.js) starts the backend, obtains the backend-generated admin key, prewarms providers/fonts, initializes display/NDI/external-control services, and creates the main window.
+2. [`main/startup.js`](../main/startup.js) starts the backend, loads the saved song index alongside it, obtains the backend-generated admin key, prewarms providers/fonts, initializes display/NDI/external-control services, and creates the main window.
 3. [`main/backend.js`](../main/backend.js) forks [`server/index.js`](../server/index.js), passes the user-data paths and app-session ID, waits for health readiness, mirrors logs, and applies bounded restart recovery.
 4. [`main/windows.js`](../main/windows.js) creates secured `BrowserWindow` instances and loads either the Vite route or the backend-served clean route.
 5. [`src/main.jsx`](../src/main.jsx) initializes the persisted Zustand store, chunk recovery, global styles, and the React root. [`src/App.jsx`](../src/App.jsx) selects the router and route tree.
@@ -137,7 +137,8 @@ Passive display routes skip the global modal/toast providers. Output, stage, tim
 | [`main/fileHandler.js`](../main/fileHandler.js) | OS file association and pending-open handling |
 | [`main/scheduleImport.js`](../main/scheduleImport.js) | Schedule links (`lyricdisplay://import-schedule`) and the schedule source (address, stored token, fetch) |
 | [`main/lyricFiles.js`](../main/lyricFiles.js) | Canonical path validation, extraction, recent-file updates, and write grants for local lyric files |
-| [`main/fileNavigator.js`](../main/fileNavigator.js) | Persistent indexed roots, filesystem watching, search records, previews, and safe browse/open resolution |
+| [`main/fileNavigator.js`](../main/fileNavigator.js) | Indexed roots and the song library, startup loading, filesystem watching, update broadcasts, previews, and safe browse/open resolution |
+| [`main/fileNavigatorIndex.js`](../main/fileNavigatorIndex.js) | Song index engine without Electron: saved SQLite copy, in-memory search and folder listings, and reconciling folders by saving only the songs that changed |
 | [`main/menuBridge.js`](../main/menuBridge.js) | Native menu construction and renderer menu events |
 | [`main/modalBridge.js`](../main/modalBridge.js) | Promise-based requests from main process to renderer modals |
 | [`main/tray.js`](../main/tray.js) | Desktop/headless system tray |
@@ -360,9 +361,9 @@ This store is both UI state and a local persistence cache. The backend remains a
 | `lyricsParsing/ldsong.js` | LyricDisplay Song (`.ldsong`) reader, canonical writer, strict runtime conversion, document-from-parse conversion, and import helpers; specified in [`LDSONG_FORMAT.md`](LDSONG_FORMAT.md) |
 | `lyricsParsing/songMetadata.js` | `# Key: value` header and LRC tag metadata, loader metadata merging, display-safe song credits, CCLI number normalization, credit footer text |
 | `documentTextExtraction.js` | Markdown/RTF/DOCX extraction and unified import parsing |
-| `lyricImportRegistry.js` | Supported extensions, parser types, labels, accept strings, dialog filters |
+| `lyricImportRegistry.js` | Supported extensions, parser types, labels, accept strings, dialog filters, and decoding song files saved as UTF-8, UTF-16, or Windows-1252 |
 | `lyricImportLimits.js` | Import and extracted-document size limits |
-| `fileNavigatorSearch.js` | Normalization, query filters, typo-tolerant relevance scoring, LRC previews, and match snippets |
+| `fileNavigatorSearch.js` | Normalization, query filters, tiered relevance scoring (titles, lyric lines, looser matches, misspellings), previews, match snippets, and highlighting |
 | `outputRegistry.js` | Default output IDs, custom-output count, routable IDs |
 | `setlistLimits.js` | Setlist count, payload, item, and string limits |
 | `setlistNavigation.js` | Locating the loaded setlist entry by item ID (name fallback) and non-wrapping next/previous resolution |

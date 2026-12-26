@@ -4,6 +4,7 @@ import { findNavigableLyricLineIndex } from '../../utils/parseLyrics';
 import useLyricsStore from '../../context/LyricsStore';
 import {
   getLiveNavigationKeyAction,
+  getOutputTabKeyAction,
   getSectionJumpHotkey,
   isAutoplayKeyboardShortcut,
 } from '../../constants/shortcuts';
@@ -36,6 +37,7 @@ export const useKeyboardShortcuts = ({
   handleIntelligentAutoplayToggle,
   handleClearOutput,
   handleOutputTabSwitch,
+  handleAddOutput,
   searchQuery,
   clearSearch,
   totalMatches,
@@ -137,11 +139,23 @@ export const useKeyboardShortcuts = ({
         handleOpenPreferences?.();
         return;
       }
+
+      // Outputs can be set up before any lyrics are loaded.
+      const outputTab = getOutputTabKeyAction(event);
+      if (!outputTab || isCommandFocusProtected(event.target, activeElement)) return;
+      if (outputTab === 'add') {
+        if (!handleAddOutput) return;
+        event.preventDefault();
+        handleAddOutput();
+      } else if (handleOutputTabSwitch && (outputTab === 'stage' || availableOutputIds?.includes(outputTab))) {
+        event.preventDefault();
+        handleOutputTabSwitch(outputTab);
+      }
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [handleOpenSetlist, handleOpenOnlineLyricsSearch, handleOpenFileDialog, handleOpenNativeFileDialog, handleOpenTimerControl, handleOpenProjectOutput, handleCreateNewSong, handleEditLyrics, hasLyrics, handleAddToSetlist, handleNavigateSetlistPrevious, handleNavigateSetlistNext, handleOpenPreferences]);
+  }, [handleOpenSetlist, handleOpenOnlineLyricsSearch, handleOpenFileDialog, handleOpenNativeFileDialog, handleOpenTimerControl, handleOpenProjectOutput, handleCreateNewSong, handleEditLyrics, hasLyrics, handleAddToSetlist, handleNavigateSetlistPrevious, handleNavigateSetlistNext, handleOpenPreferences, handleOutputTabSwitch, handleAddOutput, availableOutputIds]);
 
   useEffect(() => {
     if (!hasLyrics) return;
@@ -207,24 +221,6 @@ export const useKeyboardShortcuts = ({
 
       if (isCommandFocusProtected(event.target, activeElement)) return;
 
-      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (event.key === '0') {
-          event.preventDefault();
-          handleOutputTabSwitch('stage');
-          return;
-        }
-
-        if (/^[1-9]$/.test(event.key)) {
-          const outputIds = Array.isArray(availableOutputIds) ? availableOutputIds : [];
-          const targetOutput = `output${event.key}`;
-          if (outputIds.includes(targetOutput)) {
-            event.preventDefault();
-            handleOutputTabSwitch(targetOutput);
-          }
-          return;
-        }
-      }
-
       const cueLine = (lineIndex) => {
         dispatchKeyboardCommand(event, 'select-line', () => {
           handleLineSelect(lineIndex);
@@ -288,14 +284,10 @@ export const useKeyboardShortcuts = ({
     handleAutoplayToggle,
     handleIntelligentAutoplayToggle,
     handleClearOutput,
-    handleOutputTabSwitch,
     searchQuery,
     clearSearch,
     totalMatches,
     highlightedLineIndex,
-    handleOpenSetlist,
-    handleOpenOnlineLyricsSearch,
-    availableOutputIds,
     lyricsSections,
     sectionTagPhrases,
     skipSectionTitlesOnKeyboard

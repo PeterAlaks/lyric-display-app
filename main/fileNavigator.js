@@ -2,22 +2,16 @@ import { app, BrowserWindow } from 'electron';
 import path from 'path';
 import { promises as fs, watch as watchFileSystem } from 'fs';
 import {
+  decodeLyricText,
   getLyricImportFormatForName,
   isSupportedLyricsImportFile,
 } from '../shared/lyricImportRegistry.js';
 import {
-  createNavigatorMatchSnippet,
   createNavigatorPreview,
-  parseFileNavigatorQuery,
-  prepareNavigatorSearchRecord,
   hasNavigatorTextContent,
-  scoreNavigatorSearchRecord,
 } from '../shared/fileNavigatorSearch.js';
 import { validateNavigatorSaveName } from '../shared/fileNavigatorSave.js';
-import {
-  FILE_NAVIGATOR_LIMITS,
-  getFileNavigatorRootLimitError,
-} from '../shared/fileNavigatorLimits.js';
+import { FILE_NAVIGATOR_LIMITS } from '../shared/fileNavigatorLimits.js';
 import {
   convertTextSongFileToLdsong,
   getActiveLyricImportByteLimit,
@@ -27,6 +21,16 @@ import {
 import { getRecents } from './recents.js';
 import { arrangeRootsWithLibrary, countUserRoots, ensureNavigatorDirectory } from './fileNavigatorDirectories.js';
 import {
+  createFileNavigatorIndex,
+  forEachConcurrent,
+  isKeyWithin,
+  MAX_INDEX_TEXT_BYTES,
+  openFileNavigatorStore,
+  pathIsDirectory,
+  readLyricFolder,
+  toPathKey,
+} from './fileNavigatorIndex.js';
+import {
   APP_NAME,
   EASYWORSHIP_IMPORT_FOLDER_NAME,
   PRESENTATION_IMPORT_FOLDER_NAME,
@@ -34,50 +38,46 @@ import {
 import { saveTextFileAtomically } from './atomicFileSave.js';
 
 const CONFIG_VERSION = 1;
-const MAX_INDEX_FILES = 100_000;
-const MAX_INDEX_TEXT_BYTES = 2 * 1024 * 1024;
-const MAX_SEARCH_RESULTS = 200;
 const MAX_FALLBACK_WATCHERS = 2048;
-const IGNORED_DIRECTORIES = new Set([
-  '.git',
-  '.svn',
-  'node_modules',
-  '$recycle.bin',
-  'system volume information',
-]);
+const WATCH_SETTLE_MS = 300;
+const WATCH_MAX_WAIT_MS = 2000;
+const CHANGE_ANNOUNCE_DELAY_MS = 80;
+// A disconnected network drive can take the system half a minute to report.
+const ROOT_CHECK_TIMEOUT_MS = 5000;
+const RECENT_CHECK_TIMEOUT_MS = 120;
+// Only a sync that has to read this many songs is worth showing as activity.
+const VISIBLE_CONTENT_READS = 50;
 
-let initializedPromise = null;
+/*
+ * Three steps, so that opening the navigator never waits for the disk:
+ *   1. load     - the saved index comes into memory during app startup
+ *   2. activate - once the control panel is up, folders are checked and watched
+ *   3. watch    - individual file events keep the index current from then on
+ * Everything the navigator shows is answered from step 1.
+ */
+let loadPromise = null;
+let libraryPromise = null;
+let activatePromise = null;
+let closed = false;
+
 // The song library: Documents/LyricDisplay/Lyrics, always indexed and the default save home.
 let libraryPath = null;
 let roots = [];
-let records = new Map();
-let database = null;
-let rebuildPromise = null;
-let rebuildRequested = false;
-let rebuildGeneration = 0;
-let watcherTimer = null;
-let watchers = [];
-let rootIssues = new Map();
 let rootMutationTail = Promise.resolve();
-let indexingHoldCount = 0;
-let indexingHoldBaseStatus = null;
-let indexingHoldHadRebuild = false;
-let indexingHoldError = null;
-let status = {
-  scanning: false,
-  scanId: 0,
-  indexedFiles: 0,
-  scannedFiles: 0,
-  truncated: false,
-  contentTruncated: false,
-  lastIndexedAt: null,
-  error: null,
-};
+
+let revision = 0;
+let activityCount = 0;
+let status = { scanning: false, scanId: 0, lastIndexedAt: null, error: null };
 
 const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const normalizeComparisonPath = (value) => (
-  process.platform === 'win32' ? String(value || '').toLowerCase() : String(value || '')
-);
+const index = createFileNavigatorIndex({
+  getContentByteLimit: getIndexTextByteLimit,
+  onChange: announceChange,
+});
+
+async function getIndexTextByteLimit() {
+  return Math.min(MAX_INDEX_TEXT_BYTES, await getActiveLyricImportByteLimit());
+}
 
 function getConfigPath() {
   return path.join(app.getPath('userData'), 'file-navigator.json');
@@ -87,101 +87,58 @@ function getDatabasePath() {
   return path.join(app.getPath('userData'), 'file-navigator-index.sqlite3');
 }
 
-function isWithinPath(candidate, parent) {
-  const relative = path.relative(parent, candidate);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+const withTimeout = (promise, timeoutMs, fallback) => {
+  let timer = null;
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), timeoutMs); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+};
+
+// --- Status ---------------------------------------------------------------------------------
+
+function getStatus() {
+  return { ...status, ...index.getStatus(), indexedFiles: index.size, revision };
 }
 
-function rootForPath(filePath, sourceRoots = roots) {
-  const normalized = normalizeComparisonPath(path.resolve(filePath));
-  return sourceRoots
-    .slice()
-    .sort((a, b) => b.length - a.length)
-    .find((rootPath) => isWithinPath(normalized, normalizeComparisonPath(rootPath))) || null;
-}
-
-function createContentBudget(sourceRoots = roots) {
-  return {
-    remainingTotal: FILE_NAVIGATOR_LIMITS.maxSearchableContentBytesTotal,
-    remainingByRoot: new Map(sourceRoots.map((rootPath) => [
-      normalizeComparisonPath(rootPath),
-      FILE_NAVIGATOR_LIMITS.maxSearchableContentBytesPerRoot,
-    ])),
-    truncated: false,
-  };
-}
-
-function reserveContentBytes(budget, rootPath, byteLength) {
-  if (!budget || byteLength <= 0) return true;
-  const key = normalizeComparisonPath(rootPath);
-  const remainingForRoot = budget.remainingByRoot.get(key)
-    ?? FILE_NAVIGATOR_LIMITS.maxSearchableContentBytesPerRoot;
-  if (byteLength > budget.remainingTotal || byteLength > remainingForRoot) {
-    budget.truncated = true;
-    return false;
-  }
-  budget.remainingTotal -= byteLength;
-  budget.remainingByRoot.set(key, remainingForRoot - byteLength);
-  return true;
-}
-
-function broadcast(payload = {}) {
-  const next = { ...status, ...payload };
+function broadcast(details = {}) {
+  if (closed) return;
+  const next = { ...getStatus(), ...details };
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win || win.isDestroyed()) continue;
     try { win.webContents.send('file-navigator:update', next); } catch { }
   }
 }
 
-function beginIndexingActivity() {
-  if (status.scanning) return false;
-  status = {
-    ...status,
-    scanning: true,
-    scanId: (Number(status.scanId) || 0) + 1,
-    scannedFiles: 0,
-    error: null,
-  };
-  broadcast();
-  return true;
+let announceTimer = null;
+
+/** Songs or folders are different; anything showing them should ask again. */
+function announceChange() {
+  revision += 1;
+  // Imports change songs one after another; one update covers those that land together.
+  announceTimer ??= setTimeout(() => {
+    announceTimer = null;
+    broadcast();
+  }, CHANGE_ANNOUNCE_DELAY_MS);
 }
 
-function acquireIndexingHold() {
-  if (indexingHoldCount === 0) {
-    indexingHoldBaseStatus = status;
-    indexingHoldHadRebuild = Boolean(rebuildPromise);
-    indexingHoldError = null;
+/** Show that folders are being read. The navigator stays usable while this is on. */
+function beginActivity() {
+  activityCount += 1;
+  if (activityCount === 1) {
+    status = { ...status, scanning: true, scanId: status.scanId + 1 };
+    broadcast();
   }
-  indexingHoldCount += 1;
-  beginIndexingActivity();
-
-  let released = false;
-  return (error = null) => {
-    if (released) return;
-    released = true;
-    if (error) indexingHoldError = error?.message || String(error);
-    indexingHoldCount = Math.max(0, indexingHoldCount - 1);
-    if (indexingHoldCount > 0) return;
-
-    const baseStatus = indexingHoldBaseStatus;
-    const hadRebuild = indexingHoldHadRebuild;
-    const heldError = indexingHoldError;
-    indexingHoldBaseStatus = null;
-    indexingHoldHadRebuild = false;
-    indexingHoldError = null;
-
-    if (rebuildPromise || !status.scanning) return;
-    status = hadRebuild
-      ? { ...status, scanning: false, ...(heldError ? { error: heldError } : {}) }
-      : {
-        ...(baseStatus || status),
-        scanning: false,
-        scanId: status.scanId,
-        ...(heldError ? { error: heldError } : {}),
-      };
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    activityCount -= 1;
+    if (activityCount > 0) return;
+    status = { ...status, scanning: false, lastIndexedAt: Date.now() };
     broadcast();
   };
 }
+
+// --- Folders --------------------------------------------------------------------------------
 
 function withRootMutationLock(operation) {
   const result = rootMutationTail.then(operation, operation);
@@ -189,98 +146,26 @@ function withRootMutationLock(operation) {
   return result;
 }
 
-async function pathIsDirectory(candidate) {
-  try {
-    return (await fs.stat(candidate)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-async function folderContainsSupportedLyrics(rootPath) {
-  const pending = [rootPath];
-  let inspectedEntries = 0;
-  while (pending.length > 0 && inspectedEntries < 10_000) {
-    const current = pending.shift();
-    let entries;
-    try {
-      entries = await fs.readdir(current, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      inspectedEntries += 1;
-      if (entry.isSymbolicLink()) continue;
-      const entryPath = path.join(current, entry.name);
-      if (entry.isFile() && isSupportedLyricsImportFile(entryPath)) return true;
-      if (entry.isDirectory() && !IGNORED_DIRECTORIES.has(entry.name.toLowerCase())) {
-        pending.push(entryPath);
-      }
-      if (inspectedEntries >= 10_000) break;
-    }
-  }
-  return false;
-}
-
-export function getSongLibraryFolderPath() {
-  return path.join(app.getPath('documents'), APP_NAME, 'Lyrics');
-}
-
-const isLibraryRoot = (rootPath) => Boolean(libraryPath)
-  && normalizeComparisonPath(rootPath) === normalizeComparisonPath(libraryPath);
-
-async function ensureSongLibraryRoot() {
-  try {
-    const target = getSongLibraryFolderPath();
-    await ensureNavigatorDirectory(path.dirname(target), 'The LyricDisplay Documents folder');
-    await ensureNavigatorDirectory(target, 'The song library');
-    libraryPath = await fs.realpath(target);
-  } catch (error) {
-    libraryPath = null;
-    status = { ...status, error: `The song library could not be set up. ${error?.message || ''}`.trim() };
-    return;
-  }
-  const arranged = arrangeRootsWithLibrary(roots, libraryPath);
-  if (arranged.length !== roots.length || arranged.some((root, index) => root !== roots[index])) {
-    roots = arranged;
-    await persistConfig();
-  }
-}
-
-async function addAutomaticImportRoots() {
-  const importRoot = path.join(app.getPath('documents'), APP_NAME);
-  const candidates = [EASYWORSHIP_IMPORT_FOLDER_NAME, PRESENTATION_IMPORT_FOLDER_NAME]
-    .map((folderName) => path.join(importRoot, folderName));
-  let changed = false;
-
-  for (const candidate of candidates) {
-    if (rootForPath(candidate)) continue;
-    if (!await pathIsDirectory(candidate) || !await folderContainsSupportedLyrics(candidate)) continue;
-    try {
-      const realRoot = await fs.realpath(candidate);
-      if (rootForPath(realRoot)) continue;
-      const inspection = await inspectRootLimits(realRoot);
-      if (inspection.error) continue;
-      const realRootKey = normalizeComparisonPath(realRoot);
-      const retainedRoots = roots.filter((entry) => (
-        !isWithinPath(normalizeComparisonPath(entry), realRootKey)
-      ));
-      if (countUserRoots(retainedRoots, libraryPath) >= FILE_NAVIGATOR_LIMITS.maxRoots) continue;
-      roots = [...retainedRoots, realRoot];
-      changed = true;
-    } catch { }
-  }
-
-  if (changed) await persistConfig();
-}
-
 async function persistConfig() {
   const payload = JSON.stringify({
     version: CONFIG_VERSION,
     initialized: true,
+    library: libraryPath,
     roots,
   }, null, 2);
   await saveTextFileAtomically(getConfigPath(), payload);
+}
+
+/** Replace the indexed folders and remember them. Returns the ones still to be scanned. */
+async function applyRoots(nextRoots) {
+  roots = nextRoots;
+  const unscanned = index.setRoots(roots);
+  const rootKeys = new Set(roots.map(toPathKey));
+  for (const key of [...watchers.keys()]) if (!rootKeys.has(key)) stopWatching(key);
+  announceChange();
+  await persistConfig();
+  void index.flush();
+  return unscanned;
 }
 
 async function loadConfig() {
@@ -288,552 +173,378 @@ async function loadConfig() {
   try {
     parsed = JSON.parse(await fs.readFile(getConfigPath(), 'utf8'));
   } catch { }
+  if (parsed?.initialized !== true || !Array.isArray(parsed.roots)) return;
 
-  if (parsed?.initialized === true && Array.isArray(parsed.roots)) {
-    const configuredRoots = [...new Set(parsed.roots
-      .map((entry) => normalizeLyricPath(entry))
-      .filter(Boolean))];
-    roots = configuredRoots.slice(0, FILE_NAVIGATOR_LIMITS.maxRoots);
-    if (configuredRoots.length > roots.length) {
-      status = {
-        ...status,
-        truncated: true,
-        error: `Only the first ${FILE_NAVIGATOR_LIMITS.maxRoots} indexed folders were loaded.`,
-      };
-      await persistConfig();
+  const configured = [...new Set(parsed.roots.map((entry) => normalizeLyricPath(entry)).filter(Boolean))];
+  const libraryKey = toPathKey(normalizeLyricPath(parsed.library) || getSongLibraryFolderPath());
+  libraryPath = configured.find((entry) => toPathKey(entry) === libraryKey) || null;
+  const allowed = FILE_NAVIGATOR_LIMITS.maxRoots + (libraryPath ? 1 : 0);
+  roots = configured.slice(0, allowed);
+  if (configured.length > roots.length) {
+    status = {
+      ...status,
+      error: `Only the first ${FILE_NAVIGATOR_LIMITS.maxRoots} indexed folders were loaded.`,
+    };
+    await persistConfig();
+  }
+}
+
+export function getSongLibraryFolderPath() {
+  return path.join(app.getPath('documents'), APP_NAME, 'Lyrics');
+}
+
+const isLibraryRoot = (rootPath) => Boolean(libraryPath) && toPathKey(rootPath) === toPathKey(libraryPath);
+
+async function ensureSongLibraryRoot() {
+  const previousLibrary = libraryPath;
+  try {
+    const target = getSongLibraryFolderPath();
+    await ensureNavigatorDirectory(path.dirname(target), 'The LyricDisplay Documents folder');
+    await ensureNavigatorDirectory(target, 'The song library');
+    libraryPath = await fs.realpath(target);
+  } catch (error) {
+    status = { ...status, error: `The song library could not be set up. ${error?.message || ''}`.trim() };
+    libraryPromise = null;
+    return;
+  }
+  const arranged = arrangeRootsWithLibrary(roots, libraryPath);
+  if (arranged.length !== roots.length || arranged.some((root, position) => root !== roots[position])) {
+    await applyRoots(arranged);
+  } else if (previousLibrary !== libraryPath) {
+    await persistConfig();
+  }
+}
+
+async function addAutomaticImportRoots() {
+  const importRoot = path.join(app.getPath('documents'), APP_NAME);
+  let nextRoots = roots;
+  for (const folderName of [EASYWORSHIP_IMPORT_FOLDER_NAME, PRESENTATION_IMPORT_FOLDER_NAME]) {
+    const candidate = path.join(importRoot, folderName);
+    if (index.rootForPath(candidate) || !await pathIsDirectory(candidate)) continue;
+    try {
+      const realRoot = await fs.realpath(candidate);
+      if (index.rootForPath(realRoot)) continue;
+      const scan = await index.scan(realRoot);
+      if (scan.error || scan.files.length === 0) continue;
+      const retained = nextRoots.filter((entry) => !isKeyWithin(toPathKey(entry), toPathKey(realRoot)));
+      if (countUserRoots(retained, libraryPath) >= FILE_NAVIGATOR_LIMITS.maxRoots) continue;
+      nextRoots = [...retained, realRoot];
+    } catch { }
+  }
+  if (nextRoots !== roots) await applyRoots(nextRoots);
+}
+
+// --- Startup --------------------------------------------------------------------------------
+
+async function load() {
+  const startedAt = performance.now();
+  await loadConfig();
+  index.setRoots(roots);
+  await index.hydrate(await openFileNavigatorStore(getDatabasePath()));
+  console.log(`[FileNavigator] ${index.size} songs ready in ${Math.round(performance.now() - startedAt)} ms`);
+}
+
+/** Bring the saved index into memory. Reads only LyricDisplay's own data, never the lyric folders. */
+export function loadFileNavigator() {
+  loadPromise ??= load().then(() => {
+    void index.warmContent();
+  }).catch((error) => {
+    loadPromise = null;
+    throw error;
+  });
+  return loadPromise;
+}
+
+/** The song library exists and is one of the indexed folders. */
+async function ensureLibraryReady() {
+  await loadFileNavigator();
+  libraryPromise ??= withRootMutationLock(ensureSongLibraryRoot).catch((error) => {
+    libraryPromise = null;
+    throw error;
+  });
+  await libraryPromise;
+}
+
+/** Check the indexed folders against the disk and start watching them. Runs once per session. */
+export function activateFileNavigator() {
+  activatePromise ??= (async () => {
+    await ensureLibraryReady();
+    await requestSync(roots);
+    await withRootMutationLock(addAutomaticImportRoots);
+    await requestSync(roots.filter((rootPath) => !syncedRoots.has(toPathKey(rootPath))));
+  })().catch((error) => {
+    activatePromise = null;
+    console.warn('[FileNavigator] Could not check the lyric folders:', error?.message || error);
+  });
+  return activatePromise;
+}
+
+// --- Sync -----------------------------------------------------------------------------------
+
+const queuedRoots = new Set();
+const syncedRoots = new Set();
+const rootChecks = new Map();
+let syncPromise = null;
+
+/** At most one check per folder, because a dead network path can hold a system thread for a while. */
+function checkRoot(rootPath) {
+  const key = toPathKey(rootPath);
+  if (!rootChecks.has(key)) {
+    rootChecks.set(key, pathIsDirectory(rootPath).finally(() => rootChecks.delete(key)));
+  }
+  return rootChecks.get(key);
+}
+
+async function syncRoot(rootPath) {
+  const check = checkRoot(rootPath);
+  const available = await withTimeout(check, ROOT_CHECK_TIMEOUT_MS, null);
+  if (!available) {
+    stopWatching(toPathKey(rootPath));
+    index.setRootAvailable(rootPath, false);
+    if (available === null) {
+      void check.then((isDirectory) => { if (isDirectory) void requestSync([rootPath]); });
     }
     return;
   }
 
-  roots = [];
-  await persistConfig();
-}
-
-async function openDatabase() {
+  // Watching starts first so nothing that changes during the scan is missed.
+  startWatching(rootPath);
+  const endActivity = index.isRootIndexed(rootPath) ? null : beginActivity();
   try {
-    const imported = await import('better-sqlite3');
-    const Database = imported.default || imported;
-    database = new Database(getDatabasePath());
-    database.pragma('journal_mode = WAL');
-    database.pragma('synchronous = NORMAL');
-    database.exec(`
-      CREATE TABLE IF NOT EXISTS navigator_files (
-        filePath TEXT PRIMARY KEY,
-        rootPath TEXT NOT NULL,
-        fileName TEXT NOT NULL,
-        fileType TEXT NOT NULL,
-        relativePath TEXT NOT NULL,
-        parentPath TEXT NOT NULL,
-        size INTEGER NOT NULL,
-        modifiedMs REAL NOT NULL,
-        contentText TEXT NOT NULL DEFAULT ''
-      )
-    `);
-  } catch (error) {
-    database = null;
-    console.warn('[FileNavigator] Persistent index unavailable; using memory:', error?.message || error);
-  }
-}
-
-function hydrateRecord(record) {
-  return prepareNavigatorSearchRecord({
-    filePath: record.filePath,
-    rootPath: record.rootPath,
-    fileName: record.fileName,
-    fileType: record.fileType,
-    relativePath: record.relativePath,
-    parentPath: record.parentPath,
-    size: Number(record.size) || 0,
-    modifiedMs: Number(record.modifiedMs) || 0,
-    contentText: record.contentText || '',
-  });
-}
-
-function loadCachedRecords() {
-  if (!database || roots.length === 0) return;
-  try {
-    const budget = createContentBudget();
-    const nextRecords = new Map();
-    for (const cached of database.prepare('SELECT * FROM navigator_files').iterate()) {
-      const sourceRoot = rootForPath(cached.filePath);
-      if (!sourceRoot) continue;
-      const contentBytes = cached.contentText
-        ? Buffer.byteLength(cached.contentText, 'utf8')
-        : 0;
-      const boundedRecord = contentBytes > 0 && !reserveContentBytes(budget, sourceRoot, contentBytes)
-        ? { ...cached, contentText: '' }
-        : cached;
-      nextRecords.set(normalizeComparisonPath(cached.filePath), hydrateRecord(boundedRecord));
+    const result = await index.reconcile(rootPath);
+    syncedRoots.add(toPathKey(rootPath));
+    const endContentActivity = result.pendingContent >= VISIBLE_CONTENT_READS ? beginActivity() : null;
+    try {
+      await result.contentDone;
+    } finally {
+      endContentActivity?.();
     }
-    records = nextRecords;
-    status = {
-      ...status,
-      indexedFiles: records.size,
-      contentTruncated: budget.truncated,
-    };
-  } catch (error) {
-    console.warn('[FileNavigator] Could not load persistent index:', error?.message || error);
+  } finally {
+    endActivity?.();
   }
 }
 
-function persistRecords(nextRecords) {
-  if (!database) return;
-  const insert = database.prepare(`
-    INSERT INTO navigator_files (
-      filePath, rootPath, fileName, fileType, relativePath, parentPath, size, modifiedMs, contentText
-    ) VALUES (
-      @filePath, @rootPath, @fileName, @fileType, @relativePath, @parentPath, @size, @modifiedMs, @contentText
-    )
-  `);
-  const replaceAll = database.transaction((items) => {
-    database.prepare('DELETE FROM navigator_files').run();
-    for (const item of items) insert.run(item);
-  });
-
-  try {
-    replaceAll([...nextRecords.values()].map((record) => ({
-      filePath: record.filePath,
-      rootPath: record.rootPath,
-      fileName: record.fileName,
-      fileType: record.fileType,
-      relativePath: record.relativePath,
-      parentPath: record.parentPath,
-      size: record.size,
-      modifiedMs: record.modifiedMs,
-      contentText: record.contentText || '',
-    })));
-  } catch (error) {
-    console.warn('[FileNavigator] Could not persist index:', error?.message || error);
-  }
-}
-
-function persistSingleRecord(record) {
-  if (!database) return;
-  try {
-    database.prepare(`
-      INSERT INTO navigator_files (
-        filePath, rootPath, fileName, fileType, relativePath, parentPath, size, modifiedMs, contentText
-      ) VALUES (
-        @filePath, @rootPath, @fileName, @fileType, @relativePath, @parentPath, @size, @modifiedMs, @contentText
-      )
-      ON CONFLICT(filePath) DO UPDATE SET
-        rootPath = excluded.rootPath,
-        fileName = excluded.fileName,
-        fileType = excluded.fileType,
-        relativePath = excluded.relativePath,
-        parentPath = excluded.parentPath,
-        size = excluded.size,
-        modifiedMs = excluded.modifiedMs,
-        contentText = excluded.contentText
-    `).run({
-      filePath: record.filePath,
-      rootPath: record.rootPath,
-      fileName: record.fileName,
-      fileType: record.fileType,
-      relativePath: record.relativePath,
-      parentPath: record.parentPath,
-      size: record.size,
-      modifiedMs: record.modifiedMs,
-      contentText: record.contentText || '',
-    });
-  } catch (error) {
-    console.warn('[FileNavigator] Could not update persistent index:', error?.message || error);
-  }
-}
-
-async function collectCandidates(sourceRoots, { fileLimit = MAX_INDEX_FILES } = {}) {
-  const candidates = [];
-  const directories = [];
-  let truncated = false;
-
-  for (const rootPath of sourceRoots) {
-    const queue = [rootPath];
-    let queueIndex = 0;
-    while (queueIndex < queue.length && !truncated) {
-      const directoryPath = queue[queueIndex];
-      queueIndex += 1;
-      let entries;
+/** Compare folders with the disk, one at a time. Silent unless something is different. */
+function requestSync(rootPaths) {
+  for (const rootPath of rootPaths) queuedRoots.add(rootPath);
+  syncPromise ??= (async () => {
+    await null; // Let the promise be stored before the queue can run dry.
+    while (queuedRoots.size > 0 && !closed) {
+      const [rootPath] = queuedRoots;
+      queuedRoots.delete(rootPath);
+      if (!roots.includes(rootPath)) continue;
       try {
-        entries = await fs.readdir(directoryPath, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      directories.push(directoryPath);
-
-      for (const entry of entries) {
-        if (entry.isSymbolicLink()) continue;
-        const entryPath = path.join(directoryPath, entry.name);
-        if (entry.isDirectory()) {
-          if (!IGNORED_DIRECTORIES.has(entry.name.toLowerCase())) queue.push(entryPath);
-          continue;
-        }
-        if (!entry.isFile() || !isSupportedLyricsImportFile(entry.name)) continue;
-        candidates.push({ filePath: entryPath, rootPath });
-        if (candidates.length >= fileLimit) {
-          truncated = true;
-          break;
-        }
+        await syncRoot(rootPath);
+      } catch (error) {
+        console.warn('[FileNavigator] Could not check a lyric folder:', error?.message || error);
       }
     }
-    if (truncated) break;
-  }
-
-  return { candidates, directories, truncated };
+    syncPromise = null;
+  })();
+  return syncPromise;
 }
 
-async function createRecord(
-  candidate,
-  previousRecord = null,
-  contentByteLimit = MAX_INDEX_TEXT_BYTES,
-  contentBudget = null
-) {
-  const fileStat = candidate.stat || await fs.stat(candidate.filePath);
-  if (!fileStat.isFile()) return null;
-  const format = getLyricImportFormatForName(candidate.filePath);
-  if (!format) return null;
-
-  if (
-    previousRecord
-    && previousRecord.size === fileStat.size
-    && previousRecord.modifiedMs === fileStat.mtimeMs
-    && previousRecord.rootPath === candidate.rootPath
-  ) {
-    const previousContentBytes = previousRecord.contentText
-      ? Buffer.byteLength(previousRecord.contentText, 'utf8')
-      : 0;
-    if (previousContentBytes === 0 || reserveContentBytes(
-      contentBudget,
-      candidate.rootPath,
-      previousContentBytes
-    )) {
-      return previousRecord;
-    }
-    return hydrateRecord({ ...previousRecord, contentText: '' });
+/** Notice drives that were connected or removed since the navigator was last opened. */
+function checkRootsInBackground() {
+  void activateFileNavigator();
+  for (const rootPath of roots) {
+    const key = toPathKey(rootPath);
+    if (!syncedRoots.has(key) && index.isRootAvailable(rootPath)) continue;
+    void checkRoot(rootPath).then((available) => {
+      if (closed || !roots.includes(rootPath)) return;
+      if (!available) {
+        stopWatching(key);
+        index.setRootAvailable(rootPath, false);
+      } else if (!index.isRootAvailable(rootPath) || !watchers.has(key)) {
+        void requestSync([rootPath]);
+      }
+    });
   }
+}
 
-  let contentText = '';
-  if (
-    hasNavigatorTextContent(format.fileType)
-    && fileStat.size <= contentByteLimit
-    && reserveContentBytes(contentBudget, candidate.rootPath, fileStat.size)
-  ) {
-    try { contentText = await fs.readFile(candidate.filePath, 'utf8'); } catch { }
-  }
+// --- Watching -------------------------------------------------------------------------------
 
-  return hydrateRecord({
-    filePath: candidate.filePath,
-    rootPath: candidate.rootPath,
-    fileName: path.basename(candidate.filePath),
-    fileType: format.fileType,
-    relativePath: path.relative(candidate.rootPath, candidate.filePath),
-    parentPath: path.dirname(candidate.filePath),
-    size: fileStat.size,
-    modifiedMs: fileStat.mtimeMs,
-    contentText,
+const watchers = new Map();
+const changedPaths = new Set();
+const overflowedRoots = new Set();
+let watchTimer = null;
+let watchDeadline = 0;
+let pathUpdateTail = Promise.resolve();
+
+function applyChangedPaths(paths) {
+  const update = pathUpdateTail.then(() => index.applyPaths(paths));
+  pathUpdateTail = update.catch((error) => {
+    console.warn('[FileNavigator] Could not update changed songs:', error?.message || error);
   });
+  return update;
 }
 
-async function statCandidates(candidates) {
-  return mapWithConcurrency(candidates, 16, async (candidate) => {
-    const fileStat = await fs.stat(candidate.filePath);
-    return fileStat.isFile() ? { ...candidate, stat: fileStat } : null;
-  }).then((items) => items.filter(Boolean));
+function scheduleWatchedChanges() {
+  const now = Date.now();
+  if (watchTimer) clearTimeout(watchTimer);
+  else watchDeadline = now + WATCH_MAX_WAIT_MS;
+  watchTimer = setTimeout(() => {
+    watchTimer = null;
+    const paths = [...changedPaths];
+    changedPaths.clear();
+    const overflowed = [...overflowedRoots];
+    overflowedRoots.clear();
+    if (paths.length > 0) void applyChangedPaths(paths);
+    if (overflowed.length > 0) void requestSync(overflowed);
+  }, Math.max(0, Math.min(WATCH_SETTLE_MS, watchDeadline - now)));
+  watchTimer.unref?.();
 }
 
-async function inspectRootLimits(rootPath) {
-  const { candidates, truncated } = await collectCandidates([rootPath], {
-    fileLimit: FILE_NAVIGATOR_LIMITS.maxFilesPerRoot + 1,
-  });
-  if (truncated || candidates.length > FILE_NAVIGATOR_LIMITS.maxFilesPerRoot) {
-    return {
-      fileCount: candidates.length,
-      sourceBytes: 0,
-      error: getFileNavigatorRootLimitError({ fileCount: candidates.length }),
-    };
+function handleWatchEvent(rootPath, watchedPath, eventType, fileName) {
+  if (!fileName) {
+    // The system dropped events because too much changed at once.
+    overflowedRoots.add(rootPath);
+    scheduleWatchedChanges();
+    return;
   }
-
-  const measured = await statCandidates(candidates);
-  const sourceBytes = measured.reduce((total, candidate) => total + candidate.stat.size, 0);
-  return {
-    fileCount: measured.length,
-    sourceBytes,
-    error: getFileNavigatorRootLimitError({
-      fileCount: measured.length,
-      sourceBytes,
-    }),
-  };
+  const changedPath = path.join(watchedPath, String(fileName));
+  // Opening files, antivirus scans, and cloud sync all "change" folders and unrelated files.
+  if (eventType === 'change' && !isSupportedLyricsImportFile(changedPath)) return;
+  changedPaths.add(changedPath);
+  scheduleWatchedChanges();
 }
 
-async function mapWithConcurrency(items, concurrency, mapper) {
-  const output = new Array(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(concurrency, Math.max(1, items.length)) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      try { output[index] = await mapper(items[index], index); } catch { output[index] = null; }
-    }
-  });
-  await Promise.all(workers);
-  return output;
-}
-
-function closeWatchers() {
-  for (const watcher of watchers) {
+function stopWatching(rootKey) {
+  for (const watcher of watchers.get(rootKey) || []) {
     try { watcher.close(); } catch { }
   }
-  watchers = [];
+  watchers.delete(rootKey);
 }
 
-function scheduleWatchedRebuild() {
-  if (watcherTimer) clearTimeout(watcherTimer);
-  watcherTimer = setTimeout(() => {
-    watcherTimer = null;
-    void queueRebuild();
-  }, 450);
-}
-
-function watchDirectories(sourceRoots, directories) {
-  closeWatchers();
-  const recursiveSupported = ['win32', 'darwin', 'linux'].includes(process.platform);
-  const recursivelyWatchedRoots = new Set();
-
-  if (recursiveSupported) {
-    for (const target of sourceRoots) {
-      try {
-        const watcher = watchFileSystem(target, { recursive: true }, scheduleWatchedRebuild);
-        watcher.on('error', () => { });
-        watcher.unref?.();
-        watchers.push(watcher);
-        recursivelyWatchedRoots.add(normalizeComparisonPath(target));
-      } catch { }
-    }
-  }
-
-  const fallbackTargets = directories
-    .filter((directoryPath) => ![...recursivelyWatchedRoots].some((rootPath) => (
-      isWithinPath(normalizeComparisonPath(directoryPath), rootPath)
-    )))
-    .slice(0, MAX_FALLBACK_WATCHERS);
-  for (const target of fallbackTargets) {
-    try {
-      const watcher = watchFileSystem(target, { recursive: false }, scheduleWatchedRebuild);
-      watcher.on('error', () => { });
-      watcher.unref?.();
-      watchers.push(watcher);
-    } catch { }
-  }
-}
-
-async function performRebuild() {
-  const generation = ++rebuildGeneration;
-  const sourceRoots = roots.slice();
-  beginIndexingActivity();
-  if (indexingHoldCount > 0) indexingHoldHadRebuild = true;
+function startWatching(rootPath) {
+  const key = toPathKey(rootPath);
+  if (closed || watchers.has(key)) return;
+  const active = [];
+  const watchPath = (watchedPath, recursive) => {
+    const watcher = watchFileSystem(watchedPath, { recursive }, (eventType, fileName) => {
+      handleWatchEvent(rootPath, watchedPath, eventType, fileName);
+    });
+    // Usually the drive was removed. The next time the navigator opens, the folder is checked again.
+    watcher.on('error', () => {
+      stopWatching(key);
+      void checkRoot(rootPath).then((available) => {
+        if (!available && !closed) index.setRootAvailable(rootPath, false);
+      });
+    });
+    watcher.unref?.();
+    active.push(watcher);
+  };
 
   try {
-    const availableRoots = [];
-    for (const rootPath of sourceRoots) {
-      if (await pathIsDirectory(rootPath)) availableRoots.push(rootPath);
+    watchPath(rootPath, true);
+  } catch {
+    for (const folderPath of [rootPath, ...index.getFolderPaths(rootPath)].slice(0, MAX_FALLBACK_WATCHERS)) {
+      try { watchPath(folderPath, false); } catch { }
     }
-    const { candidates, directories, truncated: fileLimitReached } = await collectCandidates(availableRoots);
-    const measuredCandidates = await statCandidates(candidates);
-    const rootTotals = new Map(availableRoots.map((rootPath) => [
-      normalizeComparisonPath(rootPath),
-      { fileCount: 0, sourceBytes: 0 },
-    ]));
-    for (const candidate of measuredCandidates) {
-      const key = normalizeComparisonPath(candidate.rootPath);
-      const total = rootTotals.get(key) || { fileCount: 0, sourceBytes: 0 };
-      total.fileCount += 1;
-      total.sourceBytes += candidate.stat.size;
-      rootTotals.set(key, total);
-    }
-
-    const nextRootIssues = new Map();
-    for (const rootPath of availableRoots) {
-      const total = rootTotals.get(normalizeComparisonPath(rootPath));
-      const limitError = getFileNavigatorRootLimitError(total);
-      if (limitError) nextRootIssues.set(normalizeComparisonPath(rootPath), limitError);
-    }
-    rootIssues = nextRootIssues;
-    const eligibleCandidates = measuredCandidates.filter((candidate) => (
-      !rootIssues.has(normalizeComparisonPath(candidate.rootPath))
-    ));
-    const previous = records;
-    const contentByteLimit = Math.min(MAX_INDEX_TEXT_BYTES, await getActiveLyricImportByteLimit());
-    const contentBudget = createContentBudget(availableRoots);
-    const nextItems = await mapWithConcurrency(eligibleCandidates, 16, async (candidate, index) => {
-      if (generation !== rebuildGeneration) return null;
-      const previousRecord = previous.get(normalizeComparisonPath(candidate.filePath));
-      const next = await createRecord(candidate, previousRecord, contentByteLimit, contentBudget);
-      if ((index + 1) % 250 === 0) {
-        status = { ...status, scannedFiles: index + 1 };
-        broadcast();
-      }
-      return next;
-    });
-    if (generation !== rebuildGeneration) return;
-
-    const nextRecords = new Map(nextItems
-      .filter(Boolean)
-      .map((record) => [normalizeComparisonPath(record.filePath), record]));
-    records = nextRecords;
-    persistRecords(nextRecords);
-    watchDirectories(availableRoots, directories);
-    status = {
-      scanning: rebuildRequested || indexingHoldCount > 0,
-      scanId: status.scanId,
-      indexedFiles: records.size,
-      scannedFiles: measuredCandidates.length,
-      truncated: fileLimitReached || rootIssues.size > 0,
-      contentTruncated: contentBudget.truncated,
-      limitedRoots: [...rootIssues.keys()],
-      lastIndexedAt: Date.now(),
-      error: null,
-    };
-  } catch (error) {
-    status = {
-      ...status,
-      scanning: rebuildRequested || indexingHoldCount > 0,
-      error: error?.message || 'Could not index lyric folders',
-    };
   }
-  // A queued pass is part of the same indexing transaction. Do not announce a
-  // false completion between passes or renderers will briefly expose stale data.
-  if (!rebuildRequested && indexingHoldCount === 0) broadcast();
+  if (active.length > 0) watchers.set(key, active);
 }
 
-async function queueRebuild() {
-  if (rebuildPromise) {
-    rebuildRequested = true;
-    return rebuildPromise;
-  }
-  rebuildPromise = (async () => {
-    do {
-      rebuildRequested = false;
-      await performRebuild();
-    } while (rebuildRequested);
-  })().finally(() => {
-    rebuildPromise = null;
-  });
-  return rebuildPromise;
-}
+// --- State ----------------------------------------------------------------------------------
 
-async function initialize() {
-  await loadConfig();
-  await ensureSongLibraryRoot();
-  await addAutomaticImportRoots();
-  await openDatabase();
-  loadCachedRecords();
-  void queueRebuild();
-}
-
-async function ensureInitialized() {
-  if (!initializedPromise) initializedPromise = initialize();
-  await initializedPromise;
-}
-
-function publicRecord(record, { query = '', matchedField = null } = {}) {
-  return {
-    kind: 'file',
-    filePath: record.filePath,
-    rootPath: record.rootPath,
-    fileName: record.fileName,
-    fileType: record.fileType,
-    relativePath: record.relativePath,
-    parentPath: record.parentPath,
-    size: record.size,
-    modifiedMs: record.modifiedMs,
-    previewAvailable: hasNavigatorTextContent(record.fileType),
-    matchedField,
-    matchSnippet: matchedField === 'content'
-      ? createNavigatorMatchSnippet(record.contentText, query, record.fileType)
-      : '',
-  };
-}
-
-async function describeRoots() {
-  return Promise.all(roots.map(async (rootPath) => {
-    const issue = rootIssues.get(normalizeComparisonPath(rootPath)) || null;
+function describeRoots() {
+  return roots.map((rootPath) => {
+    const issue = index.getRootIssue(rootPath);
     const library = isLibraryRoot(rootPath);
     return {
       path: rootPath,
       name: library ? 'Library' : (path.basename(rootPath) || rootPath),
       library,
-      available: await pathIsDirectory(rootPath),
+      available: index.isRootAvailable(rootPath),
       indexable: !issue,
       issue,
     };
-  }));
+  });
 }
 
-async function recentEntries() {
+const recentChecks = new Map();
+
+/** Files opened from outside the indexed folders. Slow drives answer later, through an update. */
+function checkRecentFile(filePath) {
+  const key = toPathKey(filePath);
+  const known = recentChecks.get(key) || {};
+  if (!known.pending) {
+    known.pending = fs.stat(filePath)
+      .then((fileStat) => (fileStat.isFile() ? { size: fileStat.size, modifiedMs: fileStat.mtimeMs } : null))
+      .catch(() => null)
+      .then((details) => {
+        const late = known.reported !== undefined && Boolean(known.reported) !== Boolean(details);
+        known.details = details;
+        known.pending = null;
+        known.reported = undefined;
+        if (late) announceChange();
+        return details;
+      });
+    recentChecks.set(key, known);
+  }
+  return withTimeout(known.pending, RECENT_CHECK_TIMEOUT_MS, undefined).then((details) => {
+    if (details !== undefined) return details;
+    known.reported = known.details === undefined ? { size: 0, modifiedMs: 0 } : known.details;
+    return known.reported;
+  });
+}
+
+async function describeRecents() {
   const recentPaths = await getRecents();
-  return Promise.all(recentPaths.map(async (filePath) => {
+  const entries = await Promise.all(recentPaths.map(async (filePath) => {
     const normalized = normalizeLyricPath(filePath);
-    const cached = normalized ? records.get(normalizeComparisonPath(normalized)) : null;
-    if (cached) return { ...publicRecord(cached), recent: true };
     const format = normalized ? getLyricImportFormatForName(normalized) : null;
-    if (!normalized || !format) return null;
-    try {
-      const fileStat = await fs.stat(normalized);
-      if (!fileStat.isFile()) throw new Error('not a file');
-      return {
-        kind: 'file',
-        filePath: normalized,
-        rootPath: rootForPath(normalized),
-        fileName: path.basename(normalized),
-        fileType: format.fileType,
-        relativePath: rootForPath(normalized)
-          ? path.relative(rootForPath(normalized), normalized)
-          : normalized,
-        parentPath: path.dirname(normalized),
-        size: fileStat.size,
-        modifiedMs: fileStat.mtimeMs,
-        previewAvailable: hasNavigatorTextContent(format.fileType),
-        recent: true,
-        missing: false,
-      };
-    } catch {
-      return {
-        kind: 'file',
-        filePath: normalized,
-        rootPath: null,
-        fileName: path.basename(normalized),
-        fileType: format.fileType,
-        relativePath: normalized,
-        parentPath: path.dirname(normalized),
-        size: 0,
-        modifiedMs: 0,
-        previewAvailable: false,
-        recent: true,
-        missing: true,
-      };
-    }
-  })).then((items) => items.filter(Boolean));
+    if (!format) return null;
+    const indexed = index.getFile(normalized);
+    if (indexed) return { ...indexed, recent: true };
+
+    const rootPath = index.rootForPath(normalized);
+    const details = await checkRecentFile(normalized);
+    return {
+      kind: 'file',
+      filePath: normalized,
+      rootPath: details ? rootPath : null,
+      fileName: path.basename(normalized),
+      fileType: format.fileType,
+      relativePath: details && rootPath ? path.relative(rootPath, normalized) : normalized,
+      parentPath: path.dirname(normalized),
+      size: details?.size || 0,
+      modifiedMs: details?.modifiedMs || 0,
+      previewAvailable: Boolean(details) && hasNavigatorTextContent(format.fileType),
+      recent: true,
+      missing: !details,
+    };
+  }));
+  return entries.filter(Boolean);
 }
 
-export async function getFileNavigatorState() {
-  await ensureInitialized();
+/**
+ * @param {{ prefetch?: boolean }} [options] A prefetch only reads what is already in memory;
+ * otherwise the folders are also checked in the background.
+ */
+export async function getFileNavigatorState({ prefetch = false } = {}) {
+  await loadFileNavigator();
+  if (!prefetch) {
+    checkRootsInBackground();
+    if (roots.length === 0) await ensureLibraryReady();
+  }
   return {
-    roots: await describeRoots(),
-    recents: await recentEntries(),
-    status: { ...status, indexedFiles: records.size },
+    recents: await describeRecents(),
+    roots: describeRoots(),
+    status: getStatus(),
     limits: { ...FILE_NAVIGATOR_LIMITS },
   };
 }
 
 export async function getFileNavigatorSaveDestinations(preferredDirectory = null) {
-  await ensureInitialized();
+  await ensureLibraryReady();
   const destinations = [];
   const seen = new Set();
 
   if (preferredDirectory) {
     try {
       const preferred = await resolveDirectoryWithinRoots(preferredDirectory);
-      const key = normalizeComparisonPath(preferred.directoryPath);
-      seen.add(key);
+      seen.add(toPathKey(preferred.directoryPath));
       destinations.push({
         path: preferred.directoryPath,
         name: path.basename(preferred.directoryPath) || preferred.directoryPath,
@@ -844,8 +555,8 @@ export async function getFileNavigatorSaveDestinations(preferredDirectory = null
     } catch { }
   }
 
-  for (const root of await describeRoots()) {
-    const key = normalizeComparisonPath(root.path);
+  for (const root of describeRoots()) {
+    const key = toPathKey(root.path);
     if (seen.has(key)) continue;
     seen.add(key);
     destinations.push({
@@ -858,136 +569,112 @@ export async function getFileNavigatorSaveDestinations(preferredDirectory = null
   return destinations;
 }
 
+// --- Changing folders -----------------------------------------------------------------------
+
 async function addFileNavigatorRootsUnlocked(rootPaths) {
   const allRequested = (Array.isArray(rootPaths) ? rootPaths : [rootPaths])
     .filter((entry) => typeof entry === 'string' && entry.trim());
   if (allRequested.length === 0) throw new Error('No folders were selected');
   const requestProcessingLimit = FILE_NAVIGATOR_LIMITS.maxRoots * 2;
-  const requested = allRequested.slice(0, requestProcessingLimit);
 
-  const skipped = allRequested.slice(requestProcessingLimit).map((selectedPath) => ({
-    path: selectedPath,
-    name: path.basename(selectedPath) || selectedPath,
-    reason: `Only ${requestProcessingLimit} folders can be evaluated at once.`,
-  }));
-  const resolvedSelections = [];
-  const resolvedKeys = new Set();
-
-  try {
-    for (const selectedPath of requested) {
-      const normalized = normalizeLyricPath(selectedPath);
-      if (!normalized || !await pathIsDirectory(normalized)) {
-        skipped.push({
-          path: selectedPath,
-          name: path.basename(selectedPath) || selectedPath,
-          reason: 'Folder is not available.',
-        });
-        continue;
-      }
-      try {
-        const realRoot = await fs.realpath(normalized);
-        const key = normalizeComparisonPath(realRoot);
-        if (resolvedKeys.has(key)) continue;
-        resolvedKeys.add(key);
-        resolvedSelections.push({ path: realRoot, key });
-      } catch {
-        skipped.push({
-          path: selectedPath,
-          name: path.basename(selectedPath) || selectedPath,
-          reason: 'Folder could not be accessed.',
-        });
-      }
-    }
-
-    // Parents are evaluated first so selecting both a parent and one of its
-    // children produces one focused source regardless of picker ordering.
-    resolvedSelections.sort((a, b) => (
-      a.path.length - b.path.length || naturalCollator.compare(a.path, b.path)
-    ));
-
-    let nextRoots = roots.slice();
-    const addedPaths = [];
-    for (const selection of resolvedSelections) {
-      const coveredBy = nextRoots.find((entry) => (
-        isWithinPath(selection.key, normalizeComparisonPath(entry))
-      ));
-      if (coveredBy) {
-        skipped.push({
-          path: selection.path,
-          name: path.basename(selection.path) || selection.path,
-          reason: normalizeComparisonPath(coveredBy) === selection.key
-            ? 'Folder is already indexed.'
-            : 'Folder is already covered by an indexed parent folder.',
-        });
-        continue;
-      }
-
-      const retainedRoots = nextRoots.filter((entry) => (
-        !isWithinPath(normalizeComparisonPath(entry), selection.key)
-      ));
-      if (countUserRoots(retainedRoots, libraryPath) >= FILE_NAVIGATOR_LIMITS.maxRoots) {
-        skipped.push({
-          path: selection.path,
-          name: path.basename(selection.path) || selection.path,
-          reason: `The ${FILE_NAVIGATOR_LIMITS.maxRoots}-folder indexing limit was reached.`,
-        });
-        continue;
-      }
-
-      const inspection = await inspectRootLimits(selection.path);
-      if (inspection.error) {
-        skipped.push({
-          path: selection.path,
-          name: path.basename(selection.path) || selection.path,
-          reason: inspection.error,
-        });
-        continue;
-      }
-
-      nextRoots = [...retainedRoots, selection.path];
-      addedPaths.push(selection.path);
-    }
-
-    if (addedPaths.length > 0) {
-      roots = arrangeRootsWithLibrary(nextRoots, libraryPath);
-      for (const addedPath of addedPaths) {
-        rootIssues.delete(normalizeComparisonPath(addedPath));
-      }
-      await persistConfig();
-      await queueRebuild();
-    } else if (rebuildPromise) {
-      await rebuildPromise;
-    }
-
-    return {
-      selection: {
-        requestedCount: allRequested.length,
-        addedCount: addedPaths.length,
-        addedPaths,
-        skipped,
-      },
-    };
-  } catch (error) {
-    throw error;
+  const skipped = [];
+  const skip = (skippedPath, reason) => skipped.push({
+    path: skippedPath,
+    name: path.basename(skippedPath) || skippedPath,
+    reason,
+  });
+  for (const selectedPath of allRequested.slice(requestProcessingLimit)) {
+    skip(selectedPath, `Only ${requestProcessingLimit} folders can be evaluated at once.`);
   }
+
+  const selections = [];
+  const selectedKeys = new Set();
+  for (const selectedPath of allRequested.slice(0, requestProcessingLimit)) {
+    const normalized = normalizeLyricPath(selectedPath);
+    if (!normalized || !await pathIsDirectory(normalized)) {
+      skip(selectedPath, 'Folder is not available.');
+      continue;
+    }
+    try {
+      const realRoot = await fs.realpath(normalized);
+      const key = toPathKey(realRoot);
+      if (selectedKeys.has(key)) continue;
+      selectedKeys.add(key);
+      selections.push({ path: realRoot, key });
+    } catch {
+      skip(selectedPath, 'Folder could not be accessed.');
+    }
+  }
+
+  // Parents are evaluated first so selecting both a parent and one of its
+  // children produces one focused source regardless of picker ordering.
+  selections.sort((a, b) => a.path.length - b.path.length || naturalCollator.compare(a.path, b.path));
+
+  let nextRoots = roots.slice();
+  const scans = new Map();
+  for (const selection of selections) {
+    const coveredBy = nextRoots.find((entry) => isKeyWithin(selection.key, toPathKey(entry)));
+    if (coveredBy) {
+      skip(selection.path, toPathKey(coveredBy) === selection.key
+        ? 'Folder is already indexed.'
+        : 'Folder is already covered by an indexed parent folder.');
+      continue;
+    }
+    const retainedRoots = nextRoots.filter((entry) => !isKeyWithin(toPathKey(entry), selection.key));
+    if (countUserRoots(retainedRoots, libraryPath) >= FILE_NAVIGATOR_LIMITS.maxRoots) {
+      skip(selection.path, `The ${FILE_NAVIGATOR_LIMITS.maxRoots}-folder indexing limit was reached.`);
+      continue;
+    }
+    const scan = await index.scan(selection.path);
+    if (!scan.available || scan.error) {
+      skip(selection.path, scan.error || 'Folder could not be accessed.');
+      continue;
+    }
+    nextRoots = [...retainedRoots, selection.path];
+    scans.set(selection.path, scan);
+  }
+
+  if (scans.size > 0) {
+    await applyRoots(arrangeRootsWithLibrary(nextRoots, libraryPath));
+    for (const [rootPath, scan] of scans) {
+      if (!roots.includes(rootPath)) continue;
+      startWatching(rootPath);
+      // Songs are listed as soon as this resolves; their lyrics are read behind it.
+      const result = await index.reconcile(rootPath, { scan });
+      syncedRoots.add(toPathKey(rootPath));
+      if (result.pendingContent > 0) void result.contentDone.finally(beginActivity());
+    }
+  }
+
+  return {
+    selection: {
+      requestedCount: allRequested.length,
+      addedCount: scans.size,
+      addedPaths: [...scans.keys()],
+      skipped,
+    },
+  };
 }
 
 export async function addFileNavigatorRoots(rootPaths) {
-  await ensureInitialized();
-  const releaseIndexingHold = acquireIndexingHold();
+  await ensureLibraryReady();
   return withRootMutationLock(async () => {
+    const endActivity = beginActivity();
+    let result;
     try {
-      const result = await addFileNavigatorRootsUnlocked(rootPaths);
-      releaseIndexingHold();
-      return { ...(await getFileNavigatorState()), ...result };
-    } catch (error) {
-      releaseIndexingHold(error);
-      throw error;
+      result = await addFileNavigatorRootsUnlocked(rootPaths);
+    } finally {
+      endActivity();
     }
+    return { ...(await getFileNavigatorState()), ...result };
   });
 }
 
+/** Make sure a folder songs were just imported into is indexed. */
 export async function addFileNavigatorRoot(rootPath) {
+  await ensureLibraryReady();
+  const normalized = normalizeLyricPath(rootPath);
+  if (normalized && index.rootForPath(normalized)) return null;
   return addFileNavigatorRoots([rootPath]);
 }
 
@@ -1000,13 +687,11 @@ export async function createFileNavigatorLyricsFolder() {
   const folderCreated = await ensureNavigatorDirectory(lyricsFolderPath, 'The Lyrics folder');
   const resolvedLyricsFolderPath = await fs.realpath(lyricsFolderPath);
   const result = await addFileNavigatorRoots([resolvedLyricsFolderPath]);
-  const indexedRoot = rootForPath(resolvedLyricsFolderPath);
-  const indexedRootIssue = indexedRoot
-    ? rootIssues.get(normalizeComparisonPath(indexedRoot))
-    : null;
+  const indexedRoot = index.rootForPath(resolvedLyricsFolderPath);
+  const indexedRootIssue = indexedRoot ? index.getRootIssue(indexedRoot) : null;
   if (!indexedRoot || indexedRootIssue) {
     const reason = result.selection?.skipped?.find((entry) => (
-      normalizeComparisonPath(entry.path) === normalizeComparisonPath(resolvedLyricsFolderPath)
+      toPathKey(entry.path) === toPathKey(resolvedLyricsFolderPath)
     ))?.reason || indexedRootIssue;
     throw new Error(folderCreated
       ? `The Lyrics folder was created but could not be indexed. ${reason || 'Add it from Preferences after resolving the folder issue.'}`
@@ -1020,35 +705,31 @@ export async function createFileNavigatorLyricsFolder() {
 }
 
 export async function removeFileNavigatorRoot(rootPath) {
-  await ensureInitialized();
-  const releaseIndexingHold = acquireIndexingHold();
+  await ensureLibraryReady();
   return withRootMutationLock(async () => {
-    try {
-      const normalized = normalizeComparisonPath(normalizeLyricPath(rootPath));
-      if (isLibraryRoot(rootPath)) {
-        throw new Error('The LyricDisplay song library is always indexed and cannot be removed.');
-      }
-      // Removing a folder that contained the library hands indexing back to the library itself.
-      roots = arrangeRootsWithLibrary(
-        roots.filter((entry) => normalizeComparisonPath(entry) !== normalized),
-        libraryPath,
-      );
-      rootIssues.delete(normalized);
-      records = new Map([...records.entries()].filter(([, record]) => rootForPath(record.filePath)));
-      await persistConfig();
-      await queueRebuild();
-      releaseIndexingHold();
-      return getFileNavigatorState();
-    } catch (error) {
-      releaseIndexingHold(error);
-      throw error;
+    if (isLibraryRoot(rootPath)) {
+      throw new Error('The LyricDisplay song library is always indexed and cannot be removed.');
     }
+    const removedKey = toPathKey(normalizeLyricPath(rootPath));
+    // Removing a folder that contained the library hands indexing back to the library itself.
+    const unscanned = await applyRoots(arrangeRootsWithLibrary(
+      roots.filter((entry) => toPathKey(entry) !== removedKey),
+      libraryPath,
+    ));
+    syncedRoots.delete(removedKey);
+    if (unscanned.length > 0) void requestSync(unscanned);
+    return getFileNavigatorState();
   });
 }
 
 export async function rebuildFileNavigatorIndex() {
-  await ensureInitialized();
-  await queueRebuild();
+  await ensureLibraryReady();
+  const endActivity = beginActivity();
+  try {
+    await requestSync(roots);
+  } finally {
+    endActivity();
+  }
   return getFileNavigatorState();
 }
 
@@ -1058,8 +739,8 @@ export async function rebuildFileNavigatorIndex() {
  * .ldsong cannot hold their timestamps.
  */
 export async function convertLibraryTextSongsToLdsong() {
-  await ensureInitialized();
-  if (rebuildPromise) await rebuildPromise.catch(() => { });
+  await ensureLibraryReady();
+  await requestSync(roots);
 
   const [{ getParsingConfig }, { buildLyricsParsingOptions }, { getRememberedLyricsGrouping }] = await Promise.all([
     import('./userPreferences.js'),
@@ -1068,21 +749,26 @@ export async function convertLibraryTextSongsToLdsong() {
   ]);
   const parsingOptions = buildLyricsParsingOptions(getParsingConfig());
   const convertedOn = new Date().toISOString().split('T')[0];
-  const sourcePaths = [...records.values()]
-    .filter((record) => record.fileType === 'txt' && rootForPath(record.filePath))
+  const sourcePaths = index.listFiles()
+    .filter((record) => record.fileType === 'txt')
     .map((record) => record.filePath)
     .sort((a, b) => naturalCollator.compare(a, b));
 
   const summary = { total: sourcePaths.length, converted: 0, skipped: 0, failed: 0, failures: [] };
+  const createdPaths = [];
   for (const sourcePath of sourcePaths) {
     try {
       let groupingPlan = null;
       try {
-        groupingPlan = getRememberedLyricsGrouping(sourcePath, await fs.readFile(sourcePath, 'utf8'));
+        groupingPlan = getRememberedLyricsGrouping(sourcePath, decodeLyricText(await fs.readFile(sourcePath)));
       } catch { }
       const result = await convertTextSongFileToLdsong(sourcePath, { parsingOptions, groupingPlan, convertedOn });
-      if (result.status === 'converted') summary.converted += 1;
-      else summary.skipped += 1;
+      if (result.status === 'converted') {
+        summary.converted += 1;
+        createdPaths.push(result.targetPath);
+      } else {
+        summary.skipped += 1;
+      }
     } catch (error) {
       summary.failed += 1;
       if (summary.failures.length < 20) {
@@ -1091,112 +777,84 @@ export async function convertLibraryTextSongsToLdsong() {
     }
   }
 
-  if (summary.converted > 0) await queueRebuild();
+  if (createdPaths.length > 0) await applyChangedPaths(createdPaths);
   return summary;
 }
 
-export async function searchFileNavigator({ query = '', fileTypes = [], limit = 80 } = {}) {
-  await ensureInitialized();
-  const parsed = parseFileNavigatorQuery(query);
-  const queryHadTypeFilters = parsed.fileTypes.length > 0;
-  const requestedTypes = [...new Set((Array.isArray(fileTypes) ? fileTypes : [])
-    .map((value) => String(value || '').toLowerCase())
-    .filter((value) => ['ldsong', 'txt', 'lrc', 'md', 'rtf', 'docx'].includes(value)))];
-  if (requestedTypes.length > 0) {
-    parsed.fileTypes = parsed.fileTypes.length > 0
-      ? parsed.fileTypes.filter((value) => requestedTypes.includes(value))
-      : requestedTypes;
-  }
-  if (queryHadTypeFilters && requestedTypes.length > 0 && parsed.fileTypes.length === 0) return [];
+// --- Browsing -------------------------------------------------------------------------------
 
-  const scored = [];
-  for (const record of records.values()) {
-    if (!parsed.terms.length) {
-      if (parsed.fileTypes.length > 0 && !parsed.fileTypes.includes(record.fileType)) continue;
-      scored.push({ record, score: 0, matchedField: null });
-    } else {
-      const match = scoreNavigatorSearchRecord(record, parsed);
-      if (!match) continue;
-      scored.push({ record, ...match });
-    }
-  }
-  scored.sort((a, b) => (
-    b.score - a.score
-    || (parsed.terms.length ? b.record.modifiedMs - a.record.modifiedMs : 0)
-    || naturalCollator.compare(a.record.fileName, b.record.fileName)
-  ));
-  const safeLimit = Math.max(1, Math.min(MAX_SEARCH_RESULTS, Number(limit) || 80));
-  return scored.slice(0, safeLimit).map(({ record, matchedField }) => (
-    publicRecord(record, { query, matchedField })
-  ));
+export async function searchFileNavigator(payload) {
+  await loadFileNavigator();
+  return index.search(payload);
 }
 
 async function resolveDirectoryWithinRoots(directoryPath) {
   const normalized = normalizeLyricPath(directoryPath);
   if (!normalized) throw new Error('Invalid folder path');
   const realDirectory = await fs.realpath(normalized);
-  const matchingRoot = rootForPath(realDirectory);
+  const matchingRoot = index.rootForPath(realDirectory);
   if (!matchingRoot) throw new Error('Folder is outside indexed sources');
   const directoryStat = await fs.stat(realDirectory);
   if (!directoryStat.isDirectory()) throw new Error('Path is not a folder');
   return { directoryPath: realDirectory, rootPath: matchingRoot };
 }
 
-export async function browseFileNavigator(directoryPath) {
-  await ensureInitialized();
+/** Read a folder that has not been indexed yet straight from the disk. */
+async function browseUnindexedFolder(directoryPath) {
   const resolved = await resolveDirectoryWithinRoots(directoryPath);
-  const entries = await fs.readdir(resolved.directoryPath, { withFileTypes: true });
-  const items = [];
-  const contentByteLimit = Math.min(MAX_INDEX_TEXT_BYTES, await getActiveLyricImportByteLimit());
+  const listing = await readLyricFolder(resolved.directoryPath);
+  if (!listing) throw new Error('This folder could not be read.');
 
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue;
-    const entryPath = path.join(resolved.directoryPath, entry.name);
-    if (entry.isDirectory()) {
-      if (IGNORED_DIRECTORIES.has(entry.name.toLowerCase())) continue;
-      items.push({
-        kind: 'folder',
-        filePath: entryPath,
-        rootPath: resolved.rootPath,
-        fileName: entry.name,
-        relativePath: path.relative(resolved.rootPath, entryPath),
-        parentPath: resolved.directoryPath,
-      });
-      continue;
-    }
-    if (!entry.isFile() || !isSupportedLyricsImportFile(entry.name)) continue;
-    const cached = records.get(normalizeComparisonPath(entryPath));
-    if (cached) {
-      items.push(publicRecord(cached));
-      continue;
-    }
+  const describe = (entryPath) => ({
+    filePath: entryPath,
+    rootPath: resolved.rootPath,
+    fileName: path.basename(entryPath),
+    relativePath: path.relative(resolved.rootPath, entryPath),
+    parentPath: resolved.directoryPath,
+  });
+  const items = listing.folders.map((folderPath) => ({ kind: 'folder', ...describe(folderPath) }));
+  await forEachConcurrent(listing.files, 8, async (filePath) => {
     try {
-      const metadataOnlyBudget = createContentBudget([resolved.rootPath]);
-      metadataOnlyBudget.remainingTotal = 0;
-      metadataOnlyBudget.remainingByRoot.set(normalizeComparisonPath(resolved.rootPath), 0);
-      const next = await createRecord(
-        { filePath: entryPath, rootPath: resolved.rootPath },
-        null,
-        contentByteLimit,
-        metadataOnlyBudget
-      );
-      if (next) items.push(publicRecord(next));
+      const fileStat = await fs.stat(filePath);
+      const { fileType } = getLyricImportFormatForName(filePath);
+      items.push({
+        kind: 'file',
+        ...describe(filePath),
+        fileType,
+        size: fileStat.size,
+        modifiedMs: fileStat.mtimeMs,
+        previewAvailable: hasNavigatorTextContent(fileType),
+        matchedField: null,
+        matchSnippet: '',
+      });
     } catch { }
-  }
-
-  items.sort((a, b) => (
-    (a.kind === b.kind ? 0 : a.kind === 'folder' ? -1 : 1)
-    || naturalCollator.compare(a.fileName, b.fileName)
-  ));
+  });
 
   return {
     directoryPath: resolved.directoryPath,
     rootPath: resolved.rootPath,
-    parentPath: normalizeComparisonPath(resolved.directoryPath) === normalizeComparisonPath(resolved.rootPath)
+    parentPath: toPathKey(resolved.directoryPath) === toPathKey(resolved.rootPath)
       ? null
       : path.dirname(resolved.directoryPath),
     items,
   };
+}
+
+export async function browseFileNavigator(directoryPath) {
+  await loadFileNavigator();
+  const normalized = normalizeLyricPath(directoryPath);
+  const rootPath = normalized ? index.rootForPath(normalized) : null;
+  if (!rootPath) throw new Error('Folder is outside indexed sources');
+  if (!index.isRootAvailable(rootPath)) {
+    checkRootsInBackground();
+    throw new Error('This folder is not available right now. Reconnect its drive or network location, then try again.');
+  }
+
+  const listing = index.listFolder(normalized);
+  if (!listing) return browseUnindexedFolder(normalized);
+  // Shown from memory; if the disk disagrees, an update follows.
+  void index.refreshFolder(normalized).catch(() => { });
+  return listing;
 }
 
 export async function prepareFileNavigatorSave({
@@ -1205,16 +863,13 @@ export async function prepareFileNavigatorSave({
   extension,
   overwrite = false,
 } = {}) {
-  await ensureInitialized();
+  await ensureLibraryReady();
   const resolved = await resolveDirectoryWithinRoots(directoryPath);
   const validatedName = validateNavigatorSaveName(fileName, extension);
   if (!validatedName.valid) throw new Error(validatedName.error);
 
   const targetPath = path.join(resolved.directoryPath, validatedName.fileName);
-  if (!isWithinPath(
-    normalizeComparisonPath(targetPath),
-    normalizeComparisonPath(resolved.directoryPath)
-  )) {
+  if (!isKeyWithin(toPathKey(targetPath), toPathKey(resolved.directoryPath))) {
     throw new Error('Invalid save destination');
   }
 
@@ -1225,7 +880,7 @@ export async function prepareFileNavigatorSave({
     if (targetStat.isSymbolicLink()) throw new Error('Symbolic-link destinations cannot be replaced');
     if (!targetStat.isFile()) throw new Error('A folder already uses that name');
     const realTarget = await fs.realpath(targetPath);
-    if (!rootForPath(realTarget)) throw new Error('Save destination is outside indexed sources');
+    if (!index.rootForPath(realTarget)) throw new Error('Save destination is outside indexed sources');
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error;
   }
@@ -1253,12 +908,9 @@ async function resolveFileWithinRoots(filePath) {
     throw new Error('Unsupported lyric file');
   }
   const realFilePath = await fs.realpath(normalized);
-  if (!rootForPath(realFilePath)) {
-    const recentPaths = (await getRecents()).map((entry) => normalizeComparisonPath(normalizeLyricPath(entry)));
-    if (
-      !recentPaths.includes(normalizeComparisonPath(normalized))
-      && !recentPaths.includes(normalizeComparisonPath(realFilePath))
-    ) {
+  if (!index.rootForPath(realFilePath)) {
+    const recentKeys = (await getRecents()).map((entry) => toPathKey(normalizeLyricPath(entry)));
+    if (!recentKeys.includes(toPathKey(normalized)) && !recentKeys.includes(toPathKey(realFilePath))) {
       throw new Error('File is outside indexed sources');
     }
   }
@@ -1268,23 +920,26 @@ async function resolveFileWithinRoots(filePath) {
 }
 
 export async function resolveFileNavigatorSelection(filePath) {
-  await ensureInitialized();
+  await loadFileNavigator();
   return resolveFileWithinRoots(filePath);
 }
 
 export async function getFileNavigatorPreview(filePath) {
-  await ensureInitialized();
-  const resolved = await resolveFileWithinRoots(filePath);
-  const format = getLyricImportFormatForName(resolved);
-  if (!format || !hasNavigatorTextContent(format.fileType)) {
-    return { available: false, content: '' };
+  await loadFileNavigator();
+  const normalized = normalizeLyricPath(filePath);
+  let content = normalized ? index.getContent(normalized) : '';
+  const format = normalized ? getLyricImportFormatForName(normalized) : null;
+  if (!content) {
+    const resolved = await resolveFileWithinRoots(filePath);
+    if (!format || !hasNavigatorTextContent(format.fileType)) {
+      return { available: false, content: '' };
+    }
+    const fileStat = await fs.stat(resolved);
+    if (fileStat.size > await getIndexTextByteLimit()) {
+      return { available: false, content: '', reason: 'File is too large to preview' };
+    }
+    content = decodeLyricText(await fs.readFile(resolved));
   }
-  const fileStat = await fs.stat(resolved);
-  if (fileStat.size > Math.min(MAX_INDEX_TEXT_BYTES, await getActiveLyricImportByteLimit())) {
-    return { available: false, content: '', reason: 'File is too large to preview' };
-  }
-  const cached = records.get(normalizeComparisonPath(resolved));
-  const content = cached?.contentText || await fs.readFile(resolved, 'utf8');
   return {
     available: true,
     content: createNavigatorPreview(content, format.fileType),
@@ -1292,54 +947,26 @@ export async function getFileNavigatorPreview(filePath) {
   };
 }
 
+/** Pick up a song LyricDisplay just wrote without waiting for the file system to report it. */
 export async function refreshFileInNavigator(filePath) {
-  if (!initializedPromise) return false;
-  await ensureInitialized();
+  if (!loadPromise) return false;
+  await loadFileNavigator();
   const normalized = normalizeLyricPath(filePath);
-  const sourceRoot = normalized ? rootForPath(normalized) : null;
-  if (!normalized || !sourceRoot || !isSupportedLyricsImportFile(normalized)) return false;
-  if (rootIssues.has(normalizeComparisonPath(sourceRoot))) return false;
-  const key = normalizeComparisonPath(normalized);
+  if (!normalized || !index.rootForPath(normalized) || !isSupportedLyricsImportFile(normalized)) return false;
   try {
-    const contentByteLimit = Math.min(MAX_INDEX_TEXT_BYTES, await getActiveLyricImportByteLimit());
-    const contentBudget = createContentBudget();
-    for (const [recordKey, record] of records) {
-      if (recordKey === key || !record.contentText) continue;
-      reserveContentBytes(
-        contentBudget,
-        record.rootPath,
-        Buffer.byteLength(record.contentText, 'utf8')
-      );
-    }
-    const next = await createRecord(
-      { filePath: normalized, rootPath: sourceRoot },
-      null,
-      contentByteLimit,
-      contentBudget
-    );
-    if (!next) return false;
-    records.set(key, next);
-    persistSingleRecord(next);
-    status = {
-      ...status,
-      indexedFiles: records.size,
-      contentTruncated: contentBudget.truncated,
-    };
-    broadcast({ changedFilePath: normalized });
-    return true;
+    await applyChangedPaths([normalized]);
   } catch {
-    records.delete(key);
-    try { database?.prepare('DELETE FROM navigator_files WHERE filePath = ?').run(normalized); } catch { }
-    status = { ...status, indexedFiles: records.size };
-    broadcast({ changedFilePath: normalized });
     return false;
   }
+  return Boolean(index.getFile(normalized));
 }
 
 export function cleanupFileNavigator() {
-  if (watcherTimer) clearTimeout(watcherTimer);
-  watcherTimer = null;
-  closeWatchers();
-  try { database?.close(); } catch { }
-  database = null;
+  closed = true;
+  if (watchTimer) clearTimeout(watchTimer);
+  if (announceTimer) clearTimeout(announceTimer);
+  watchTimer = null;
+  announceTimer = null;
+  for (const key of [...watchers.keys()]) stopWatching(key);
+  index.close();
 }

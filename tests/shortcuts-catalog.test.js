@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
   getLiveNavigationKeyAction,
+  getOutputTabKeyAction,
   getSectionJumpHotkey,
   isAutoplayKeyboardShortcut,
   SHORTCUTS,
@@ -99,6 +100,30 @@ test('presentation clicker keys drive lyric navigation and blanking', () => {
   assert.equal(getLiveNavigationKeyAction(key('PageDown', { altKey: true })), null);
   assert.equal(getLiveNavigationKeyAction(key('B', { shiftKey: true })), null);
   assert.equal(getLiveNavigationKeyAction(key('x')), null);
+});
+
+test('output tab keys switch outputs and + adds one', () => {
+  assert.equal(getOutputTabKeyAction({ key: '1' }), 'output1');
+  assert.equal(getOutputTabKeyAction({ key: '6' }), 'output6');
+  assert.equal(getOutputTabKeyAction({ key: '0' }), 'stage');
+  assert.equal(getOutputTabKeyAction({ key: '+', shiftKey: true }), 'add');
+  assert.equal(getOutputTabKeyAction({ key: '+', code: 'NumpadAdd' }), 'add');
+  // The same key without Shift, as with zoom.
+  assert.equal(getOutputTabKeyAction({ key: '=' }), 'add');
+
+  // Holding the key must not create one output after another.
+  assert.equal(getOutputTabKeyAction({ key: '+', repeat: true }), null);
+  assert.equal(getOutputTabKeyAction({ key: '+', ctrlKey: true }), null);
+  assert.equal(getOutputTabKeyAction({ key: '1', altKey: true }), null);
+  assert.equal(getOutputTabKeyAction({ key: 'a' }), null);
+  assert.equal(hasEntry('Add an output', '+'), true);
+});
+
+test('output tab keys work before any lyrics are loaded', () => {
+  const hook = readFileSync(new URL('../src/hooks/LyricDisplayApp/useKeyboardShortcuts.js', import.meta.url), 'utf8');
+  const needsLyrics = hook.indexOf('if (!hasLyrics) return;\n\n');
+  const outputKeys = hook.indexOf('getOutputTabKeyAction(event)');
+  assert.ok(outputKeys > 0 && outputKeys < needsLyrics);
 });
 
 test('section jump hotkeys require Shift so typing never cues lyrics', () => {

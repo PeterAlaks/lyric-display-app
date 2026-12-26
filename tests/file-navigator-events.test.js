@@ -2,10 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
+  addNavigatorPicks,
+  collectNavigatorPickFiles,
   getFolderSelectionNotice,
+  getNavigatorPathKey,
+  isNavigatorPathWithin,
   mergeFileNavigatorStatus,
   openFileNavigator,
   saveWithFileNavigator,
+  toggleNavigatorPick,
 } from '../src/utils/fileNavigatorEvents.js';
 
 test('native lyrics folder picker supports selecting a batch of directories', async () => {
@@ -60,39 +65,96 @@ test('multi-folder indexing feedback summarizes complete and partial selections'
   assert.equal(getFolderSelectionNotice({ requestedCount: 1, addedCount: 1 }), null);
 });
 
-test('file navigator ignores intermediate index progress renders', () => {
-  const scanning = { scanning: true, scannedFiles: 0, indexedFiles: 20 };
-  assert.equal(mergeFileNavigatorStatus(scanning, {
+test('file navigator re-renders only for status updates that change something', () => {
+  const status = { scanning: true, revision: 3, indexedFiles: 20 };
+  assert.equal(mergeFileNavigatorStatus(status, { scanning: true, revision: 3 }), status);
+  // Songs can change while a check is still running, and must show up right away.
+  assert.deepEqual(mergeFileNavigatorStatus(status, { scanning: true, revision: 4, indexedFiles: 25 }), {
     scanning: true,
-    scannedFiles: 250,
-    indexedFiles: 20,
-  }), scanning);
-
-  assert.deepEqual(mergeFileNavigatorStatus(scanning, {
-    scanning: false,
-    scannedFiles: 420,
-    indexedFiles: 420,
-  }), {
-    scanning: false,
-    scannedFiles: 420,
-    indexedFiles: 420,
+    revision: 4,
+    indexedFiles: 25,
   });
 });
 
-test('cold folder browsing replaces stale navigator panes with loading feedback', async () => {
-  const source = await readFile(new URL('../src/components/FileNavigatorModal.jsx', import.meta.url), 'utf8');
+test('checking folders in the background never locks the file navigator', async () => {
+  const [navigatorSource, hostSource] = await Promise.all([
+    readFile(new URL('../src/components/FileNavigatorModal.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../main/fileNavigator.js', import.meta.url), 'utf8'),
+  ]);
 
-  assert.match(source, /const directoryLoading = loading && !query\.trim\(\);/);
-  assert.match(source, /\{indexing \|\| directoryLoading \? \(/);
-  assert.match(source, /directoryLoading\s*\? 'Opening folder…'/);
+  // The saved song list is requested before the navigator is first opened.
+  assert.match(navigatorSource, /void loadState\(\{ prefetch: true \}\);\s*const unsubscribe = /);
+  assert.doesNotMatch(navigatorSource, /navigatorBlocked|Preparing file navigator|Indexing lyric folders/);
+  assert.doesNotMatch(navigatorSource, /disabled=\{[^}]*(?:indexing|scanning)/);
+  assert.match(hostSource, /export async function browseFileNavigator[\s\S]*?index\.listFolder\(normalized\)/);
 });
 
-test('file navigator Enter handling keeps working after a result row receives mouse focus', async () => {
+const song = (name, folder = 'C:\\Songs') => ({ kind: 'file', fileName: `${name}.txt`, filePath: `${folder}\\${name}.txt` });
+const names = (picks) => picks.map((pick) => pick.fileName.replace('.txt', ''));
+
+test('setlist picks are collected in order across folders and can be taken back', () => {
+  const [first, second, third] = [song('A'), song('B', 'D:\\Other'), song('C')];
+  let picks = [];
+  for (const entry of [first, second, third]) picks = toggleNavigatorPick(picks, entry, 10);
+  assert.deepEqual(names(picks), ['A', 'B', 'C']);
+
+  // Picking the same song from another view, where its path may be spelled differently, takes it back.
+  picks = toggleNavigatorPick(picks, { ...second, filePath: 'd:/other/b.txt' }, 10);
+  assert.deepEqual(names(picks), ['A', 'C']);
+});
+
+test('setlist picks stop at the room left and skip folders, missing files, and repeats', () => {
+  const picks = [song('A')];
+  const range = [
+    { kind: 'folder', fileName: 'Sub', filePath: 'C:\\Songs\\Sub' },
+    song('A'),
+    { ...song('Gone'), missing: true },
+    song('B'),
+    song('C'),
+    song('D'),
+  ];
+  const result = addNavigatorPicks(picks, range, 3);
+  assert.deepEqual(names(result), ['A', 'B', 'C']);
+  assert.equal(addNavigatorPicks(picks, [song('A')], 3), picks);
+  // A full selection stays as it is, and songs can still be taken back.
+  assert.equal(toggleNavigatorPick(result, song('E'), 3), result);
+  assert.deepEqual(names(toggleNavigatorPick(result, song('B'), 3)), ['A', 'C']);
+});
+
+test('setlist files are handed over in the order they were picked', () => {
+  const computerFile = { name: 'B.txt', content: 'from the file dialog' };
+  const picks = [song('A'), { ...song('B'), file: computerFile }, song('Moved'), song('C')];
+  const opened = [
+    { name: 'C.txt', requestedPath: 'C:\\Songs\\C.txt' },
+    { name: 'A.txt', requestedPath: 'C:\\Songs\\A.txt' },
+  ];
+  assert.deepEqual(collectNavigatorPickFiles(picks, opened).map((file) => file.name), ['A.txt', 'B.txt', 'C.txt']);
+  assert.equal(collectNavigatorPickFiles(picks, opened)[1], computerFile);
+});
+
+test('folder containment is not fooled by folders with similar names', () => {
+  assert.equal(isNavigatorPathWithin('C:\\Songs\\Hymns\\A.txt', 'c:/songs'), true);
+  assert.equal(isNavigatorPathWithin('C:\\Songs 2\\A.txt', 'C:\\Songs'), false);
+  assert.equal(isNavigatorPathWithin('C:\\Songs', 'C:\\Songs'), true);
+  // Paths are only case-insensitive on Windows.
+  assert.notEqual(getNavigatorPathKey('/songs/A.txt'), getNavigatorPathKey('/songs/a.txt'));
+});
+
+test('clicking a song in the setlist navigator selects it without a second button', async () => {
+  const [navigatorSource, detailSource] = await Promise.all([
+    readFile(new URL('../src/components/FileNavigatorModal.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/components/FileNavigatorModal/NavigatorDetails.jsx', import.meta.url), 'utf8'),
+  ]);
+  assert.doesNotMatch(`${navigatorSource}${detailSource}`, /Select for setlist/);
+  assert.match(detailSource, /export function SelectionTray/);
+  assert.match(detailSource, /aria-label=\{`Remove \$\{/);
+});
+
+test('file navigator keyboard focus stays in the search box, and Enter still works on real buttons', async () => {
   const source = await readFile(new URL('../src/components/FileNavigatorModal.jsx', import.meta.url), 'utf8');
 
-  assert.match(source, /closest\('\[data-file-navigator-index\]'\)/);
-  assert.match(source, /closest\('button'\)\s*&&\s*!resultButton/);
-  assert.match(source, /openEntry\(displayedEntries\[selectedIndex\]\)/);
+  assert.match(source, /event\.target\.closest\?\.\('button'\)/);
+  assert.match(source, /activateEntry\(entries\[activeIndex\]/);
 });
 
 test('file navigator requests preserve destination and setlist selection limits', () => {
@@ -165,7 +227,7 @@ test('the song library is set up on first launch, always indexed, and the defaul
   ]);
 
   // Indexed before anything else so the navigator knows where songs are without setup.
-  assert.match(engineSource, /await loadConfig\(\);\s*await ensureSongLibraryRoot\(\);/);
+  assert.match(engineSource, /withRootMutationLock\(ensureSongLibraryRoot\)/);
   assert.match(engineSource, /path\.join\(app\.getPath\('documents'\), APP_NAME, 'Lyrics'\)/);
   assert.match(engineSource, /if \(isLibraryRoot\(rootPath\)\) \{\s*throw new Error/);
   assert.match(engineSource, /countUserRoots\(retainedRoots, libraryPath\) >= FILE_NAVIGATOR_LIMITS\.maxRoots/);

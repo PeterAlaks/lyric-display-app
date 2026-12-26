@@ -27,6 +27,18 @@ export const getLiveNavigationKeyAction = (event) => {
 };
 
 /**
+ * Unmodified keys for the output tabs: a number opens that output, 0 opens Stage, and + adds an
+ * output. As with zoom, = counts as + so Shift is not needed.
+ * @returns {string|null} An output id, 'stage', or 'add'.
+ */
+export const getOutputTabKeyAction = (event) => {
+  if (!event || event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (event.key === '+' || event.key === '=') return event.repeat ? null : 'add';
+  if (event.key === '0') return 'stage';
+  return /^[1-9]$/.test(event.key || '') ? `output${event.key}` : null;
+};
+
+/**
  * Shift + letter jumps to the next section of that type (Shift+C for Chorus). Shift keeps
  * stray typing from cueing lyrics live.
  * @returns {string|null} Upper-case section letter.
@@ -99,6 +111,7 @@ export const SHORTCUTS = [
     items: [
       { label: 'Switch to Output 1–6 (when available)', combo: '1–6' },
       { label: 'Switch to Stage', combo: '0' },
+      { label: 'Add an output', combo: '+' },
     ],
   },
   {

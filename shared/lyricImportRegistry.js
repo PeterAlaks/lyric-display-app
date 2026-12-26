@@ -141,3 +141,29 @@ export function normalizeLyricFileType({ fileType, fileName, fallback = 'txt' } 
 
   return getLyricImportFormatForType(fallback)?.fileType || 'txt';
 }
+
+/**
+ * Decode the bytes of a song file. Songs are UTF-8 today, but Notepad and other older Windows
+ * editors saved Windows-1252 or UTF-16, where reading as UTF-8 turns every curly apostrophe and
+ * accented letter into "\uFFFD".
+ * @param {ArrayBuffer | ArrayBufferView} bytes
+ */
+export function decodeLyricText(bytes) {
+  const view = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes || 0);
+  if (view[0] === 0xff && view[1] === 0xfe) return new TextDecoder('utf-16le').decode(view);
+  if (view[0] === 0xfe && view[1] === 0xff) return new TextDecoder('utf-16be').decode(view);
+
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(view);
+  const damaged = text.match(/\uFFFD/g)?.length || 0;
+  if (damaged === 0) return text;
+  // A UTF-8 song with a stray bad byte still has more good accents than bad ones.
+  const intact = text.match(/[^\x00-\x7f\uFFFD]/g)?.length || 0;
+  return intact > damaged ? text : new TextDecoder('windows-1252').decode(view);
+}
+
+/** Read a picked or dropped song file in the browser. */
+export async function readLyricFileText(file) {
+  return decodeLyricText(await file.arrayBuffer()).replace(/^\uFEFF/, '');
+}

@@ -2,49 +2,57 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowUpDown,
   Check,
-  ChevronRight,
-  FileCode2,
-  FileMusic,
-  FileText,
   Folder,
-  LibraryBig,
   FolderPlus,
   History,
+  LibraryBig,
   Loader2,
-  LocateFixed,
-  Music2,
   RefreshCw,
   Search,
   X,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import useLyricsStore from '../context/LyricsStore';
 import { useDarkModeState } from '../hooks/useStoreSelectors';
 import useModal from '../hooks/useModal';
 import useToast from '../hooks/useToast';
 import { REQUEST_MODAL_CLOSE_EVENT } from '../constants/modalEvents';
 import {
+  addNavigatorPicks,
+  collectNavigatorPickFiles,
   getFolderSelectionNotice,
+  getNavigatorPathKey,
+  isNavigatorPathWithin,
   mergeFileNavigatorStatus,
   OPEN_FILE_NAVIGATOR_EVENT,
+  removeNavigatorPicks,
+  toggleNavigatorPick,
 } from '../utils/fileNavigatorEvents';
+import { NavigatorResults, hairlineClass, mutedTextClass } from './FileNavigatorModal/NavigatorResults';
+import { SelectionTray, SongPreview } from './FileNavigatorModal/NavigatorDetails';
+import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Tooltip } from './ui/tooltip';
 import { SlidingTabIndicator } from './ui/sliding-tab-indicator';
 import { FILE_NAVIGATOR_LIMITS } from '../../shared/fileNavigatorLimits.js';
-import { stripLyricImportExtension } from '../../shared/lyricImportRegistry.js';
-
-// Songs are listed by name; the icon and type badge already show the format.
-const getEntryDisplayName = (entry) => (
-  entry.kind === 'folder' ? entry.fileName : (stripLyricImportExtension(entry.fileName) || entry.fileName)
-);
+import { createNavigatorPreview } from '../../shared/fileNavigatorSearch.js';
 
 const MODAL_ANIMATION_DURATION = 220;
+const SEARCH_LIMIT = 100;
+const SEARCH_DELAY_MS = 40;
+// Loading is only worth showing when it takes long enough to notice.
+const SLOW_LOAD_MS = 200;
+const EMPTY_ENTRIES = [];
+const NO_PREVIEW = { loading: false, content: '', available: false, reason: '' };
 
 const FILTERS = [
   { id: 'all', label: 'All', types: [] },
+  { id: 'ldsong', label: 'LDSONG', types: ['ldsong'] },
   { id: 'txt', label: 'TXT', types: ['txt'] },
   { id: 'lrc', label: 'LRC', types: ['lrc'] },
   { id: 'documents', label: 'Documents', types: ['md', 'rtf', 'docx'] },
@@ -88,104 +96,12 @@ const sortFolderEntries = (entries, sortId) => [...entries].sort((first, second)
     || fileNameCollator.compare(first.filePath || '', second.filePath || '');
 });
 
+const filterByType = (entries, types) => (
+  types.length === 0 ? entries : entries.filter((entry) => entry.kind === 'folder' || types.includes(entry.fileType))
+);
+
 const pathName = (value = '') => String(value || '').split(/[\\/]/).filter(Boolean).pop() || value;
-const normalizePath = (value = '') => String(value || '').replace(/\\/g, '/').toLowerCase();
-
-const formatBytes = (value) => {
-  const bytes = Number(value) || 0;
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
-
-const formatModified = (value) => {
-  if (!Number(value)) return '';
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: new Date(value).getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-    }).format(new Date(value));
-  } catch {
-    return '';
-  }
-};
-
-const FileTypeIcon = ({ entry, className = 'h-4 w-4' }) => {
-  if (entry.kind === 'folder') return <Folder className={`${className} text-amber-500`} aria-hidden />;
-  if (entry.fileType === 'ldsong') return <FileMusic className={`${className} text-rose-500`} aria-hidden />;
-  if (entry.fileType === 'lrc') return <Music2 className={`${className} text-violet-500`} aria-hidden />;
-  if (entry.fileType === 'txt') return <FileText className={`${className} text-blue-500`} aria-hidden />;
-  return <FileCode2 className={`${className} text-emerald-500`} aria-hidden />;
-};
-
-const ResultRow = React.memo(function ResultRow({
-  active,
-  darkMode,
-  entry,
-  index,
-  multiSelect,
-  onActivate,
-  onOpen,
-  selected,
-}) {
-  const locationText = entry.kind === 'folder'
-    ? entry.relativePath || entry.filePath
-    : entry.parentPath || entry.relativePath;
-
-  return (
-    <button
-      id={`file-navigator-result-${index}`}
-      data-file-navigator-index={index}
-      type="button"
-      role="option"
-      aria-selected={active}
-      disabled={entry.missing}
-      onClick={() => onActivate(index)}
-      onDoubleClick={() => onOpen(entry)}
-      className={`group flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${active
-        ? darkMode ? 'bg-blue-500/18 text-white ring-1 ring-blue-400/35' : 'bg-blue-50 text-gray-950 ring-1 ring-blue-200'
-        : darkMode ? 'text-gray-200 hover:bg-white/5' : 'text-gray-800 hover:bg-gray-50'
-        } ${entry.missing ? 'cursor-not-allowed opacity-45' : ''}`}
-    >
-      <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${darkMode ? 'bg-gray-800' : 'bg-white shadow-sm ring-1 ring-gray-200/70'}`}>
-        <FileTypeIcon entry={entry} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-[13px] font-semibold">{getEntryDisplayName(entry)}</span>
-          {entry.matchedField === 'content' && (
-            <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${darkMode ? 'bg-violet-500/20 text-violet-200' : 'bg-violet-50 text-violet-700'}`}>
-              lyric match
-            </span>
-          )}
-        </span>
-        <span className={`mt-0.5 block truncate text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
-          {entry.missing ? 'File moved or deleted' : locationText}
-        </span>
-        {entry.matchSnippet && (
-          <span className={`mt-1 block line-clamp-2 whitespace-pre-line text-xs leading-4 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-            {entry.matchSnippet}
-          </span>
-        )}
-      </span>
-      {entry.kind !== 'folder' && (
-        multiSelect ? (
-          <span className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected
-            ? 'border-blue-500 bg-blue-500 text-white'
-            : darkMode ? 'border-gray-600' : 'border-gray-300'
-            }`} aria-label={selected ? 'Selected' : 'Not selected'}>
-            {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-          </span>
-        ) : (
-          <span className={`mt-0.5 shrink-0 text-[11px] font-semibold uppercase ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-            {entry.fileType}
-          </span>
-        )
-      )}
-    </button>
-  );
-});
+const songCountLabel = (count) => `${count.toLocaleString()} ${count === 1 ? 'song' : 'songs'}`;
 
 export default function FileNavigatorModal() {
   const location = useLocation();
@@ -194,17 +110,17 @@ export default function FileNavigatorModal() {
   const { showModal } = useModal();
   const { showToast } = useToast();
   const inputRef = useRef(null);
-  const resultsRef = useRef(null);
-  const requestSequenceRef = useRef(0);
-  const stateRequestSequenceRef = useRef(0);
-  const indexEventSequenceRef = useRef(0);
-  const indexEventActiveRef = useRef(false);
-  const hydrationSequenceRef = useRef(0);
-  const currentDirectoryRef = useRef(null);
+  const openRef = useRef(false);
+  const directoryRef = useRef(null);
+  const directoryRequestRef = useRef(0);
+  const searchRequestRef = useRef(0);
+  const searchKeyRef = useRef('');
+  const stateRequestRef = useRef(0);
+  const enterQueuedRef = useRef(false);
+  const rangeAnchorRef = useRef(null);
   const closeTimerRef = useRef(null);
   const enterFrameRef = useRef(null);
   const removalConfirmationTimerRef = useRef(null);
-  const wasIndexingRef = useRef(false);
   const sortPreferenceSequenceRef = useRef(0);
 
   const [open, setOpen] = useState(false);
@@ -214,42 +130,64 @@ export default function FileNavigatorModal() {
   const [sortId, setSortId] = useState(DEFAULT_SORT_ID);
   const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
   const [destination, setDestination] = useState('control');
-  const [navigatorState, setNavigatorState] = useState({ roots: [], recents: [], status: {}, limits: {} });
-  const [entries, setEntries] = useState([]);
-  const [currentDirectory, setCurrentDirectory] = useState(null);
-  const [browseParent, setBrowseParent] = useState(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [stateHydrating, setStateHydrating] = useState(false);
-  const [indexingPending, setIndexingPending] = useState(false);
-  const [creatingLyricsFolder, setCreatingLyricsFolder] = useState(false);
+  const [navigatorState, setNavigatorState] = useState({ loaded: false, roots: [], recents: [], status: {} });
+  const [directory, setDirectory] = useState(null);
+  const [search, setSearch] = useState(null);
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [activePath, setActivePath] = useState(null);
+  const [folderAction, setFolderAction] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [opening, setOpening] = useState(false);
   const [removalConfirmationOpen, setRemovalConfirmationOpen] = useState(false);
   const [maxSelections, setMaxSelections] = useState(100);
-  const [selectedPaths, setSelectedPaths] = useState(() => new Set());
+  // Kept while the navigator is closed, so closing it by accident does not lose the selection.
+  const [picks, setPicks] = useState([]);
+  const [focusedPick, setFocusedPick] = useState(null);
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState({ loading: false, content: '', available: false, reason: '' });
+  const [preview, setPreview] = useState(NO_PREVIEW);
 
-  currentDirectoryRef.current = currentDirectory;
-  const displayedEntries = useMemo(() => (
-    currentDirectory && !query.trim() ? sortFolderEntries(entries, sortId) : entries
-  ), [currentDirectory, entries, query, sortId]);
-  const selectedEntry = displayedEntries[selectedIndex] || null;
-  const activeFilter = FILTERS.find((filter) => filter.id === filterId) || FILTERS[0];
-  const activeSort = SORT_OPTIONS.find((option) => option.id === sortId) || SORT_OPTIONS[0];
+  openRef.current = open;
+  directoryRef.current = directory;
   const setlistMode = destination === 'setlist';
   const videoMode = destination === 'video';
-  const remoteIndexing = Boolean(navigatorState.status?.scanning);
-  const indexing = indexingPending || creatingLyricsFolder || remoteIndexing || stateHydrating;
-  const directoryLoading = loading && !query.trim();
-  const navigatorBlocked = indexing;
+  const { roots, status } = navigatorState;
+  const revision = status.revision || 0;
+  const setlistFiles = useLyricsStore((state) => (open && setlistMode ? state.setlistFiles : EMPTY_ENTRIES));
+  const activeFilter = FILTERS.find((filter) => filter.id === filterId) || FILTERS[0];
+  const activeSort = SORT_OPTIONS.find((option) => option.id === sortId) || SORT_OPTIONS[0];
 
-  const resetResultsToTop = useCallback(() => {
-    setSelectedIndex(0);
-    if (resultsRef.current) resultsRef.current.scrollTop = 0;
-    window.requestAnimationFrame(() => {
-      if (resultsRef.current) resultsRef.current.scrollTop = 0;
-    });
+  // The previous list stays up until the next one is ready, so nothing flashes empty.
+  const trimmedQuery = query.trim();
+  const view = trimmedQuery && search ? 'search' : directory ? 'folder' : 'recent';
+  const searchKey = `${filterId}:${trimmedQuery}`;
+  const resultsCurrent = !trimmedQuery || search?.key === searchKey;
+  const entries = useMemo(() => {
+    if (view === 'search') return search.results;
+    if (view === 'folder') return sortFolderEntries(filterByType(directory.items, activeFilter.types), sortId);
+    return filterByType(navigatorState.recents, activeFilter.types);
+  }, [activeFilter.types, directory, navigatorState.recents, search, sortId, view]);
+  const listKey = view === 'search' ? `search:${search.key}` : `${view}:${directory?.path || ''}:${filterId}:${sortId}`;
+  const shownQuery = view === 'search' ? search.query : '';
+
+  // Tracked by path so songs appearing or disappearing around it do not move the highlight.
+  const activeIndex = useMemo(() => (
+    Math.max(0, entries.findIndex((entry) => entry.filePath === activePath))
+  ), [activePath, entries]);
+  const activeEntry = entries[activeIndex] || null;
+  const previewEntry = (setlistMode && focusedPick) || activeEntry;
+
+  const pickedKeys = useMemo(() => new Set(picks.map((pick) => getNavigatorPathKey(pick.filePath))), [picks]);
+  const setlistKeys = useMemo(() => new Set((setlistFiles || EMPTY_ENTRIES)
+    .map((file) => file?.metadata?.filePath)
+    .filter(Boolean)
+    .map(getNavigatorPathKey)), [setlistFiles]);
+  const rootNames = useMemo(() => new Map(roots.map((root) => [getNavigatorPathKey(root.path), root.name])), [roots]);
+  const pickableEntries = useMemo(() => (
+    setlistMode ? entries.filter((entry) => entry.kind === 'file' && !entry.missing) : EMPTY_ENTRIES
+  ), [entries, setlistMode]);
+
+  const focusSearch = useCallback(() => {
+    window.requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
 
   useEffect(() => {
@@ -261,17 +199,15 @@ export default function FileNavigatorModal() {
     void api.get(SORT_PREFERENCE_PATH).then((result) => {
       if (!active || sequence !== sortPreferenceSequenceRef.current) return;
       const storedSortId = result?.success ? result.value : null;
-      if (!isValidSortId(storedSortId)) return;
-      setSortId(storedSortId);
-      resetResultsToTop();
-    }).catch((error) => {
-      console.warn('Failed to load the file navigator sort preference:', error);
+      if (isValidSortId(storedSortId)) setSortId(storedSortId);
+    }).catch((nextError) => {
+      console.warn('Failed to load the file navigator sort preference:', nextError);
     });
 
     return () => {
       active = false;
     };
-  }, [resetResultsToTop]);
+  }, []);
 
   const close = useCallback(() => {
     if (closeTimerRef.current !== null) return;
@@ -298,49 +234,46 @@ export default function FileNavigatorModal() {
 
   const applyState = useCallback((result) => {
     if (!result?.success) return false;
-    setNavigatorState((previous) => {
-      const incomingScanId = Number(result.status?.scanId) || 0;
-      const currentScanId = Number(previous.status?.scanId) || 0;
-      if (incomingScanId < currentScanId) return previous;
-      return {
-        roots: result.roots || [],
-        recents: result.recents || [],
-        status: result.status || {},
-        limits: result.limits || {},
-      };
-    });
+    setNavigatorState((previous) => ({
+      loaded: true,
+      roots: result.roots || [],
+      recents: result.recents || [],
+      status: mergeFileNavigatorStatus(previous.status, result.status || {}),
+    }));
     return true;
   }, []);
 
-  const loadState = useCallback(async ({
-    updateEntries = false,
-    expectedIndexEventSequence = null,
-  } = {}) => {
+  const loadState = useCallback(async (options) => {
     const api = window.electronAPI?.fileNavigator;
-    if (!api?.getState) return 'failed';
-    const stateRequestSequence = ++stateRequestSequenceRef.current;
+    if (!api?.getState) return;
+    const sequence = ++stateRequestRef.current;
     try {
-      const result = await api.getState();
-      if (
-        stateRequestSequence !== stateRequestSequenceRef.current
-        || (
-          expectedIndexEventSequence !== null
-          && expectedIndexEventSequence !== indexEventSequenceRef.current
-        )
-      ) return 'stale';
-      if (!applyState(result)) throw new Error(result?.error || 'Could not load file navigator');
-      if (updateEntries && !currentDirectoryRef.current) {
-        setEntries(result.recents || []);
-        setSelectedIndex(0);
-      }
-      return 'loaded';
+      const result = await api.getState(options);
+      if (sequence !== stateRequestRef.current) return;
+      if (!applyState(result)) throw new Error(result?.error || 'Could not load the file navigator');
     } catch (nextError) {
-      if (stateRequestSequence === stateRequestSequenceRef.current) {
-        setError(nextError?.message || 'Could not load file navigator');
+      if (sequence === stateRequestRef.current && openRef.current) {
+        setError(nextError?.message || 'Could not load the file navigator');
       }
-      return 'failed';
     }
   }, [applyState]);
+
+  // Fetched ahead of time, so the first opening is as quick as every later one.
+  useEffect(() => {
+    const api = window.electronAPI;
+    void loadState({ prefetch: true });
+    const unsubscribe = api?.fileNavigator?.onChange?.((nextStatus) => {
+      setNavigatorState((previous) => {
+        const merged = mergeFileNavigatorStatus(previous.status, nextStatus);
+        return merged === previous.status ? previous : { ...previous, status: merged };
+      });
+    });
+    const unsubscribeRecents = api?.recents?.onChange?.(() => { void loadState({ prefetch: true }); });
+    return () => {
+      unsubscribe?.();
+      unsubscribeRecents?.();
+    };
+  }, [loadState]);
 
   useEffect(() => {
     const handleOpenRequest = (event) => {
@@ -349,16 +282,15 @@ export default function FileNavigatorModal() {
         ? requestedDestination
         : location.pathname === '/new-song' ? 'canvas' : 'control');
       setQuery('');
+      setSearch(null);
       setFilterId(requestedDestination === 'video' ? 'lrc' : 'all');
       setSortPopoverOpen(false);
       setMaxSelections(Math.max(1, Math.min(100, Number(event?.detail?.maxSelections) || 100)));
-      setSelectedPaths(new Set());
-      setCurrentDirectory(null);
-      setBrowseParent(null);
-      setEntries(navigatorState.recents || []);
-      setSelectedIndex(0);
-      setPreview({ loading: false, content: '', available: false, reason: '' });
+      setDirectory(null);
+      setActivePath(null);
+      setFocusedPick(null);
       setError('');
+      rangeAnchorRef.current = null;
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
@@ -366,29 +298,18 @@ export default function FileNavigatorModal() {
       if (enterFrameRef.current !== null) window.cancelAnimationFrame(enterFrameRef.current);
       setTransitioning(true);
       setOpen(true);
-      const hydrationSequence = ++hydrationSequenceRef.current;
-      setStateHydrating(true);
-      void loadState({ updateEntries: true }).finally(() => {
-        if (hydrationSequence === hydrationSequenceRef.current) setStateHydrating(false);
-      });
+      // What is already known shows immediately; this checks it in the background.
+      void loadState();
     };
     window.addEventListener(OPEN_FILE_NAVIGATOR_EVENT, handleOpenRequest);
     return () => window.removeEventListener(OPEN_FILE_NAVIGATOR_EVENT, handleOpenRequest);
-  }, [loadState, location.pathname, navigatorState.recents]);
+  }, [loadState, location.pathname]);
 
   useEffect(() => {
     if (!open) return undefined;
     const focusFrame = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(focusFrame);
   }, [open]);
-
-  useEffect(() => {
-    const indexingFinished = open && wasIndexingRef.current && !indexing;
-    wasIndexingRef.current = indexing;
-    if (!indexingFinished) return undefined;
-    const focusFrame = window.requestAnimationFrame(() => inputRef.current?.focus());
-    return () => window.cancelAnimationFrame(focusFrame);
-  }, [indexing, open]);
 
   useEffect(() => {
     if (!open || !transitioning || closeTimerRef.current !== null) return undefined;
@@ -414,183 +335,131 @@ export default function FileNavigatorModal() {
     return () => window.removeEventListener(REQUEST_MODAL_CLOSE_EVENT, handleCloseRequest);
   }, [close, open]);
 
-  useEffect(() => {
-    const api = window.electronAPI?.fileNavigator;
-    if (!api?.onChange) return undefined;
-    const unsubscribe = api.onChange((nextStatus) => {
-      if (nextStatus?.scanning === true) {
-        if (!indexEventActiveRef.current) indexEventSequenceRef.current += 1;
-        indexEventActiveRef.current = true;
-        stateRequestSequenceRef.current += 1;
-        requestSequenceRef.current += 1;
-        setLoading(false);
-      }
-      if (nextStatus?.scanning === false) {
-        indexEventActiveRef.current = false;
-        const expectedIndexEventSequence = ++indexEventSequenceRef.current;
-        if (!open) {
-          setNavigatorState((previous) => ({
-            ...previous,
-            status: mergeFileNavigatorStatus(previous.status, nextStatus),
-          }));
-          return;
-        }
-        void loadState({
-          updateEntries: !query.trim() && !currentDirectoryRef.current,
-          expectedIndexEventSequence,
-        }).then((outcome) => {
-          if (outcome !== 'failed') return;
-          if (expectedIndexEventSequence !== indexEventSequenceRef.current) return;
-          setNavigatorState((previous) => ({
-            ...previous,
-            status: mergeFileNavigatorStatus(previous.status, nextStatus),
-          }));
-        });
-        return;
-      }
-      setNavigatorState((previous) => {
-        const status = mergeFileNavigatorStatus(previous.status, nextStatus);
-        if (status === previous.status) return previous;
-        return {
-          ...previous,
-          status,
-        };
-      });
-    });
-    const unsubscribeRecents = window.electronAPI?.recents?.onChange?.(() => {
-      if (open) void loadState({ updateEntries: !query.trim() && !currentDirectoryRef.current });
-    });
-    return () => {
-      unsubscribe?.();
-      unsubscribeRecents?.();
-    };
-  }, [loadState, open, query]);
-
-  const loadDirectory = useCallback(async (directoryPath) => {
+  const openDirectory = useCallback(async (directoryPath, { refresh = false, highlightPath = null } = {}) => {
     const api = window.electronAPI?.fileNavigator;
     if (!api?.browse || !directoryPath) return;
-    const sequence = ++requestSequenceRef.current;
-    setLoading(true);
-    setError('');
+    const sequence = ++directoryRequestRef.current;
+    const slowTimer = refresh ? null : window.setTimeout(() => setSlowLoad(true), SLOW_LOAD_MS);
     try {
       const result = await api.browse(directoryPath);
-      if (sequence !== requestSequenceRef.current) return;
-      if (!result?.success) throw new Error(result?.error || 'Could not browse this folder');
-      setCurrentDirectory(result.directoryPath);
-      setBrowseParent(result.parentPath || null);
-      const allowedTypes = new Set(activeFilter.types);
-      setEntries((result.items || []).filter((entry) => (
-        entry.kind === 'folder' || allowedTypes.size === 0 || allowedTypes.has(entry.fileType)
-      )));
-      setSelectedIndex(0);
+      if (sequence !== directoryRequestRef.current) return;
+      if (!result?.success) throw new Error(result?.error || 'Could not open this folder');
+      setDirectory({ path: result.directoryPath, parentPath: result.parentPath || null, items: result.items || [] });
+      setError('');
+      if (refresh) return;
+      setQuery('');
+      setActivePath(highlightPath);
+      setFocusedPick(null);
+      rangeAnchorRef.current = null;
     } catch (nextError) {
-      if (sequence === requestSequenceRef.current) setError(nextError?.message || 'Could not browse this folder');
+      if (sequence !== directoryRequestRef.current) return;
+      setError(nextError?.message || 'Could not open this folder');
+      if (refresh) setDirectory((previous) => (previous ? { ...previous, items: [] } : previous));
     } finally {
-      if (sequence === requestSequenceRef.current) setLoading(false);
+      if (slowTimer !== null) window.clearTimeout(slowTimer);
+      if (sequence === directoryRequestRef.current) setSlowLoad(false);
     }
-  }, [activeFilter.types]);
+  }, []);
+
+  const showRecents = useCallback(() => {
+    directoryRequestRef.current += 1;
+    setQuery('');
+    setDirectory(null);
+    setActivePath(null);
+    setFocusedPick(null);
+    setError('');
+    rangeAnchorRef.current = null;
+  }, []);
+
+  // Songs were added, changed, or removed on disk: update what is on screen where it stands.
+  useEffect(() => {
+    if (!open) return;
+    void loadState({ prefetch: true });
+    if (directoryRef.current) void openDirectory(directoryRef.current.path, { refresh: true });
+    // Opening the navigator already loads its state; only a new revision repeats that.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision]);
 
   useEffect(() => {
-    if (!open || navigatorBlocked) return undefined;
-    const trimmed = query.trim();
-    if (!trimmed) {
-      if (currentDirectory) {
-        void loadDirectory(currentDirectory);
-      } else {
-        const allowedTypes = new Set(activeFilter.types);
-        setEntries((navigatorState.recents || []).filter((entry) => (
-          allowedTypes.size === 0 || allowedTypes.has(entry.fileType)
-        )));
-        setSelectedIndex(0);
-      }
+    const sequence = ++searchRequestRef.current;
+    if (!open || !trimmedQuery) {
+      searchKeyRef.current = '';
+      setSearch(null);
+      setSlowLoad(false);
       return undefined;
     }
-
-    const sequence = ++requestSequenceRef.current;
+    const refresh = searchKeyRef.current === searchKey;
+    const slowTimer = window.setTimeout(() => setSlowLoad(true), SLOW_LOAD_MS);
     const timer = window.setTimeout(async () => {
-      setLoading(true);
-      setError('');
+      let results = [];
+      let nextError = '';
       try {
         const result = await window.electronAPI?.fileNavigator?.search?.({
-          query: trimmed,
+          query: trimmedQuery,
           fileTypes: activeFilter.types,
-          limit: 100,
+          limit: SEARCH_LIMIT,
         });
-        if (sequence !== requestSequenceRef.current) return;
         if (!result?.success) throw new Error(result?.error || 'Search failed');
-        setEntries(result.results || []);
-        setSelectedIndex(0);
-      } catch (nextError) {
-        if (sequence === requestSequenceRef.current) {
-          setEntries([]);
-          setError(nextError?.message || 'Search failed');
-        }
-      } finally {
-        if (sequence === requestSequenceRef.current) setLoading(false);
+        results = result.results || [];
+      } catch (failure) {
+        nextError = failure?.message || 'Search failed';
       }
-    }, 55);
-    return () => window.clearTimeout(timer);
-  }, [activeFilter.types, currentDirectory, loadDirectory, navigatorBlocked, navigatorState.recents, open, query]);
+      if (sequence !== searchRequestRef.current) return;
+      window.clearTimeout(slowTimer);
+      searchKeyRef.current = searchKey;
+      setSlowLoad(false);
+      setError(nextError);
+      setSearch({ key: searchKey, query: trimmedQuery, results });
+      if (refresh) return;
+      setActivePath(null);
+      setFocusedPick(null);
+      rangeAnchorRef.current = null;
+    }, refresh ? 0 : SEARCH_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(slowTimer);
+    };
+  }, [activeFilter.types, open, revision, searchKey, trimmedQuery]);
 
   useEffect(() => {
-    if (navigatorBlocked) return undefined;
-    if (!selectedEntry || selectedEntry.kind !== 'file' || selectedEntry.missing) {
-      setPreview({ loading: false, content: '', available: false, reason: '' });
+    if (!open || !previewEntry || previewEntry.kind !== 'file' || previewEntry.missing) {
+      setPreview(NO_PREVIEW);
       return undefined;
     }
-    if (!selectedEntry.previewAvailable) {
-      setPreview({ loading: false, content: '', available: false, reason: 'Full previews are available for TXT and LRC files.' });
+    if (previewEntry.file) {
+      const content = createNavigatorPreview(previewEntry.file.content, previewEntry.fileType);
+      setPreview({ loading: false, available: true, content, reason: '' });
+      return undefined;
+    }
+    if (!previewEntry.previewAvailable) {
+      setPreview({ ...NO_PREVIEW, reason: `${previewEntry.fileType?.toUpperCase() || 'These'} files are not shown here, but they can still be opened.` });
       return undefined;
     }
 
     let active = true;
-    const timer = window.setTimeout(async () => {
-      setPreview((previous) => ({ ...previous, loading: true }));
-      const result = await window.electronAPI?.fileNavigator?.preview?.(selectedEntry.filePath);
-      if (!active) return;
-      if (result?.success) {
-        setPreview({
-          loading: false,
-          available: Boolean(result.available),
-          content: result.content || '',
-          reason: result.reason || '',
-          truncated: Boolean(result.truncated),
-        });
-      } else {
-        setPreview({ loading: false, content: '', available: false, reason: result?.error || 'Preview unavailable' });
-      }
-    }, 40);
+    const slowTimer = window.setTimeout(() => setPreview({ ...NO_PREVIEW, loading: true }), SLOW_LOAD_MS);
+    void Promise.resolve(window.electronAPI?.fileNavigator?.preview?.(previewEntry.filePath))
+      .catch((failure) => ({ success: false, error: failure?.message }))
+      .then((result) => {
+        window.clearTimeout(slowTimer);
+        if (!active) return;
+        setPreview(result?.success
+          ? {
+            loading: false,
+            available: Boolean(result.available),
+            content: result.content || '',
+            reason: result.reason || '',
+            truncated: Boolean(result.truncated),
+          }
+          : { ...NO_PREVIEW, reason: result?.error || 'This song could not be previewed.' });
+      });
     return () => {
       active = false;
-      window.clearTimeout(timer);
+      window.clearTimeout(slowTimer);
     };
-  }, [navigatorBlocked, selectedEntry]);
-
-  useEffect(() => {
-    const element = resultsRef.current?.querySelector?.(`[data-file-navigator-index="${selectedIndex}"]`);
-    element?.scrollIntoView?.({ block: 'nearest' });
-  }, [selectedIndex]);
-
-  const toggleSetlistEntry = useCallback((entry) => {
-    if (!entry || entry.kind !== 'file' || entry.missing) return;
-    setSelectedPaths((previous) => {
-      const next = new Set(previous);
-      if (next.has(entry.filePath)) {
-        next.delete(entry.filePath);
-        return next;
-      }
-      if (next.size >= maxSelections) {
-        showToast({
-          title: 'Setlist limit reached',
-          message: `You can select up to ${maxSelections} ${maxSelections === 1 ? 'song' : 'songs'} right now.`,
-          variant: 'warning',
-        });
-        return previous;
-      }
-      next.add(entry.filePath);
-      return next;
-    });
-  }, [maxSelections, showToast]);
+    // A refreshed list holds new objects for the same songs; only a changed file needs reading again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, previewEntry?.filePath, previewEntry?.modifiedMs, previewEntry?.missing]);
 
   const loadLyricsIntoDestination = useCallback((result, requestedDestination) => {
     const payload = {
@@ -619,17 +488,18 @@ export default function FileNavigatorModal() {
     }
   }, [close, location.pathname, navigate]);
 
-  const openEntry = useCallback(async (entry, requestedDestination = destination) => {
-    if (!entry || entry.missing || indexing || opening) return;
+  const activateEntry = useCallback(async (entry) => {
+    if (!entry || entry.missing || opening) return;
     if (entry.kind === 'folder') {
-      setQuery('');
-      await loadDirectory(entry.filePath);
-      inputRef.current?.focus();
+      await openDirectory(entry.filePath);
       return;
     }
-
-    if (requestedDestination === 'setlist') {
-      toggleSetlistEntry(entry);
+    if (setlistMode) {
+      setFocusedPick(null);
+      rangeAnchorRef.current = entry.filePath;
+      setPicks(toggleNavigatorPick(picks, entry, maxSelections));
+      // The next title can be typed straight over this one.
+      if (query) inputRef.current?.select();
       return;
     }
 
@@ -640,14 +510,46 @@ export default function FileNavigatorModal() {
       if (!result?.success || typeof result.content !== 'string') {
         throw new Error(result?.error || 'Could not load the selected lyrics file');
       }
-      loadLyricsIntoDestination(result, requestedDestination);
+      loadLyricsIntoDestination(result, destination);
     } catch (nextError) {
       setOpening(false);
-      const message = nextError?.message || 'Could not load the selected lyrics file';
-      setError(message);
-      showToast({ title: 'Load failed', message, variant: 'error' });
+      setError(nextError?.message || 'Could not load the selected lyrics file');
     }
-  }, [destination, indexing, loadDirectory, loadLyricsIntoDestination, opening, showToast, toggleSetlistEntry]);
+  }, [destination, loadLyricsIntoDestination, maxSelections, openDirectory, opening, picks, query, setlistMode]);
+
+  // Enter pressed before the results for the latest typing arrived acts on those results.
+  useEffect(() => {
+    if (!resultsCurrent || !enterQueuedRef.current) return;
+    enterQueuedRef.current = false;
+    void activateEntry(entries[activeIndex]);
+  }, [activateEntry, activeIndex, entries, resultsCurrent]);
+
+  const handleRowClick = useCallback((event, index) => {
+    // The second click of a double-click must not undo, or act on what replaced, the first.
+    if (event.detail > 1) return;
+    const entry = entries[index];
+    setActivePath(entry.filePath);
+    setFocusedPick(null);
+    setError('');
+    if (!setlistMode) return;
+    if (entry.kind === 'folder') {
+      void openDirectory(entry.filePath);
+      return;
+    }
+    if (entry.missing) return;
+
+    const anchorIndex = event.shiftKey
+      ? entries.findIndex((candidate) => candidate.filePath === rangeAnchorRef.current)
+      : -1;
+    rangeAnchorRef.current = entry.filePath;
+    setPicks(anchorIndex < 0
+      ? toggleNavigatorPick(picks, entry, maxSelections)
+      : addNavigatorPicks(picks, entries.slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1), maxSelections));
+  }, [entries, maxSelections, openDirectory, picks, setlistMode]);
+
+  const handleRowDoubleClick = useCallback((index) => {
+    if (!setlistMode) void activateEntry(entries[index]);
+  }, [activateEntry, entries, setlistMode]);
 
   const handleOpenStandaloneFile = useCallback(async () => {
     if (opening) return;
@@ -666,86 +568,100 @@ export default function FileNavigatorModal() {
       loadLyricsIntoDestination(result, destination);
     } catch (nextError) {
       setOpening(false);
-      const message = nextError?.message || 'Could not load the selected lyrics file';
-      setError(message);
-      showToast({ title: 'Load failed', message, variant: 'error' });
+      setError(nextError?.message || 'Could not load the selected lyrics file');
     }
-  }, [destination, loadLyricsIntoDestination, opening, showToast]);
+  }, [destination, loadLyricsIntoDestination, opening]);
 
-  const completeSetlistSelection = useCallback(async () => {
-    if (selectedPaths.size === 0 || indexing || opening) return;
+  const handleBrowseComputer = useCallback(async () => {
+    if (opening) return;
     setOpening(true);
     setError('');
     try {
-      const result = await window.electronAPI?.fileNavigator?.openMany?.([...selectedPaths]);
+      const result = await window.electronAPI?.setlist?.browseFiles?.();
+      if (result?.canceled) return;
       if (!result?.success || !Array.isArray(result.files)) {
-        throw new Error(result?.error || 'Could not load the selected lyric files');
+        throw new Error(result?.error || 'Could not read the selected files');
       }
+      setPicks(addNavigatorPicks(picks, result.files.map((file) => ({
+        kind: 'file',
+        filePath: file.filePath,
+        fileName: file.name,
+        fileType: file.fileType,
+        parentPath: String(file.filePath || '').replace(/[\\/][^\\/]*$/, ''),
+        modifiedMs: file.lastModified,
+        file,
+      })), maxSelections));
+    } catch (nextError) {
+      setError(nextError?.message || 'Could not read the selected files');
+    } finally {
+      setOpening(false);
+      focusSearch();
+    }
+  }, [focusSearch, maxSelections, opening, picks]);
+
+  const completeSetlistSelection = useCallback(async () => {
+    if (picks.length === 0 || picks.length > maxSelections || opening) return;
+    setOpening(true);
+    setError('');
+    try {
+      const pathsToOpen = picks.filter((pick) => !pick.file).map((pick) => pick.filePath);
+      const opened = pathsToOpen.length > 0
+        ? await window.electronAPI?.fileNavigator?.openMany?.(pathsToOpen)
+        : { success: true, files: [] };
+      if (!opened?.success || !Array.isArray(opened.files)) {
+        throw new Error(opened?.error || 'Could not load the selected lyric files');
+      }
+      const failed = opened.failed || [];
+      const files = collectNavigatorPickFiles(picks, opened.files);
+      if (files.length === 0) {
+        throw new Error(failed[0] ? `${failed[0].fileName}: ${failed[0].error}` : 'Could not load the selected lyric files');
+      }
+
+      setPicks([]);
       close();
-      window.dispatchEvent(new CustomEvent('file-navigator:setlist-selection', {
-        detail: { files: result.files },
-      }));
+      window.dispatchEvent(new CustomEvent('file-navigator:setlist-selection', { detail: { files } }));
+      if (failed.length > 0) {
+        showToast({
+          title: `${songCountLabel(failed.length)} skipped`,
+          message: failed.length === 1
+            ? `${failed[0].fileName}: ${failed[0].error}.`
+            : `${failed.slice(0, 3).map((failure) => failure.fileName).join(', ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''} could not be read.`,
+          variant: 'warning',
+          duration: 8000,
+        });
+      }
     } catch (nextError) {
       setOpening(false);
-      const message = nextError?.message || 'Could not load the selected lyric files';
-      setError(message);
-      showToast({ title: 'Load failed', message, variant: 'error' });
+      setError(nextError?.message || 'Could not load the selected lyric files');
     }
-  }, [close, indexing, opening, selectedPaths, showToast]);
+  }, [close, maxSelections, opening, picks, showToast]);
 
   const handleAddRoot = useCallback(async () => {
-    if (indexing) return;
-    setIndexingPending(true);
-    requestSequenceRef.current += 1;
-    setLoading(false);
+    if (folderAction) return;
+    setFolderAction('add');
     try {
       const result = await window.electronAPI?.fileNavigator?.addRoot?.();
       if (result?.canceled) return;
-      if (!applyState(result)) {
-        showToast({
-          title: 'Folders not indexed',
-          message: result?.error || 'Could not add the selected folders.',
-          variant: 'error',
-        });
-        return;
-      }
+      if (!applyState(result)) throw new Error(result?.error || 'Could not add the selected folders.');
       const notice = getFolderSelectionNotice(result.selection);
       if (notice) showToast(notice);
-      if (result.selection?.addedCount === 1) {
-        const addedPath = result.selection.addedPaths?.[0];
-        if (addedPath) {
-          setQuery('');
-          await loadDirectory(addedPath);
-        }
-      }
+      if (result.selection?.addedCount === 1) await openDirectory(result.selection.addedPaths?.[0]);
     } catch (nextError) {
-      showToast({
-        title: 'Folders not indexed',
-        message: nextError?.message || 'Could not add the selected folders.',
-        variant: 'error',
-      });
+      setError(nextError?.message || 'Could not add the selected folders.');
     } finally {
-      setIndexingPending(false);
-      window.requestAnimationFrame(() => inputRef.current?.focus());
+      setFolderAction('');
+      focusSearch();
     }
-  }, [applyState, indexing, loadDirectory, showToast]);
+  }, [applyState, focusSearch, folderAction, openDirectory, showToast]);
 
   const handleCreateLyricsFolder = useCallback(async () => {
-    if (indexing) return;
-    setCreatingLyricsFolder(true);
-    requestSequenceRef.current += 1;
-    setLoading(false);
+    if (folderAction) return;
+    setFolderAction('create');
     setError('');
     try {
       const result = await window.electronAPI?.fileNavigator?.createLyricsFolder?.();
-      if (!applyState(result)) {
-        throw new Error(result?.error || 'Could not create the Lyrics folder');
-      }
-      setQuery('');
-      setCurrentDirectory(null);
-      setBrowseParent(null);
-      setEntries(result.recents || []);
-      setSelectedIndex(0);
+      if (!applyState(result)) throw new Error(result?.error || 'Could not create the Lyrics folder');
+      showRecents();
       showToast({
         title: result.folderCreated ? 'Lyrics folder created' : 'Lyrics folder ready',
         message: result.folderCreated
@@ -754,18 +670,15 @@ export default function FileNavigatorModal() {
         variant: 'success',
       });
     } catch (nextError) {
-      const message = nextError?.message || 'Could not create the Lyrics folder.';
-      setError(message);
-      showToast({ title: 'Lyrics folder unavailable', message, variant: 'error' });
+      setError(nextError?.message || 'Could not create the Lyrics folder.');
     } finally {
-      setCreatingLyricsFolder(false);
-      window.requestAnimationFrame(() => inputRef.current?.focus());
+      setFolderAction('');
+      focusSearch();
     }
-  }, [applyState, indexing, showToast]);
+  }, [applyState, focusSearch, folderAction, showRecents, showToast]);
 
-  const handleRemoveRoot = useCallback(async (event, root) => {
-    event.stopPropagation();
-    if (!root?.path || indexing) return;
+  const handleRemoveRoot = useCallback(async (root) => {
+    if (!root?.path || folderAction) return;
 
     if (removalConfirmationTimerRef.current !== null) {
       window.clearTimeout(removalConfirmationTimerRef.current);
@@ -789,67 +702,37 @@ export default function FileNavigatorModal() {
     }, MODAL_ANIMATION_DURATION);
     if (confirmation !== 'remove') return;
 
-    setIndexingPending(true);
-    requestSequenceRef.current += 1;
+    setFolderAction('remove');
     try {
       const result = await window.electronAPI?.fileNavigator?.removeRoot?.(root.path);
-      if (!applyState(result)) {
-        showToast({
-          title: 'Folder not removed',
-          message: result?.error || 'Could not remove that folder.',
-          variant: 'error',
-        });
-        return;
-      }
-      if (currentDirectory && normalizePath(currentDirectory).startsWith(normalizePath(root.path))) {
-        setCurrentDirectory(null);
-        setBrowseParent(null);
-        setQuery('');
-        setEntries(result.recents || []);
-      }
+      if (!applyState(result)) throw new Error(result?.error || 'Could not remove that folder.');
+      if (directoryRef.current && isNavigatorPathWithin(directoryRef.current.path, root.path)) showRecents();
     } catch (nextError) {
-      showToast({
-        title: 'Folder not removed',
-        message: nextError?.message || 'Could not remove that folder.',
-        variant: 'error',
-      });
+      setError(nextError?.message || 'Could not remove that folder.');
     } finally {
-      setIndexingPending(false);
-      window.requestAnimationFrame(() => inputRef.current?.focus());
+      setFolderAction('');
     }
-  }, [applyState, currentDirectory, indexing, showModal, showToast]);
+  }, [applyState, folderAction, showModal, showRecents]);
 
   const handleReindex = useCallback(async () => {
-    if (indexing) return;
-    setIndexingPending(true);
-    requestSequenceRef.current += 1;
+    if (refreshing) return;
+    setRefreshing(true);
     try {
       const result = await window.electronAPI?.fileNavigator?.reindex?.();
-      if (!applyState(result)) {
-        showToast({
-          title: 'Index not refreshed',
-          message: result?.error || 'Could not refresh the file index.',
-          variant: 'error',
-        });
-      }
+      if (!applyState(result)) throw new Error(result?.error || 'Could not check the folders for changes.');
     } catch (nextError) {
-      showToast({
-        title: 'Index not refreshed',
-        message: nextError?.message || 'Could not refresh the file index.',
-        variant: 'error',
-      });
+      setError(nextError?.message || 'Could not check the folders for changes.');
     } finally {
-      setIndexingPending(false);
-      window.requestAnimationFrame(() => inputRef.current?.focus());
+      setRefreshing(false);
     }
-  }, [applyState, indexing, showToast]);
+  }, [applyState, refreshing]);
 
   const handleSortChange = useCallback((nextSortId) => {
     if (!isValidSortId(nextSortId)) return;
     sortPreferenceSequenceRef.current += 1;
     setSortId(nextSortId);
     setSortPopoverOpen(false);
-    resetResultsToTop();
+    setActivePath(null);
     window.requestAnimationFrame(() => inputRef.current?.focus());
 
     const persistSort = window.electronAPI?.preferences?.set;
@@ -870,7 +753,7 @@ export default function FileNavigatorModal() {
         dedupeKey: 'file-navigator-sort-preference-failed',
       });
     });
-  }, [resetResultsToTop, showToast]);
+  }, [showToast]);
 
   const handleKeyDown = useCallback((event) => {
     if (event.key === 'Escape') {
@@ -889,10 +772,8 @@ export default function FileNavigatorModal() {
     if (commandKey && shortcutKey === 'f') {
       event.preventDefault();
       event.stopPropagation();
-      if (!indexing) {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }
+      inputRef.current?.focus();
+      inputRef.current?.select();
       return;
     }
     if (commandKey && ['h', 'i', 'l', 'n', 'o', 's'].includes(shortcutKey)) {
@@ -900,58 +781,95 @@ export default function FileNavigatorModal() {
       event.stopPropagation();
       return;
     }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (commandKey && event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      if (indexing || directoryLoading) return;
-      setSelectedIndex((previous) => {
-        if (displayedEntries.length === 0) return 0;
-        return event.key === 'ArrowDown'
-          ? (previous + 1) % displayedEntries.length
-          : (previous - 1 + displayedEntries.length) % displayedEntries.length;
-      });
+      if (setlistMode) void completeSetlistSelection();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      const resultButton = event.target instanceof HTMLElement
-        ? event.target.closest('[data-file-navigator-index]')
-        : null;
-      if (event.target instanceof HTMLElement && event.target.closest('button') && !resultButton) return;
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[event.key];
+    if (step) {
       event.preventDefault();
       event.stopPropagation();
-      if (indexing || directoryLoading) return;
-      void openEntry(displayedEntries[selectedIndex]);
+      if (entries.length === 0) return;
+      const nextIndex = Math.abs(step) === 1
+        ? (activeIndex + step + entries.length) % entries.length
+        : Math.max(0, Math.min(entries.length - 1, activeIndex + step));
+      setActivePath(entries[nextIndex].filePath);
+      setFocusedPick(null);
       return;
     }
-    if (
-      event.key === 'Backspace'
-      && event.target === inputRef.current
-      && !indexing
-      && !directoryLoading
-      && !query
-      && currentDirectory
-      && browseParent
-    ) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+      // A button reached with Tab keeps its own Enter.
+      if (event.target.closest?.('button')) return;
       event.preventDefault();
-      void loadDirectory(browseParent);
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (resultsCurrent) void activateEntry(entries[activeIndex]);
+      else enterQueuedRef.current = true;
+      return;
     }
-  }, [browseParent, close, currentDirectory, directoryLoading, displayedEntries, indexing, loadDirectory, openEntry, query, selectedIndex, sortPopoverOpen]);
+    if (event.key.length === 1 && !commandKey && !event.altKey && !event.target.closest?.('input, button, [role="menu"]')) {
+      // Typing goes to the search box even after clicking elsewhere in the navigator.
+      inputRef.current?.focus();
+      return;
+    }
+    if (event.key === 'Backspace' && event.target === inputRef.current && !query && directory?.parentPath) {
+      event.preventDefault();
+      void openDirectory(directory.parentPath, { highlightPath: directory.path });
+    }
+  }, [activateEntry, activeIndex, close, completeSetlistSelection, directory, entries, openDirectory, query, resultsCurrent, setlistMode, sortPopoverOpen]);
 
-  const title = query.trim()
-    ? `${entries.length} search ${entries.length === 1 ? 'result' : 'results'}`
-    : currentDirectory ? pathName(currentDirectory) : 'Recently opened';
-  const hasRoots = navigatorState.roots.length > 0;
-  const maxRoots = FILE_NAVIGATOR_LIMITS.maxRoots;
-  const rootLimitReached = navigatorState.roots.length >= maxRoots;
-  const canSortFolder = Boolean(currentDirectory && !query.trim());
-  const searchInputClass = darkMode
-    ? 'h-10 rounded-full border-gray-700/70 bg-gray-800/90 pl-10 pr-10 text-[13px] text-white shadow-none placeholder:text-gray-500 focus-visible:border-blue-500/50 focus-visible:ring-blue-500/20'
-    : 'h-10 rounded-full border-gray-200 bg-white pl-10 pr-10 text-[13px] text-gray-900 shadow-none placeholder:text-gray-400 focus-visible:border-blue-500/40 focus-visible:ring-blue-500/15';
+  if (!open || typeof document === 'undefined') return null;
 
-  const content = open ? (
+  const muted = mutedTextClass(darkMode);
+  const hairline = hairlineClass(darkMode);
+  const sidePane = darkMode ? 'bg-black/20' : 'bg-gray-50/80';
+  const quietButton = darkMode
+    ? 'text-gray-400 hover:bg-white/10 hover:text-gray-100'
+    : 'text-gray-500 hover:bg-black/[0.06] hover:text-gray-900';
+  const navRowClass = (active) => cn(
+    'rounded-lg text-[13px] font-medium transition-colors',
+    active
+      ? (darkMode ? 'bg-white/10 text-white' : 'bg-black/[0.07] text-gray-950')
+      : (darkMode ? 'text-gray-300 hover:bg-white/[0.05] hover:text-white' : 'text-gray-700 hover:bg-black/[0.04] hover:text-gray-950')
+  );
+
+  const checking = Boolean(status.scanning) || refreshing;
+  const userRootCount = roots.filter((root) => !root.library).length;
+  const rootLimitReached = userRootCount >= FILE_NAVIGATOR_LIMITS.maxRoots;
+  const listedSongs = entries.filter((entry) => entry.kind === 'file').length;
+  const title = view === 'search'
+    ? (entries.length >= SEARCH_LIMIT ? `Best ${SEARCH_LIMIT} matches` : `${entries.length} ${entries.length === 1 ? 'match' : 'matches'}`)
+    : view === 'folder' ? pathName(directory.path) : 'Recently opened';
+  const unpickedCount = pickableEntries.filter((entry) => !pickedKeys.has(getNavigatorPathKey(entry.filePath))).length;
+  const allPicked = pickableEntries.length > 0 && unpickedCount === 0;
+  const canPickAll = view !== 'recent' && pickableEntries.length > 1 && (allPicked || unpickedCount <= maxSelections - picks.length);
+
+  const emptyMessage = (() => {
+    if (view === 'search') {
+      return {
+        title: 'No matching songs',
+        detail: checking ? 'New songs are still being read. Matches appear here as they are found.' : 'Try fewer words, part of a title, or another file type.',
+      };
+    }
+    if (view === 'folder') {
+      return checking
+        ? { title: 'Reading this folder…', detail: 'Songs appear here as they are found.' }
+        : { title: 'No songs in this folder', detail: activeFilter.types.length > 0 ? 'Choose All to see other file types.' : 'Add lyric files to it, or choose another folder.' };
+    }
+    if (!navigatorState.loaded) return { title: 'Loading your songs…', detail: '' };
+    return {
+      title: 'No recent songs yet',
+      detail: roots.length > 0 ? 'Type to search every folder, or choose one on the left.' : 'Add the folder where your songs are kept, or create one.',
+    };
+  })();
+
+  return createPortal(
     <div
-      className={`fixed inset-x-0 bottom-0 top-9 ${removalConfirmationOpen ? 'z-1200' : 'z-1800'}`}
+      className={`fixed inset-x-0 bottom-0 top-9 outline-none ${removalConfirmationOpen ? 'z-1200' : 'z-1800'}`}
       role="dialog"
+      tabIndex={-1}
       aria-modal={removalConfirmationOpen ? undefined : 'true'}
       aria-hidden={removalConfirmationOpen ? 'true' : undefined}
       aria-labelledby="file-navigator-title"
@@ -965,505 +883,411 @@ export default function FileNavigatorModal() {
       <div className="pointer-events-none relative flex h-full items-center justify-center p-3 sm:p-4">
         <div
           data-modal-root="true"
-          className={`pointer-events-auto flex h-[min(clamp(40rem,80vh,60rem),calc(100vh-72px))] w-[min(clamp(60rem,72vw,86rem),calc(100vw-32px))] min-h-115 flex-col overflow-hidden rounded-xl border shadow-2xl transition-all duration-200 ${transitioning
-            ? 'scale-[0.97] opacity-0'
-            : 'opacity-100'
-            } ${darkMode
-              ? 'border-white/10 bg-[#1c1c1f] text-gray-100'
-              : 'border-black/10 bg-white text-gray-900'
-            }`}
+          // Clicking anything here leaves the cursor in the search box, ready for the next title.
+          onMouseDown={(event) => { if (event.target.closest?.('button, [role="option"]')) event.preventDefault(); }}
+          className={cn(
+            'pointer-events-auto flex h-[min(clamp(40rem,80vh,60rem),calc(100vh-72px))] w-[min(clamp(60rem,72vw,86rem),calc(100vw-32px))] min-h-115 flex-col overflow-hidden rounded-xl border shadow-2xl transition-all duration-200',
+            transitioning ? 'scale-[0.97] opacity-0' : 'opacity-100',
+            darkMode ? 'border-white/10 bg-[#1c1c1f] text-gray-100' : 'border-black/10 bg-white text-gray-900'
+          )}
         >
-        <div className={`shrink-0 border-b px-4 py-3 ${darkMode ? 'border-white/[0.07] bg-black/20' : 'border-black/[0.07] bg-gray-50/80'}`}>
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Search className={`pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`} aria-hidden />
-              <Input
-                ref={inputRef}
-                type="text"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                disabled={indexing}
-                placeholder="Search titles, folders, or lyrics..."
-                aria-label="Search indexed lyrics files"
-                aria-controls={indexing || directoryLoading ? undefined : 'file-navigator-results'}
-                aria-activedescendant={!indexing && !directoryLoading && selectedEntry ? `file-navigator-result-${selectedIndex}` : undefined}
-                aria-busy={indexing || directoryLoading ? 'true' : undefined}
-                className={searchInputClass}
-              />
-              {!indexing && loading ? (
-                <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" aria-label="Searching" />
-              ) : !indexing && query ? (
-                <button
-                  type="button"
-                  onClick={() => { setQuery(''); inputRef.current?.focus(); }}
-                  className={`absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full transition-all ${darkMode ? 'text-gray-400 hover:bg-blue-500/10 hover:text-blue-300' : 'text-gray-500 hover:bg-blue-50 hover:text-blue-600'}`}
-                  aria-label="Clear search"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
+          <div className={cn('shrink-0 border-b px-4 py-3', hairline, sidePane)}>
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className={cn('pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2', darkMode ? 'text-gray-500' : 'text-gray-400')} aria-hidden />
+                <Input
+                  ref={inputRef}
+                  type="text"
+                  value={query}
+                  onChange={(event) => { enterQueuedRef.current = false; setQuery(event.target.value); }}
+                  placeholder="Search titles, folders, or lyrics..."
+                  role="combobox"
+                  aria-label="Search songs"
+                  aria-expanded="true"
+                  aria-autocomplete="list"
+                  aria-controls="file-navigator-results"
+                  aria-activedescendant={activeEntry ? `file-navigator-result-${activeIndex}` : undefined}
+                  className={cn(
+                    'h-10 rounded-full pl-10 pr-10 text-[13px] shadow-none',
+                    darkMode
+                      ? 'border-gray-700/70 bg-gray-800/90 text-white placeholder:text-gray-500 focus-visible:border-blue-500/50 focus-visible:ring-blue-500/20'
+                      : 'border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 focus-visible:border-blue-500/40 focus-visible:ring-blue-500/15'
+                  )}
+                />
+                {slowLoad ? (
+                  <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" aria-label="Loading" />
+                ) : query ? (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    className={cn(
+                      'absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full transition-all',
+                      darkMode ? 'text-gray-400 hover:bg-blue-500/10 hover:text-blue-300' : 'text-gray-500 hover:bg-blue-50 hover:text-blue-600'
+                    )}
+                    aria-label="Clear search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={close}
+                className={cn('rounded-full p-2 transition-colors', darkMode ? 'text-gray-500 hover:bg-white/10 hover:text-gray-300' : 'text-gray-400 hover:bg-black/5 hover:text-gray-600')}
+                aria-label="Close file navigator"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={close}
-              className={`rounded-full p-2 transition-colors ${darkMode ? 'text-gray-500 hover:bg-white/10 hover:text-gray-300' : 'text-gray-400 hover:bg-black/5 hover:text-gray-600'}`}
-              aria-label="Close file navigator"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1">
-              {FILTERS.filter((filter) => !videoMode || filter.id === 'lrc').map((filter) => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  onClick={() => { setFilterId(filter.id); inputRef.current?.focus(); }}
-                  disabled={indexing}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filterId === filter.id
-                    ? darkMode ? 'bg-blue-500 text-white' : 'bg-gray-900 text-white'
-                    : darkMode ? 'text-gray-400 hover:bg-white/7 hover:text-gray-200' : 'text-gray-500 hover:bg-gray-200/70 hover:text-gray-800'
-                    } disabled:cursor-wait disabled:opacity-45`}
-                >
-                  {filter.label}
-                </button>
-              ))}
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1" role="group" aria-label="File type">
+                {FILTERS.filter((filter) => !videoMode || filter.id === 'lrc').map((filter) => (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    onClick={() => setFilterId(filter.id)}
+                    aria-pressed={filterId === filter.id}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-xs font-semibold transition',
+                      filterId === filter.id
+                        ? (darkMode ? 'bg-blue-500 text-white' : 'bg-gray-900 text-white')
+                        : (darkMode ? 'text-gray-400 hover:bg-white/7 hover:text-gray-200' : 'text-gray-500 hover:bg-gray-200/70 hover:text-gray-800')
+                    )}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
+              <p className={cn('truncate text-xs', muted)}>
+                Try <span className="font-mono">ext:lrc</span> or quote an exact phrase
+              </p>
             </div>
-            <p className={`truncate text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
-              Try <span className="font-mono">ext:lrc</span> or quote an exact phrase
-            </p>
           </div>
-        </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-[188px_minmax(280px,1.35fr)_minmax(240px,0.8fr)]">
-          <aside className={`flex min-h-0 flex-col overflow-hidden border-r ${darkMode ? 'border-white/7' : 'border-gray-200'}`}>
-            <div className={`shrink-0 pt-3 ${darkMode ? 'bg-slate-900/45' : 'bg-gray-50/65'}`}>
-              <div className="px-3">
+          <div className={cn(
+            'grid min-h-0 flex-1',
+            setlistMode
+              ? 'grid-cols-[200px_minmax(280px,1.25fr)_minmax(280px,0.9fr)]'
+              : 'grid-cols-[200px_minmax(280px,1.35fr)_minmax(260px,0.85fr)]'
+          )}>
+            <aside className={cn('flex min-h-0 flex-col border-r', hairline, sidePane)}>
+              <div className="shrink-0 px-2.5 pt-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    setQuery('');
-                    setCurrentDirectory(null);
-                    setBrowseParent(null);
-                    setEntries(navigatorState.recents || []);
-                    setSelectedIndex(0);
-                    inputRef.current?.focus();
-                  }}
-                  disabled={indexing}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${!currentDirectory && !query
-                    ? darkMode ? 'bg-white/8 text-white' : 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200'
-                    : darkMode ? 'text-gray-400 hover:bg-white/5' : 'text-gray-600 hover:bg-white'
-                    } disabled:cursor-wait disabled:opacity-50`}
+                  onClick={showRecents}
+                  aria-current={view === 'recent' ? 'page' : undefined}
+                  className={cn('flex h-9 w-full items-center gap-2.5 px-2.5 text-left', navRowClass(view === 'recent'))}
                 >
-                  <History className="h-4 w-4" />
+                  <History className="h-4 w-4 shrink-0" aria-hidden />
                   Recent
                 </button>
+                <p className={cn('mt-4 flex items-baseline justify-between px-2.5 pb-1 text-xs', muted)}>
+                  <span className="font-medium">Folders</span>
+                  {userRootCount >= FILE_NAVIGATOR_LIMITS.maxRoots - 5 && <span>{userRootCount} of {FILE_NAVIGATOR_LIMITS.maxRoots}</span>}
+                </p>
               </div>
 
-              <div className="mb-1 mt-5 flex w-full items-center justify-between pl-5 pr-3">
-                <span className={`text-[11px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>
-                  Sources {navigatorState.roots.length}/{maxRoots}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleAddRoot}
-                  disabled={indexing || rootLimitReached}
-                  className={`rounded-md disabled:cursor-not-allowed disabled:opacity-40 ${darkMode ? 'text-gray-500 hover:text-blue-300' : 'text-gray-400 hover:text-blue-600'}`}
-                  aria-label="Add lyrics folders"
-                  title={indexing ? 'Wait for indexing to finish' : rootLimitReached ? 'Indexed folder limit reached' : 'Add lyrics folders'}
-                >
-                  <FolderPlus className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 scrollbar-gutter-stable ${darkMode ? 'bg-slate-900/45' : 'bg-gray-50/65'}`}>
-              <div className="space-y-1">
-                {navigatorState.roots.map((root) => {
-                  const active = currentDirectory && normalizePath(currentDirectory).startsWith(normalizePath(root.path));
+              <div className="scrollbar-thin min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2.5">
+                {roots.map((root) => {
+                  const active = view === 'folder' && isNavigatorPathWithin(directory.path, root.path);
+                  const pickedHere = setlistMode ? picks.filter((pick) => isNavigatorPathWithin(pick.filePath, root.path)).length : 0;
+                  const issue = !root.available ? 'Not connected' : root.issue ? 'Too large to index' : '';
                   return (
-                    <div
-                      key={root.path}
-                      className={`group flex w-full items-center rounded-lg text-xs ${active
-                        ? darkMode ? 'bg-blue-500/15 text-blue-200' : 'bg-blue-50 text-blue-800'
-                        : darkMode ? 'text-gray-400 hover:bg-white/5' : 'text-gray-600 hover:bg-white'
-                        } ${!root.available ? 'opacity-50' : ''}`}
-                    >
+                    <div key={root.path} className={cn('group flex items-center', navRowClass(active))}>
                       <button
                         type="button"
-                        onClick={() => { setQuery(''); void loadDirectory(root.path); inputRef.current?.focus(); }}
-                        disabled={indexing}
-                        className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left disabled:cursor-wait"
-                        title={root.issue || root.path}
+                        onClick={() => void openDirectory(root.path)}
+                        aria-current={active ? 'page' : undefined}
+                        className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1 text-left"
+                        title={root.issue ? `${root.path}\n${root.issue}` : root.path}
                       >
                         {root.library
-                          ? <LibraryBig className="h-4 w-4 shrink-0 text-blue-500" />
-                          : <Folder className="h-4 w-4 shrink-0 text-amber-500" />}
+                          ? <LibraryBig className={cn('h-4 w-4 shrink-0 text-blue-500', !root.available && 'opacity-50')} aria-hidden />
+                          : <Folder className={cn('h-4 w-4 shrink-0 text-amber-500', !root.available && 'opacity-50')} aria-hidden />}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate">{root.name}</span>
-                          {root.issue && <span className="block truncate text-[11px] text-amber-500">Index limit exceeded</span>}
+                          <span className={cn('block truncate', !root.available && 'opacity-60')}>{root.name}</span>
+                          {issue && <span className={cn('block truncate text-xs font-normal', darkMode ? 'text-amber-300' : 'text-amber-700')}>{issue}</span>}
                         </span>
+                        {pickedHere > 0 && (
+                          <span className={cn('shrink-0 text-xs tabular-nums', darkMode ? 'text-blue-300' : 'text-blue-600')} aria-label={`${songCountLabel(pickedHere)} selected`}>
+                            {pickedHere}
+                          </span>
+                        )}
                       </button>
-                      {!root.library && <button
-                        type="button"
-                        onClick={(event) => void handleRemoveRoot(event, root)}
-                        disabled={indexing}
-                        className={`mr-1.5 rounded p-1 opacity-0 transition group-hover:opacity-100 focus:opacity-100 ${darkMode ? 'hover:bg-white/10 hover:text-red-300' : 'hover:bg-gray-100 hover:text-red-600'}`}
-                        aria-label={`Remove ${root.name} from indexed folders`}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>}
+                      {!root.library && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveRoot(root)}
+                          disabled={Boolean(folderAction)}
+                          className={cn('mr-1.5 hidden rounded p-1 transition-colors focus-visible:block group-hover:block', quietButton)}
+                          aria-label={`Remove ${root.name} from indexed folders`}
+                          title="Stop indexing this folder"
+                        >
+                          <X className="h-3 w-3" aria-hidden />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
               </div>
-              {!hasRoots && (
-                <div className={`mx-1 mt-3 rounded-xl border border-dashed p-3 text-xs leading-4 ${darkMode ? 'border-gray-700 text-gray-500' : 'border-gray-300 text-gray-500'}`}>
-                  Add the folder where your lyric files live.
-                </div>
-              )}
-            </div>
 
-            <div className={`shrink-0 px-3 pb-3 ${darkMode ? 'bg-slate-900/45' : 'bg-gray-50/65'}`}>
-              <Tooltip
-                content={indexing ? 'Wait for indexing to finish' : rootLimitReached ? 'Indexed folder limit reached' : 'Add lyrics folders for indexed search'}
-                side="top"
-              >
-                <button
-                  type="button"
-                  onClick={handleAddRoot}
-                  disabled={indexing || rootLimitReached}
-                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-2 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${darkMode ? 'border-gray-700 text-gray-400 hover:border-blue-500/60 hover:text-blue-300' : 'border-gray-300 text-gray-600 hover:border-blue-400 hover:text-blue-700'}`}
-                >
-                  <FolderPlus className="h-3.5 w-3.5" />
-                  {rootLimitReached ? 'Folder limit reached' : 'Add folders'}
-                </button>
-              </Tooltip>
-            </div>
-          </aside>
-
-          {indexing || directoryLoading ? (
-            <section
-              className={`col-span-2 flex min-h-0 items-center justify-center ${darkMode ? 'bg-slate-950 text-gray-500' : 'bg-white text-gray-500'}`}
-              aria-live="polite"
-              aria-busy="true"
-              role="status"
-            >
-              <div className="flex items-center gap-2 text-xs font-medium">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" aria-hidden />
-                <h2 id="file-navigator-title">
-                  {directoryLoading
-                    ? 'Opening folder…'
-                    : creatingLyricsFolder
-                    ? 'Creating lyrics folder…'
-                    : stateHydrating && !indexingPending && !remoteIndexing
-                    ? 'Preparing file navigator…'
-                    : 'Indexing lyric folders…'}
-                </h2>
-              </div>
-            </section>
-          ) : (
-            <>
-          <section className={`flex min-h-0 flex-col border-r ${darkMode ? 'border-white/7' : 'border-gray-200'}`}>
-            <div className={`flex h-11 shrink-0 items-center justify-between border-b px-4 ${darkMode ? 'border-white/7' : 'border-gray-100'}`}>
-              <div className="flex min-w-0 items-center gap-2">
-                {currentDirectory && !query && browseParent && (
-                  <button
+              <div className="shrink-0 px-2.5 py-3">
+                <Tooltip content={rootLimitReached ? 'Remove a folder to add another' : 'Choose folders on this computer to search for songs'} side="top">
+                  <Button
                     type="button"
-                    onClick={() => void loadDirectory(browseParent)}
-                    className={`rounded-md p-1 ${darkMode ? 'text-gray-400 hover:bg-white/8 hover:text-white' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`}
-                    aria-label="Open parent folder"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleAddRoot()}
+                    disabled={Boolean(folderAction) || rootLimitReached}
+                    className="w-full rounded-lg"
                   >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                )}
-                <h2 id="file-navigator-title" className="truncate text-[12px] font-semibold">{title}</h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <Popover open={sortPopoverOpen} onOpenChange={setSortPopoverOpen}>
-                  <Tooltip
-                    content={canSortFolder ? `Sort: ${activeSort.label}` : 'Open a folder to sort its files'}
-                    side="bottom"
-                    disabled={sortPopoverOpen}
-                  >
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        disabled={!canSortFolder}
-                        className={`rounded-md p-1.5 ${darkMode ? 'text-gray-500 hover:bg-white/8 hover:text-gray-200' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'} disabled:cursor-not-allowed disabled:opacity-40`}
-                        aria-label={`Sort folder by ${activeSort.label}`}
-                        aria-haspopup="menu"
-                        aria-expanded={sortPopoverOpen}
-                      >
-                        <ArrowUpDown className="h-3.5 w-3.5" />
-                      </button>
-                    </PopoverTrigger>
-                  </Tooltip>
-                  <PopoverContent
-                    align="end"
-                    sideOffset={6}
-                    role="menu"
-                    aria-label="Sort folder files"
-                    className={`z-1900 w-56 rounded-xl p-1.5 shadow-xl ${darkMode
-                      ? 'border-gray-700 bg-gray-800 text-gray-100'
-                      : 'border-gray-200 bg-white text-gray-800'
-                      }`}
-                  >
-                    <p className={`px-2.5 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
-                      Sort by
-                    </p>
-                    {SORT_OPTIONS.map((option) => {
-                      const selected = option.id === sortId;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={selected}
-                          onClick={() => handleSortChange(option.id)}
-                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${selected
-                            ? darkMode ? 'bg-blue-500/15 text-blue-200' : 'bg-blue-50 text-blue-700'
-                            : darkMode ? 'hover:bg-white/7' : 'hover:bg-gray-100'
-                            }`}
-                        >
-                          <span>{option.label}</span>
-                          {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-                        </button>
-                      );
-                    })}
-                  </PopoverContent>
-                </Popover>
-                <Tooltip
-                  content={navigatorState.status?.scanning ? 'Refreshing file index' : 'Refresh file index'}
-                  side="bottom"
-                >
-                  <button
-                    type="button"
-                    onClick={handleReindex}
-                    disabled={navigatorState.status?.scanning}
-                    className={`rounded-md p-1.5 ${darkMode ? 'text-gray-500 hover:bg-white/8 hover:text-gray-200' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'} disabled:opacity-40`}
-                    aria-label="Refresh file index"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  </button>
+                    {folderAction === 'add' ? <Loader2 className="animate-spin" /> : <FolderPlus />}
+                    {folderAction === 'add' ? 'Adding…' : rootLimitReached ? 'Folder limit reached' : 'Add folders'}
+                  </Button>
                 </Tooltip>
               </div>
-            </div>
-            <div
-              ref={resultsRef}
-              id="file-navigator-results"
-              role="listbox"
-              className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2"
-            >
+            </aside>
+
+            <section className={cn('flex min-h-0 min-w-0 flex-col border-r', hairline)}>
+              <div className={cn('flex h-11 shrink-0 items-center justify-between gap-2 border-b pl-4 pr-2', hairline)}>
+                <div className="flex min-w-0 items-center gap-2">
+                  {view === 'folder' && directory.parentPath && (
+                    <button
+                      type="button"
+                      onClick={() => void openDirectory(directory.parentPath, { highlightPath: directory.path })}
+                      className={cn('-ml-1.5 rounded-md p-1 transition-colors', quietButton)}
+                      aria-label="Open parent folder"
+                      title="Open parent folder"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </button>
+                  )}
+                  <h2 id="file-navigator-title" className="truncate text-[13px] font-semibold" title={view === 'folder' ? directory.path : undefined}>{title}</h2>
+                  {view === 'folder' && listedSongs > 0 && <span className={cn('shrink-0 text-xs', muted)}>{songCountLabel(listedSongs)}</span>}
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {canPickAll && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 rounded-lg px-2"
+                      onClick={() => (allPicked
+                        ? setPicks(removeNavigatorPicks(picks, pickableEntries))
+                        : setPicks(addNavigatorPicks(picks, pickableEntries, maxSelections)))}
+                    >
+                      {allPicked ? 'Unselect all' : 'Select all'}
+                    </Button>
+                  )}
+                  {view === 'folder' && (
+                    <Popover open={sortPopoverOpen} onOpenChange={setSortPopoverOpen}>
+                      <Tooltip content={`Sort: ${activeSort.label}`} side="bottom" disabled={sortPopoverOpen}>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className={cn('rounded-md p-1.5 transition-colors', quietButton)}
+                            aria-label={`Sort folder by ${activeSort.label}`}
+                            aria-haspopup="menu"
+                            aria-expanded={sortPopoverOpen}
+                          >
+                            <ArrowUpDown className="h-3.5 w-3.5" />
+                          </button>
+                        </PopoverTrigger>
+                      </Tooltip>
+                      <PopoverContent
+                        align="end"
+                        sideOffset={6}
+                        role="menu"
+                        aria-label="Sort folder files"
+                        className={cn(
+                          'z-1900 w-56 rounded-xl p-1.5 shadow-xl',
+                          darkMode ? 'border-white/10 bg-[#232327] text-gray-100' : 'border-black/10 bg-white text-gray-800'
+                        )}
+                      >
+                        {SORT_OPTIONS.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={option.id === sortId}
+                            onClick={() => handleSortChange(option.id)}
+                            className={cn(
+                              'flex h-8 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] transition-colors',
+                              darkMode ? 'hover:bg-white/[0.07]' : 'hover:bg-black/[0.05]'
+                            )}
+                          >
+                            <span>{option.label}</span>
+                            {option.id === sortId && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                          </button>
+                        ))}
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                  <Tooltip content={checking ? 'Checking folders for changes' : 'Check folders for changes'} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => void handleReindex()}
+                      className={cn('rounded-md p-1.5 transition-colors', quietButton)}
+                      aria-label="Check folders for changes"
+                    >
+                      <RefreshCw className={cn('h-3.5 w-3.5', checking && 'animate-spin')} />
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
+
               {error && (
-                <div className={`m-2 rounded-xl border px-3 py-2 text-xs ${darkMode ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                <div
+                  className={cn(
+                    'mx-3 mt-3 flex shrink-0 items-start gap-2 rounded-xl border px-3 py-2 text-[13px] leading-5',
+                    darkMode ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-red-200 bg-red-50 text-red-700'
+                  )}
+                  role="alert"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                   {error}
                 </div>
               )}
-              {!loading && entries.length === 0 && !error && (
-                <div className="flex h-full min-h-56 flex-col items-center justify-center px-6 text-center">
-                  <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${darkMode ? 'bg-white/5 text-gray-600' : 'bg-gray-100 text-gray-400'}`}>
-                    {query ? <Search className="h-5 w-5" /> : <History className="h-5 w-5" />}
-                  </div>
-                  <p className={`mt-3 text-sm font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                    {query ? 'No matching lyric files' : currentDirectory ? 'No lyric files in this folder' : 'No recent lyric files yet'}
-                  </p>
-                  <p className={`mt-1 max-w-xs text-xs leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
-                    {query ? 'Try fewer words, a filename fragment, or another file type.' : hasRoots ? 'Start typing to search all indexed folders.' : 'Add or create lyrics folder to begin.'}
-                  </p>
-                  {!query && !currentDirectory && !hasRoots && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCreateLyricsFolder()}
-                      disabled={creatingLyricsFolder}
-                      className="mt-4 flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-400 disabled:cursor-wait disabled:opacity-60"
-                    >
-                      {creatingLyricsFolder
-                        ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                        : <FolderPlus className="h-3.5 w-3.5" aria-hidden />}
-                      {creatingLyricsFolder ? 'Creating folder…' : 'Create lyrics folder'}
-                    </button>
+              {entries.length === 0 && !error && (
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 text-center">
+                  <p className="text-sm font-medium">{emptyMessage.title}</p>
+                  <p className={cn('mt-1 max-w-xs text-[13px] leading-5', muted)}>{emptyMessage.detail}</p>
+                  {view === 'recent' && navigatorState.loaded && roots.length === 0 && (
+                    <Button type="button" size="sm" className="mt-4 rounded-lg" onClick={() => void handleCreateLyricsFolder()} disabled={Boolean(folderAction)}>
+                      {folderAction === 'create' ? <Loader2 className="animate-spin" /> : <FolderPlus />}
+                      {folderAction === 'create' ? 'Creating folder…' : 'Create lyrics folder'}
+                    </Button>
                   )}
                 </div>
               )}
-              {displayedEntries.map((entry, index) => (
-                <ResultRow
-                  key={`${entry.kind}:${entry.filePath}`}
-                  active={index === selectedIndex}
-                  darkMode={darkMode}
-                  entry={entry}
-                  index={index}
-                  multiSelect={setlistMode}
-                  onActivate={setSelectedIndex}
-                  onOpen={openEntry}
-                  selected={selectedPaths.has(entry.filePath)}
-                />
-              ))}
-            </div>
-          </section>
+              {entries.length > 0 && (
+                <div className="min-h-0 flex-1 py-1.5">
+                  <NavigatorResults
+                    activeIndex={activeIndex}
+                    compact={view === 'folder'}
+                    darkMode={darkMode}
+                    entries={entries}
+                    listKey={listKey}
+                    onDoubleClick={handleRowDoubleClick}
+                    onRowClick={handleRowClick}
+                    pickedKeys={pickedKeys}
+                    query={shownQuery}
+                    rootNames={rootNames}
+                    selectable={setlistMode}
+                    setlistKeys={setlistKeys}
+                  />
+                </div>
+              )}
+            </section>
 
-          <aside className={`flex min-h-0 flex-col ${darkMode ? 'bg-slate-900/35' : 'bg-gray-50/55'}`}>
-            {selectedEntry ? (
-              <>
-                <div className={`shrink-0 border-b p-4 ${darkMode ? 'border-white/7' : 'border-gray-200'}`}>
-                  <div className="flex items-start gap-3">
-                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${darkMode ? 'bg-gray-800' : 'bg-white shadow-sm ring-1 ring-gray-200'}`}>
-                      <FileTypeIcon entry={selectedEntry} className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="wrap-break-word text-[13px] font-semibold leading-5">{getEntryDisplayName(selectedEntry)}</h3>
-                      <p className={`mt-0.5 break-all text-xs leading-4 ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>{selectedEntry.parentPath || selectedEntry.filePath}</p>
-                    </div>
-                  </div>
-                  {selectedEntry.kind === 'file' && (
-                    <div className={`mt-3 flex items-center gap-2 text-xs font-medium ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
-                      <span className="uppercase">{selectedEntry.fileType}</span>
-                      <span aria-hidden>·</span>
-                      <span>{formatBytes(selectedEntry.size)}</span>
-                      {formatModified(selectedEntry.modifiedMs) && <span aria-hidden>·</span>}
-                      <span>{formatModified(selectedEntry.modifiedMs)}</span>
-                    </div>
-                  )}
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                  {selectedEntry.kind === 'folder' ? (
-                    <button
-                      type="button"
-                      onClick={() => void openEntry(selectedEntry)}
-                      className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-semibold ${darkMode ? 'border-gray-700 bg-gray-800/60 hover:bg-gray-800' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
-                    >
-                      Browse folder
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  ) : preview.loading ? (
-                    <div className={`flex h-40 items-center justify-center gap-2 text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
-                      <Loader2 className="h-4 w-4 animate-spin" /> Loading preview
-                    </div>
-                  ) : preview.available && preview.content ? (
-                    <>
-                      <p className={`mb-2 text-[11px] font-bold uppercase tracking-[0.13em] ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>Preview</p>
-                      <pre className={`select-text whitespace-pre-wrap wrap-break-word font-sans text-xs leading-[1.55] ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>{preview.content}</pre>
-                      {preview.truncated && <p className={`mt-3 text-xs ${darkMode ? 'text-gray-600' : 'text-gray-400'}`}>Preview truncated</p>}
-                    </>
-                  ) : (
-                    <div className={`flex h-40 flex-col items-center justify-center text-center text-xs leading-4 ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
-                      <FileText className="mb-2 h-5 w-5" />
-                      {preview.reason || 'Preview unavailable'}
-                    </div>
-                  )}
-                </div>
-                {selectedEntry.kind === 'file' && !selectedEntry.missing && (
-                  <div className={`shrink-0 space-y-2 border-t p-3 ${darkMode ? 'border-white/7' : 'border-gray-200'}`}>
-                    <button
-                      type="button"
-                      onClick={() => void openEntry(selectedEntry)}
-                      disabled={opening}
-                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-500 to-violet-600 text-xs font-semibold text-white shadow-sm transition hover:from-blue-600 hover:to-violet-700 disabled:opacity-60"
-                    >
-                      {opening && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      {setlistMode
-                        ? selectedPaths.has(selectedEntry.filePath) ? 'Remove selection' : 'Select for setlist'
-                        : videoMode ? 'Import into Studio'
-                          : destination === 'canvas' ? 'Open in Canvas' : 'Load in Control Panel'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void window.electronAPI?.fileNavigator?.reveal?.(selectedEntry.filePath)}
-                      className={`flex h-8 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold ${darkMode ? 'text-gray-500 hover:bg-white/5 hover:text-gray-300' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800'}`}
-                    >
-                      <LocateFixed className="h-3.5 w-3.5" /> Reveal in folder
-                    </button>
+            <aside className={cn('flex min-h-0 min-w-0 flex-col', sidePane)}>
+              {setlistMode && (
+                <SelectionTray
+                  className={cn('flex-1 border-b', hairline)}
+                  darkMode={darkMode}
+                  focusedPath={focusedPick?.filePath}
+                  limit={maxSelections}
+                  onClear={() => { setPicks([]); setFocusedPick(null); }}
+                  onFocusPick={setFocusedPick}
+                  onRemove={(pick) => {
+                    setPicks(removeNavigatorPicks(picks, [pick]));
+                    if (focusedPick?.filePath === pick.filePath) setFocusedPick(null);
+                  }}
+                  picks={picks}
+                />
+              )}
+              <SongPreview
+                className={setlistMode ? 'h-[44%] shrink-0' : 'flex-1'}
+                darkMode={darkMode}
+                entry={previewEntry}
+                onOpenFolder={(entry) => void openDirectory(entry.filePath)}
+                onReveal={(entry) => void window.electronAPI?.fileNavigator?.reveal?.(entry.filePath)}
+                preview={preview}
+                query={shownQuery}
+                actions={!setlistMode && previewEntry?.kind === 'file' && !previewEntry.missing && (
+                  <div className={cn('shrink-0 border-t p-3', hairline)}>
+                    <Button type="button" className="h-10 w-full rounded-xl text-xs font-semibold" onClick={() => void activateEntry(previewEntry)} disabled={opening}>
+                      {opening && <Loader2 className="animate-spin" />}
+                      {videoMode ? 'Import into Studio' : destination === 'canvas' ? 'Open in Canvas' : 'Load in Control Panel'}
+                    </Button>
                   </div>
                 )}
-              </>
-            ) : (
-              <div className={`flex h-full flex-col items-center justify-center px-8 text-center text-xs ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
-                <FileText className="mb-3 h-7 w-7" />
-                Select a file to preview it.
-              </div>
-            )}
-          </aside>
-            </>
-          )}
-        </div>
-
-        <footer className={`flex h-14 shrink-0 items-center justify-between border-t px-4 ${darkMode ? 'border-white/7 bg-slate-900/75' : 'border-gray-200 bg-gray-50'}`}>
-          <div className={`flex items-center gap-4 text-xs ${darkMode ? 'text-gray-600' : 'text-gray-500'}`}>
-            {!indexing && !directoryLoading && (
-              <>
-                <span><kbd className="font-sans font-semibold">↑↓</kbd> Navigate</span>
-                <span><kbd className="font-sans font-semibold">Enter</kbd> {setlistMode ? 'Select' : 'Open'}</span>
-              </>
-            )}
-            <span><kbd className="font-sans font-semibold">Esc</kbd> Close</span>
-            {!indexing && !directoryLoading && currentDirectory && !query && browseParent && <span><kbd className="font-sans font-semibold">Backspace</kbd> Up</span>}
+              />
+            </aside>
           </div>
-          {setlistMode ? (
-            <button
-              type="button"
-              onClick={() => void completeSetlistSelection()}
-              disabled={indexing || selectedPaths.size === 0 || opening}
-              className="flex h-8 items-center justify-center gap-2 rounded-lg bg-blue-500 px-3 text-xs font-semibold text-white hover:bg-blue-400 disabled:opacity-45"
-            >
-              {opening && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Add {selectedPaths.size || ''} {selectedPaths.size === 1 ? 'song' : 'songs'}
-            </button>
-          ) : videoMode ? (
-            <span className={`text-xs font-semibold ${darkMode ? 'text-violet-300' : 'text-violet-700'}`}>LRC files only</span>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Tooltip content="Open a single file without indexing its folder" side="top">
-                <button
-                  type="button"
-                  onClick={() => void handleOpenStandaloneFile()}
-                  disabled={opening}
-                  className={`flex h-8 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-45 ${darkMode
-                    ? 'text-gray-300 hover:bg-white/7'
-                    : 'text-gray-600 hover:bg-white'
-                    }`}
-                >
-                  {opening ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                  Open File&hellip;
-                </button>
-              </Tooltip>
-              <div
-                className="tab-switcher-squircle relative isolate flex items-center gap-1 rounded-2xl p-1 ring-1 ring-inset ring-gray-300/40"
-                role="tablist"
-                aria-label="Open files in"
-              >
-                <SlidingTabIndicator className={darkMode ? 'bg-gray-700' : 'bg-white shadow-sm'} />
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={destination === 'control'}
-                  onClick={() => { setDestination('control'); inputRef.current?.focus(); }}
-                  className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${destination === 'control'
-                    ? darkMode ? 'text-white' : 'text-gray-900'
-                    : darkMode ? 'text-gray-500' : 'text-gray-500'
-                    }`}
-                >
-                  Control Panel
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={destination === 'canvas'}
-                  onClick={() => { setDestination('canvas'); inputRef.current?.focus(); }}
-                  className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${destination === 'canvas'
-                    ? darkMode ? 'text-white' : 'text-gray-900'
-                    : darkMode ? 'text-gray-500' : 'text-gray-500'
-                    }`}
-                >
-                  Canvas
-                </button>
-              </div>
+
+          <footer className={cn('flex h-14 shrink-0 items-center justify-between gap-4 border-t px-4', hairline)}>
+            <div className={cn('flex min-w-0 items-center gap-4 truncate text-xs', muted)}>
+              <span><kbd className="font-sans font-semibold">↑↓</kbd> Move</span>
+              <span><kbd className="font-sans font-semibold">Enter</kbd> {setlistMode ? 'Select' : 'Open'}</span>
+              {setlistMode && <span><kbd className="font-sans font-semibold">Ctrl/Cmd + Enter</kbd> Add</span>}
+              {view === 'folder' && !query && directory.parentPath && <span><kbd className="font-sans font-semibold">Backspace</kbd> Up</span>}
+              <span><kbd className="font-sans font-semibold">Esc</kbd> Close</span>
             </div>
-          )}
-        </footer>
+            {setlistMode ? (
+              <div className="flex shrink-0 items-center gap-2">
+                <Tooltip content="Add files that are not in one of your folders" side="top">
+                  <Button type="button" size="sm" variant="ghost" className="rounded-lg" onClick={() => void handleBrowseComputer()} disabled={opening}>
+                    Browse computer&hellip;
+                  </Button>
+                </Tooltip>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => void completeSetlistSelection()}
+                  disabled={picks.length === 0 || picks.length > maxSelections || opening}
+                >
+                  {opening && <Loader2 className="animate-spin" />}
+                  {picks.length === 0 ? 'Add songs' : `Add ${songCountLabel(picks.length)}`}
+                </Button>
+              </div>
+            ) : videoMode ? (
+              <span className={cn('text-xs', muted)}>LRC files only</span>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Tooltip content="Open a single file without indexing its folder" side="top">
+                  <Button type="button" size="sm" variant="ghost" className="rounded-lg" onClick={() => void handleOpenStandaloneFile()} disabled={opening}>
+                    Open file&hellip;
+                  </Button>
+                </Tooltip>
+                <div
+                  className="tab-switcher-squircle relative isolate flex items-center gap-1 rounded-2xl p-1 ring-1 ring-inset ring-gray-300/40"
+                  role="tablist"
+                  aria-label="Open files in"
+                >
+                  <SlidingTabIndicator className={darkMode ? 'bg-gray-700' : 'bg-white shadow-sm'} />
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={destination === 'control'}
+                    onClick={() => { setDestination('control'); }}
+                    className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${destination === 'control'
+                      ? darkMode ? 'text-white' : 'text-gray-900'
+                      : darkMode ? 'text-gray-500' : 'text-gray-500'
+                      }`}
+                  >
+                    Control Panel
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={destination === 'canvas'}
+                    onClick={() => { setDestination('canvas'); }}
+                    className={`tab-switcher-item-squircle relative z-10 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${destination === 'canvas'
+                      ? darkMode ? 'text-white' : 'text-gray-900'
+                      : darkMode ? 'text-gray-500' : 'text-gray-500'
+                      }`}
+                  >
+                    Canvas
+                  </button>
+                </div>
+              </div>
+            )}
+          </footer>
         </div>
       </div>
-    </div>
-  ) : null;
-
-  return typeof document !== 'undefined' ? createPortal(content, document.body) : null;
+    </div>,
+    document.body
+  );
 }

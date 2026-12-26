@@ -25,25 +25,21 @@ const IndexedLyricsFoldersPreferencesPage = ({
   const [adding, setAdding] = useState(false);
   const [creatingLyricsFolder, setCreatingLyricsFolder] = useState(false);
   const [removingPath, setRemovingPath] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [convertingSongs, setConvertingSongs] = useState(false);
   const [error, setError] = useState('');
 
   const applyResult = useCallback((result) => {
     if (!result?.success) return false;
-    setNavigatorState((previous) => {
-      if ((Number(result.status?.scanId) || 0) < (Number(previous.status?.scanId) || 0)) {
-        return previous;
-      }
-      return {
-        roots: result.roots || [],
-        status: result.status || {},
-        limits: result.limits || {},
-      };
-    });
+    setNavigatorState((previous) => ({
+      roots: result.roots || [],
+      status: mergeFileNavigatorStatus(previous.status, result.status || {}),
+      limits: result.limits || {},
+    }));
     return true;
   }, []);
 
-  const loadState = useCallback(async () => {
+  const loadState = useCallback(async (options) => {
     const api = window.electronAPI?.fileNavigator;
     if (!api?.getState) {
       setError('Indexed folders are available in the desktop app.');
@@ -53,7 +49,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
 
     const requestSequence = ++stateRequestSequenceRef.current;
     try {
-      const result = await api.getState();
+      const result = await api.getState(options);
       if (requestSequence !== stateRequestSequenceRef.current) return false;
       if (!applyResult(result)) throw new Error(result?.error || 'Could not load indexed folders');
       setError('');
@@ -71,22 +67,18 @@ const IndexedLyricsFoldersPreferencesPage = ({
   useEffect(() => {
     void loadState();
     const unsubscribe = window.electronAPI?.fileNavigator?.onChange?.((status) => {
-      if (status?.scanning === false) {
-        void loadState();
-        return;
-      }
-      if (status?.scanning === true) stateRequestSequenceRef.current += 1;
       setNavigatorState((previous) => {
         const nextStatus = mergeFileNavigatorStatus(previous.status, status);
-        if (nextStatus === previous.status) return previous;
-        return { ...previous, status: nextStatus };
+        return nextStatus === previous.status ? previous : { ...previous, status: nextStatus };
       });
+      // A folder may have been connected or disconnected along with its songs.
+      void loadState({ prefetch: true });
     });
     return () => unsubscribe?.();
   }, [loadState]);
 
   const handleAddFolder = async () => {
-    if (adding || navigatorState.status.scanning) return;
+    if (adding) return;
     setAdding(true);
     setError('');
     onPersistenceChange?.('start');
@@ -113,7 +105,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
   };
 
   const handleRemoveFolder = async (root) => {
-    if (navigatorState.status.scanning || removingPath) return;
+    if (removingPath) return;
     const confirmation = await showModal({
       title: `Remove ${root.name || 'this folder'}?`,
       description: 'LyricDisplay will stop indexing this folder. No files will be moved or deleted.',
@@ -146,7 +138,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
   };
 
   const handleCreateLyricsFolder = async () => {
-    if (creatingLyricsFolder || adding || navigatorState.status.scanning) return;
+    if (creatingLyricsFolder || adding) return;
     setCreatingLyricsFolder(true);
     setError('');
     onPersistenceChange?.('start');
@@ -176,7 +168,8 @@ const IndexedLyricsFoldersPreferencesPage = ({
   };
 
   const handleReindex = async () => {
-    if (navigatorState.status.scanning) return;
+    if (refreshing) return;
+    setRefreshing(true);
     setError('');
     try {
       const result = await window.electronAPI?.fileNavigator?.reindex?.();
@@ -187,6 +180,8 @@ const IndexedLyricsFoldersPreferencesPage = ({
         message: nextError?.message || 'Could not refresh the file index.',
         variant: 'error',
       });
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -233,7 +228,9 @@ const IndexedLyricsFoldersPreferencesPage = ({
   const { roots, status } = navigatorState;
   const maxRoots = FILE_NAVIGATOR_LIMITS.maxRoots;
   const maxRootSizeMb = Math.round(FILE_NAVIGATOR_LIMITS.maxSourceBytesPerRoot / (1024 * 1024));
-  const rootLimitReached = roots.length >= maxRoots;
+  // The song library is always indexed and does not use up a place.
+  const rootLimitReached = roots.filter((root) => !root.library).length >= maxRoots;
+  const checking = Boolean(status.scanning) || refreshing;
 
   return (
     <div>
@@ -248,7 +245,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
               <AlwaysInfoButton
                 side="left"
                 ariaLabel="About indexed lyrics folders"
-                content={`LyricDisplay searches these folders without moving or managing your files. TXT and LRC contents are indexed for lyric search; Markdown, RTF, and DOCX files are indexed by name and location. Up to ${maxRoots} focused folders and ${maxRootSizeMb} MB of supported files per folder can be indexed.`}
+                content={`LyricDisplay searches these folders without moving or managing your files. LDSONG, TXT, and LRC contents are indexed for lyric search; Markdown, RTF, and DOCX files are indexed by name and location. Up to ${maxRoots} focused folders and ${maxRootSizeMb} MB of supported files per folder can be indexed.`}
               />
             </div>
             <p className={`text-[13px] ${mutedClass}`}>
@@ -262,14 +259,14 @@ const IndexedLyricsFoldersPreferencesPage = ({
             size="icon"
             variant="outline"
             onClick={handleReindex}
-            disabled={loading || status.scanning}
+            disabled={loading}
             aria-label="Refresh lyrics index"
             title="Refresh lyrics index"
             className="h-8 w-8"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${status.scanning ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
           </Button>
-          <Button type="button" size="sm" onClick={handleAddFolder} disabled={adding || creatingLyricsFolder || status.scanning || rootLimitReached} className="gap-1.5">
+          <Button type="button" size="sm" onClick={handleAddFolder} disabled={adding || creatingLyricsFolder || rootLimitReached} className="gap-1.5">
             {adding || creatingLyricsFolder ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderPlus className="h-3.5 w-3.5" />}
             {creatingLyricsFolder ? 'Creating…' : rootLimitReached ? 'Folder limit reached' : 'Add folders'}
           </Button>
@@ -310,7 +307,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
               type="button"
               size="sm"
               onClick={() => void handleCreateLyricsFolder()}
-              disabled={creatingLyricsFolder || status.scanning}
+              disabled={creatingLyricsFolder}
               className="mt-3 gap-1.5"
             >
               {creatingLyricsFolder
@@ -341,7 +338,7 @@ const IndexedLyricsFoldersPreferencesPage = ({
                   size="sm"
                   variant="ghost"
                   onClick={() => void handleRemoveFolder(root)}
-                  disabled={status.scanning || Boolean(removingPath)}
+                  disabled={Boolean(removingPath)}
                   className={`h-7 shrink-0 gap-1 px-2 text-[13px] ${darkMode
                     ? 'text-red-400 hover:bg-red-950/40 hover:text-red-300'
                     : 'text-red-600 hover:bg-red-50 hover:text-red-700'
@@ -383,13 +380,13 @@ const IndexedLyricsFoldersPreferencesPage = ({
         </div>
       )}
 
-      {status.scanning && (
+      {checking && (
         <p className={`mt-3 flex items-center gap-2 text-[13px] ${mutedClass}`}>
           <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
           Updating index
         </p>
       )}
-      {!status.scanning && status.contentTruncated && (
+      {!checking && status.contentTruncated && (
         <p className={`mt-3 flex items-start gap-2 text-[13px] ${mutedClass}`}>
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
           Searchable lyric content reached its safe memory budget. All filenames and paths remain indexed.

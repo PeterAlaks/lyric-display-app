@@ -122,7 +122,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   loadLyricsFile: () => ipcRenderer.invoke('load-lyrics-file'),
   parseLyricsFile: (payload) => ipcRenderer.invoke('parse-lyrics-file', payload),
   fileNavigator: {
-    getState: () => ipcRenderer.invoke('file-navigator:get-state'),
+    getState: (options) => ipcRenderer.invoke('file-navigator:get-state', options),
     getSaveDestinations: (preferredDirectory) => ipcRenderer.invoke('file-navigator:save-destinations', preferredDirectory),
     addRoot: () => ipcRenderer.invoke('file-navigator:add-root'),
     createLyricsFolder: () => ipcRenderer.invoke('file-navigator:create-lyrics-folder'),

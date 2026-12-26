@@ -32,6 +32,19 @@ test('canonical lyric loader validates, reads, and grants an opened local file',
   }
 });
 
+test('songs saved by older Windows editors keep their apostrophes when loaded and converted', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'lyricdisplay-ansi-'));
+  const filePath = path.join(directory, 'Hold On.txt');
+  try {
+    await writeFile(filePath, Buffer.from('Don\x92t let go', 'latin1'));
+    assert.equal((await readLyricsFileFromPath(filePath, { remember: false })).content, 'Don’t let go');
+    const { targetPath } = await convertTextSongFileToLdsong(filePath);
+    assert.match(await readFile(targetPath, 'utf8'), /Don’t let go/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('canonical lyric loader rejects unsupported local file types', async () => {
   await assert.rejects(
     validateLyricImportPath(path.join(os.tmpdir(), 'lyrics.pdf')),

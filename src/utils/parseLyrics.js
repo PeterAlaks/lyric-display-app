@@ -9,6 +9,7 @@ import {
 } from '../../shared/lyricsParsing/lineClassification.js';
 import { parseTxtContent } from '../../shared/lyricsParsing/txtParser.js';
 import { processRawTextToLines } from '../../shared/lyricsParsing/txtProcessor.js';
+import { readLyricFileText } from '../../shared/lyricImportRegistry.js';
 
 /**
  * Parses a .txt file and extracts the raw text and processed lyric lines.
@@ -16,27 +17,7 @@ import { processRawTextToLines } from '../../shared/lyricsParsing/txtProcessor.j
  * @param {object} options - Parsing options including enableSplitting
  * @returns {Promise<{rawText: string, processedLines: Array}>} - Resolves to an object
  */
-export const parseLyrics = (file, options = {}) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = (event) => {
-      try {
-        const rawText = event.target.result;
-        const parsed = parseTxtContent(rawText, options);
-        resolve(parsed);
-      } catch (error) {
-        reject(error);
-      }
-    };
-
-    reader.onerror = (error) => {
-      reject(error);
-    };
-
-    reader.readAsText(file);
-  });
-};
+export const parseLyrics = async (file, options = {}) => parseTxtContent(await readLyricFileText(file), options);
 
 export { processRawTextToLines, parseTxtContent };
 

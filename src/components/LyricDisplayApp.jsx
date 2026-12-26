@@ -398,6 +398,7 @@ const DesktopControlPanel = () => {
     handleIntelligentAutoplayToggle,
     handleClearOutput,
     handleOutputTabSwitch,
+    handleAddOutput,
     searchQuery,
     clearSearch,
     totalMatches,
@@ -604,7 +605,7 @@ const DesktopControlPanel = () => {
                   );
                 })}
                 {allOutputIds.length < DEFAULT_OUTPUT_IDS.length + MAX_CUSTOM_OUTPUTS && (
-                  <Tooltip content="Add a new output" side="bottom">
+                  <Tooltip content="Add a new output (+)" side="bottom">
                     <button
                       onClick={(e) => { e.stopPropagation(); handleAddOutput(); }}
                       className={`tab-switcher-item-squircle relative z-10 flex-1 flex items-center justify-center h-full min-w-0 rounded-xl transition-colors ${darkMode ? 'hover:bg-gray-600 text-gray-400 hover:text-gray-200' : 'hover:bg-gray-200 text-gray-400 hover:text-gray-600'}`}

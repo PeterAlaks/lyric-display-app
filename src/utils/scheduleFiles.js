@@ -1,4 +1,5 @@
 import { extractLyricTextFromSource } from '../../shared/documentTextExtraction.js';
+import { readLyricFileText } from '../../shared/lyricImportRegistry.js';
 import {
   parseScheduleDocument,
   parseScheduleText,
@@ -48,7 +49,7 @@ export async function importScheduleFile(file) {
   const fileType = fileTypeForExtension(extension);
   let extractedText;
   if (fileType === 'txt' || fileType === 'md') {
-    extractedText = await file.text();
+    extractedText = await readLyricFileText(file);
   } else {
     extractedText = await extractLyricTextFromSource({
       fileType,

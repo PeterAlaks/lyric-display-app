@@ -11,6 +11,7 @@ import {
   getLyricFormatLabel,
   getLyricOriginLabel,
   getLyricImportFormatForName,
+  readLyricFileText,
   stripLyricImportExtension,
 } from '../../shared/lyricImportRegistry.js';
 
@@ -56,7 +57,7 @@ const useFileUpload = () => {
         : (parsed.rawText || '');
       if ((isLrc || fileType === 'txt' || fileType === 'ldsong') && typeof additionalOptions.rawText !== 'string' && file && typeof file.text === 'function') {
         try {
-          sourceContent = await file.text();
+          sourceContent = await readLyricFileText(file);
         } catch {
           sourceContent = parsed.rawText || '';
         }

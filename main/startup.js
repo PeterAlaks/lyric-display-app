@@ -18,6 +18,12 @@ import * as userPreferences from './userPreferences.js';
 import { waitForRendererStartup } from './startupReadiness.js';
 import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
 import { findAvailableBackendPort } from './portAvailability.js';
+import { activateFileNavigator, loadFileNavigator } from './fileNavigator.js';
+
+// The song library loads alongside the rest of startup. If a slow disk holds it up,
+// it finishes in the background rather than keeping the control panel closed.
+const SONG_LIBRARY_STARTUP_WAIT_MS = 1500;
+const SONG_LIBRARY_CHECK_DELAY_MS = 2500;
 
 const isOutputRoute = (url) => /(?:#\/|\/)(stage|time|output\d+)(?:\?|$)/i.test(String(url || ''));
 
@@ -211,6 +217,11 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
  */
 export async function performStartupSequence({ menuAPI, requestRendererModal, handleDisplayChange, headless = false, obsDockPairingToken = null }) {
   registerLyricVideoMediaProtocol();
+  const songLibraryReady = headless
+    ? Promise.resolve()
+    : loadFileNavigator().catch((error) => {
+      console.warn('[Startup] Song library could not be loaded:', error?.message || error);
+    });
   try {
     updateLoadingStatus('Starting backend server');
     await startBackend({
@@ -274,6 +285,12 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
     initializeNdiManager();
     await new Promise(resolve => setTimeout(resolve, 200));
 
+    updateLoadingStatus('Loading song library');
+    await Promise.race([
+      songLibraryReady,
+      new Promise(resolve => setTimeout(resolve, SONG_LIBRARY_STARTUP_WAIT_MS)),
+    ]);
+
     updateLoadingStatus('Establishing secure session');
     await new Promise(resolve => setTimeout(resolve, 500));
 
@@ -318,6 +335,9 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
       setUpdateSessionActive(liveSession);
       if (!isDev && autoCheck) checkForUpdates(false);
     }, 2000);
+
+    // Reading the lyric folders waits until the control panel is up and usable.
+    setTimeout(() => { void activateFileNavigator(); }, SONG_LIBRARY_CHECK_DELAY_MS);
 
     setTimeout(() => {
       performStartupDisplayCheck(requestRendererModal);

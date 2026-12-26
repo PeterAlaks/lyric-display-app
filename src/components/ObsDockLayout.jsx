@@ -570,7 +570,7 @@ export default function ObsDockLayout() {
     handleLineSelect,
     handleToggle: handleToggleOutput,
     handleClearOutput,
-    handleOutputTabSwitch: setActiveOutput,
+    handleOutputTabSwitch: whenDockFocused(setActiveOutput),
     searchQuery,
     clearSearch,
     totalMatches,

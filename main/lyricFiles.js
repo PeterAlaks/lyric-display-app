@@ -4,6 +4,7 @@ import { createLdsongFromImportedText, extractLyricTextFromSource } from '../sha
 import { isLdsongContent } from '../shared/lyricsParsing/ldsong.js';
 import { extractSongMetadataHeader } from '../shared/lyricsParsing/songMetadata.js';
 import {
+  decodeLyricText,
   getLyricImportFormatForName,
   normalizeLyricFileType,
 } from '../shared/lyricImportRegistry.js';
@@ -136,7 +137,7 @@ export async function convertTextSongFileToLdsong(filePath, {
   const targetPath = path.join(path.dirname(sourcePath), `${path.basename(sourcePath, path.extname(sourcePath))}.ldsong`);
   const fileStat = await stat(sourcePath);
   assertLyricImportSize(fileStat.size, await getActiveLyricImportByteLimit());
-  const text = await readFile(sourcePath, 'utf8');
+  const text = decodeLyricText(await readFile(sourcePath));
   if (isLdsongContent(text)) return { status: 'skipped', reason: 'structured', sourcePath };
   if (!text.trim()) return { status: 'skipped', reason: 'empty', sourcePath };
 

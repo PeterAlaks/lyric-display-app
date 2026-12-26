@@ -20,7 +20,7 @@ Key capabilities include:
 - Independent typography, positioning, transitions, backgrounds, media, and full-screen styling per output.
 - A structured song editor that saves LyricDisplay Songs (`.ldsong`), whose sections and slides display identically on every computer, alongside the classic text canvas.
 - Text, LRC, Markdown, RTF, and DOCX imports, plus `.ldset` setlists and `.ldsch` event schedules.
-- A keyboard-first local file navigator with indexed filename/path search, TXT/LRC lyric search and previews, recent files, and watched source folders.
+- A keyboard-first local file navigator with instant filename/path search, forgiving lyric search and previews for LDSONG/TXT/LRC songs, recent files, and watched source folders.
 - A compact indexed-folder save picker with keyboard navigation, safe overwrite confirmation, and an optional native Save As escape hatch.
 - Bounded indexing safeguards: up to 10 focused source folders, 512 MB of supported files per folder, and capped searchable TXT/LRC content memory.
 - Built-in song editing, translation grouping, timestamps, search, autoplay, and lyric video export.

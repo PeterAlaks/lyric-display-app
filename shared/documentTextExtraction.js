@@ -6,7 +6,7 @@ import {
   parseLdsongContent,
   serializeLdsongDocument,
 } from './lyricsParsing/ldsong.js';
-import { getLyricParserType, normalizeLyricFileType } from './lyricImportRegistry.js';
+import { decodeLyricText, getLyricParserType, normalizeLyricFileType } from './lyricImportRegistry.js';
 import {
   MAX_DOCX_ARCHIVE_ENTRIES,
   MAX_DOCX_ENTRY_BYTES,
@@ -32,16 +32,6 @@ const RTF_DESTINATIONS_TO_SKIP = new Set([
   'annotation',
   'themedata',
 ]);
-
-function decodeUtf8Bytes(bytes) {
-  if (bytes == null) return '';
-  const buffer = bytes instanceof ArrayBuffer
-    ? bytes
-    : ArrayBuffer.isView(bytes)
-      ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-      : bytes;
-  return new TextDecoder('utf-8').decode(buffer);
-}
 
 function decodeRtfBytes(bytes) {
   if (bytes == null) return '';
@@ -313,13 +303,12 @@ export async function extractLyricTextFromSource({
 
   let text = typeof rawText === 'string' ? rawText : null;
   if (text === null && path && typeof readFile === 'function') {
-    const content = await readFile(path, normalizedType === 'rtf' ? undefined : 'utf8');
-    text = normalizedType === 'rtf' && typeof content !== 'string'
-      ? decodeRtfBytes(content)
-      : String(content || '');
+    const content = await readFile(path);
+    if (typeof content === 'string') text = content;
+    else text = normalizedType === 'rtf' ? decodeRtfBytes(content) : decodeLyricText(content);
   }
   if (text === null && rawBytes) {
-    text = normalizedType === 'rtf' ? decodeRtfBytes(rawBytes) : decodeUtf8Bytes(rawBytes);
+    text = normalizedType === 'rtf' ? decodeRtfBytes(rawBytes) : decodeLyricText(rawBytes).replace(/^\uFEFF/, '');
   }
   if (text === null) text = '';
 

@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import path from 'path';
 import { stat } from 'fs/promises';
 import {
   addFileNavigatorRoots,
@@ -25,9 +26,9 @@ function errorResult(error, fallback) {
 }
 
 export function registerFileNavigatorHandlers({ getMainWindow }) {
-  ipcMain.handle('file-navigator:get-state', async () => {
+  ipcMain.handle('file-navigator:get-state', async (_event, options = {}) => {
     try {
-      return { success: true, ...(await getFileNavigatorState()) };
+      return { success: true, ...(await getFileNavigatorState({ prefetch: options?.prefetch === true })) };
     } catch (error) {
       return errorResult(error, 'Could not initialize the file navigator');
     }
@@ -146,22 +147,35 @@ export function registerFileNavigatorHandlers({ getMainWindow }) {
         .filter((filePath) => typeof filePath === 'string' && filePath.trim()))]
         .slice(0, 100);
       if (requestedPaths.length === 0) throw new Error('No lyric files selected');
-      const files = await Promise.all(requestedPaths.map(async (filePath) => {
-        const resolved = await resolveFileNavigatorSelection(filePath);
-        const payload = await readLyricsFileFromPath(resolved, {
-          remember: false,
-          grantWrite: false,
-        });
-        const fileStat = await stat(resolved);
-        return {
-          name: payload.fileName,
-          content: payload.content,
-          fileType: payload.fileType,
-          filePath: payload.filePath,
-          lastModified: fileStat.mtimeMs,
-        };
+      // One moved or empty song should not cost the operator the rest of the selection.
+      const failed = [];
+      const loaded = await Promise.all(requestedPaths.map(async (filePath) => {
+        try {
+          const resolved = await resolveFileNavigatorSelection(filePath);
+          const payload = await readLyricsFileFromPath(resolved, {
+            remember: false,
+            grantWrite: false,
+          });
+          if (!payload.content) throw new Error('The file is empty');
+          const fileStat = await stat(resolved);
+          return {
+            name: payload.fileName,
+            content: payload.content,
+            fileType: payload.fileType,
+            filePath: payload.filePath,
+            requestedPath: filePath,
+            lastModified: fileStat.mtimeMs,
+          };
+        } catch (error) {
+          failed.push({
+            filePath,
+            fileName: path.basename(filePath),
+            error: error?.code === 'ENOENT' ? 'The file was moved or deleted' : (error?.message || 'Could not be read'),
+          });
+          return null;
+        }
       }));
-      return { success: true, files };
+      return { success: true, files: loaded.filter(Boolean), failed };
     } catch (error) {
       return errorResult(error, 'Could not load the selected lyric files');
     }
