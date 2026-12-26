@@ -235,12 +235,12 @@ const DesktopControlPanel = () => {
   });
 
   const handleImportFromLibrary = React.useCallback(async (params) => {
-    const result = await baseHandleImportFromLibrary(params, lyrics);
+    const result = await baseHandleImportFromLibrary(params);
     if (result) {
       trackAction('song_loaded');
     }
     return result;
-  }, [baseHandleImportFromLibrary, lyrics, trackAction]);
+  }, [baseHandleImportFromLibrary, trackAction]);
 
   const {
     quickParserOpen,

@@ -281,3 +281,126 @@ test('mergeResults recognizes instrumental version signals from metadata', () =>
 
   assert.equal(top.metadata.instrumental, true);
 });
+
+const rank = (query, results, options = {}) => {
+  let meta = null;
+  const merged = mergeResults([{ provider: { id: 'mock', displayName: 'Mock' }, results }], {
+    query,
+    limit: 10,
+    includeDedupDropped: true,
+    onMergeMeta: (nextMeta) => { meta = nextMeta; },
+    ...options,
+  });
+  return { merged, meta };
+};
+
+test('analyzeQuery only recognizes known artists as whole words', () => {
+  assert.equal(analyzeQuery('Messiah').inferredArtist, null);
+  assert.equal(analyzeQuery('Chandelier Sia').inferredArtist, 'sia');
+});
+
+test('analyzeQuery keeps title words that also appear in the artist name', () => {
+  const analysis = analyzeQuery('I Speak Jesus Jesus Culture');
+
+  assert.equal(analysis.inferredArtist, 'jesus culture');
+  assert.equal(analysis.inferredTitle, 'i speak jesus');
+});
+
+test('analyzeQuery recognizes artists written with "and" instead of "&"', () => {
+  const analysis = analyzeQuery('Great Are You Lord All Sons and Daughters');
+
+  assert.equal(analysis.inferredArtist, 'all sons daughters');
+  assert.equal(analysis.inferredTitle, 'great are you lord');
+});
+
+test('analyzeQuery does not treat "by" inside a title as an artist separator', () => {
+  const analysis = analyzeQuery('Stand By Me');
+
+  assert.equal(analysis.inferredArtist, null);
+  assert.equal(analysis.inferredTitle, 'stand by me');
+});
+
+test('mergeResults matches titles without their apostrophes or thousands separators', () => {
+  const { merged } = rank('gods not dead', [
+    { provider: 'lrclib', title: 'Not Dead', artist: 'Someone' },
+    { provider: 'lrclib', title: "God's Not Dead", artist: 'Newsboys' },
+  ]);
+  assert.equal(merged[0].artist, 'Newsboys');
+
+  const analysis = analyzeQuery('10000 reasons');
+  const { signals } = calculateRelevanceScore({ provider: 'lrclib', title: '10,000 Reasons', artist: 'Matt Redman' }, analysis);
+  assert.equal(signals.exactTitleMatch, true);
+});
+
+test('mergeResults ranks a title with a bracketed subtitle just behind the plain title', () => {
+  const { merged } = rank('10000 Reasons Matt Redman', [
+    { provider: 'lyricsOvh', title: 'We Are The Free (Live)', artist: 'Matt Redman' },
+    { provider: 'lrclib', title: '10,000 Reasons (Bless the Lord)', artist: 'Matt Redman' },
+    { provider: 'lrclib', title: '10,000 Reasons', artist: 'Someone Else' },
+  ]);
+
+  assert.equal(merged[0].title, '10,000 Reasons (Bless the Lord)');
+});
+
+test('mergeResults matches an artist credited alongside others', () => {
+  const { merged } = rank('Goodness of God Bethel Music', [
+    { provider: 'lrclib', title: 'Goodness of God', artist: 'Rhett Walker' },
+    { provider: 'lrclib', title: 'Goodness of God', artist: 'Bethel Music, Jenn Johnson' },
+  ]);
+
+  assert.equal(merged[0].artist, 'Bethel Music, Jenn Johnson');
+});
+
+test('mergeResults puts the bundled hymn ahead of recordings with the same title', () => {
+  const recordings = ['Aretha Franklin', 'George Jones', 'Kenny Rogers', 'Hayley Westenra', 'Judy Collins'].map((artist) => ({
+    provider: 'lrclib',
+    title: 'Amazing Grace',
+    artist,
+    metadata: { hasSyncedLyrics: true, hasPlainLyrics: true },
+  }));
+  const { merged } = rank('amazing grace', [
+    ...recordings,
+    { provider: 'openHymnal', title: 'Amazing Grace', artist: 'John Newton' },
+  ], { limit: 4 });
+
+  assert.equal(merged[0].provider, 'openHymnal');
+});
+
+test('mergeResults only reads version words where titles state a version', () => {
+  const { merged } = rank('way maker', [
+    { provider: 'lrclib', title: 'I Live for You', artist: 'Sinach' },
+    { provider: 'lrclib', title: 'Way Maker (Live)', artist: 'Sinach' },
+    { provider: 'lrclib', title: 'Way Maker - Live at Easter', artist: 'Leeland' },
+    { provider: 'lrclib', title: 'Way Maker', artist: 'Sinach', album: 'Way Maker [Live] [Disc 2]' },
+    { provider: 'openHymnal', title: 'Rock of Ages', artist: 'Augustus Toplady', snippet: 'Cover my head, that I may live' },
+  ], { limit: 10, minScoreThreshold: 0 });
+  const versionsByTitle = Object.fromEntries(merged.map((item) => [`${item.title}|${item.artist}`, item.versions]));
+
+  assert.deepEqual(versionsByTitle, {
+    'I Live for You|Sinach': [],
+    'Way Maker (Live)|Sinach': ['live'],
+    'Way Maker - Live at Easter|Leeland': ['live'],
+    'Way Maker|Sinach': ['live'],
+    'Rock of Ages|Augustus Toplady': [],
+  });
+});
+
+test('mergeResults does not penalize a title for containing the requested version word', () => {
+  const analysis = analyzeQuery('i live for you sinach songs');
+  const { signals } = calculateRelevanceScore({ provider: 'lrclib', title: 'I Live for You', artist: 'Sinach' }, analysis);
+
+  assert.equal(signals.versionMissing, undefined);
+});
+
+test('mergeResults keeps every candidate reachable when the limit cuts the list', () => {
+  const { merged, meta } = rank('way maker', ['Sinach', 'Leeland', 'Mandisa', 'Christafari', 'Paul McClure', 'Priscilla Bueno'].map((artist, index) => ({
+    id: `lrclib:${index}`,
+    provider: 'lrclib',
+    title: 'Way Maker',
+    artist,
+  })), { limit: 4 });
+  const reachable = [...merged, ...meta.lowQualityResults].map((item) => item.id).sort();
+
+  assert.equal(merged.length, 4);
+  assert.deepEqual(reachable, ['lrclib:0', 'lrclib:1', 'lrclib:2', 'lrclib:3', 'lrclib:4', 'lrclib:5']);
+});

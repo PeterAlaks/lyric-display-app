@@ -1,15 +1,19 @@
 import { BookOpen, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-const VERSION_LABELS = [
-  { key: 'live', label: 'Live', pattern: /\blive\b|\bconcert\b|\bsession\b/i },
-  { key: 'acoustic', label: 'Acoustic', pattern: /\bacoustic\b|\bstripped\b|\bunplugged\b/i },
-  { key: 'remix', label: 'Remix', pattern: /\bremix\b|\bmix\b/i },
-  { key: 'instrumental', label: 'Instrumental', pattern: /\binstrumental\b|\bkaraoke\b/i },
-  { key: 'radio', label: 'Radio edit', pattern: /\bradio edit\b|\bedit\b/i },
-  { key: 'cover', label: 'Cover', pattern: /\bcover\b/i },
-  { key: 'demo', label: 'Demo', pattern: /\bdemo\b/i },
-];
+const VERSION_LABELS = {
+  live: 'Live',
+  acoustic: 'Acoustic',
+  remix: 'Remix',
+  instrumental: 'Instrumental',
+  radio_edit: 'Radio edit',
+  cover: 'Cover',
+  demo: 'Demo',
+  remastered: 'Remastered',
+  extended: 'Extended',
+};
+
+const nameList = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
 const formatDuration = (duration) => {
   const numeric = Number(duration);
@@ -20,15 +24,9 @@ const formatDuration = (duration) => {
 };
 
 const getResultBadges = (item) => {
-  const badges = [];
-  const versionText = `${item?.title || ''} ${item?.album || ''} ${item?.snippet || ''}`;
-
-  VERSION_LABELS.forEach(({ key, label, pattern }) => {
-    if (badges.some((badge) => badge.key === key)) return;
-    if (pattern.test(versionText) || (key === 'instrumental' && item?.metadata?.instrumental)) {
-      badges.push({ key, label });
-    }
-  });
+  const badges = (item?.versions || [])
+    .filter((version) => VERSION_LABELS[version])
+    .map((version) => ({ key: version, label: VERSION_LABELS[version] }));
 
   if (item?.metadata?.hasSyncedLyrics) {
     badges.push({ key: 'synced', label: 'Synced' });
@@ -65,16 +63,26 @@ const ResultBadges = ({ darkMode, item }) => {
   );
 };
 
+const SearchingLabel = ({ pendingProviders }) => (
+  <>
+    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+    <span>Searching {pendingProviders.length > 0 ? nameList.format(pendingProviders) : 'libraries'}...</span>
+  </>
+);
+
 export const SuggestionsList = ({
   darkMode,
+  failedProviders,
   handleSelectResult,
   isSearchFocused,
   items,
+  loading,
+  pendingProviders,
   popover = false,
   providerMap,
-  query,
   selectionIndex,
   selectionLoadingId,
+  selectWithPointer,
   setSelectionIndex,
   showFullResults,
   suggestionListRef,
@@ -86,12 +94,12 @@ export const SuggestionsList = ({
     : `mt-3 rounded-xl border ${darkMode ? 'border-gray-800 bg-gray-900/60' : 'border-gray-200 bg-white'}`;
 
   if (!items?.length) {
-    if (!query.trim()) return null;
-
     return (
       <div className={containerClassName}>
-        <p className={`p-4 text-sm ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
-          No suggestions yet.
+        <p role="status" className={`flex items-center gap-2 p-4 text-sm ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+          {loading && <SearchingLabel pendingProviders={pendingProviders} />}
+          {!loading && failedProviders.length > 0 && `${nameList.format(failedProviders)} didn't respond. Press Enter to try again.`}
+          {!loading && failedProviders.length === 0 && 'No matches found.'}
         </p>
       </div>
     );
@@ -100,6 +108,7 @@ export const SuggestionsList = ({
   return (
     <div
       ref={suggestionListRef}
+      onMouseLeave={() => setSelectionIndex(-1)}
       className={`${containerClassName} max-h-64 overflow-y-auto ${popover ? (darkMode ? 'bg-[linear-gradient(135deg,rgba(255,255,255,0.025)_0,rgba(255,255,255,0)_36%)]' : 'bg-[linear-gradient(135deg,rgba(15,23,42,0.025)_0,rgba(15,23,42,0)_36%)]') : ''}`}
     >
       {items.map((item, index) => {
@@ -112,13 +121,14 @@ export const SuggestionsList = ({
             key={item.id}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => handleSelectResult(item)}
-            disabled={isLoading}
+            aria-busy={isLoading || undefined}
             className={`flex w-full items-center justify-between gap-3 border-b px-4 py-3 text-left transition last:border-b-0 ${darkMode
-              ? `${isSelected ? 'bg-blue-500/10 text-blue-100' : 'border-gray-800'} hover:bg-blue-500/5 disabled:hover:bg-transparent`
-              : `${isSelected ? 'bg-blue-50/80 text-blue-950' : 'border-gray-100'} hover:bg-blue-50/50 disabled:hover:bg-transparent`
+              ? `${isSelected ? 'bg-blue-500/10 text-blue-100' : 'border-gray-800'} hover:bg-blue-500/5`
+              : `${isSelected ? 'bg-blue-50/80 text-blue-950' : 'border-gray-100'} hover:bg-blue-50/50`
               }`}
             aria-selected={isSelected}
-            onMouseEnter={() => setSelectionIndex(index)}
+            onMouseMove={() => selectWithPointer(index)}
+            onFocus={() => setSelectionIndex(index)}
           >
             <div className="min-w-0">
               <p className={`truncate text-sm font-medium ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>{item.title}</p>
@@ -134,12 +144,18 @@ export const SuggestionsList = ({
           </button>
         );
       })}
+      {loading && (
+        <p role="status" className={`flex items-center gap-2 border-t px-4 py-2.5 text-xs ${darkMode ? 'border-gray-800 text-gray-400' : 'border-gray-100 text-gray-500'}`}>
+          <SearchingLabel pendingProviders={pendingProviders} />
+        </p>
+      )}
     </div>
   );
 };
 
 export const FullResultsList = ({
   darkMode,
+  failedProviders,
   fullResultsRef,
   handleSelectResult,
   handleShowLowQuality,
@@ -147,38 +163,44 @@ export const FullResultsList = ({
   lastError,
   loadingFullResults,
   lowQualityResults,
+  pendingProviders,
   performFullSearch,
   providerMap,
   selectionIndex,
   selectionLoadingId,
+  selectWithPointer,
   setSelectionIndex,
   showFullResults,
   showingLowQuality,
 }) => {
-  if (loadingFullResults) {
+  if (loadingFullResults && !items?.length) {
     return (
       <div className="mt-6 flex min-h-32 items-center justify-center">
-        <div className="flex items-center gap-2 text-sm text-gray-500">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          Fetching results...
+        <div role="status" className="flex items-center gap-2 text-sm text-gray-500">
+          <SearchingLabel pendingProviders={pendingProviders} />
         </div>
       </div>
     );
   }
 
   if (!items?.length) {
+    const searchFailed = failedProviders.length > 0 || (lastError?.context === 'fullSearch' && lastError.retryable);
     return (
       <div className="mt-6">
         <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
           <BookOpen className={`w-6 h-6 ${darkMode ? 'text-gray-400' : 'text-gray-500'}`} />
           <div>
-            <p className={`text-sm ${darkMode ? 'text-gray-200' : 'text-gray-600'}`}>No matches found. Try a different title or artist.</p>
-            {lastError && lastError.context === 'fullSearch' && lastError.retryable && (
+            <p role="status" className={`text-sm ${darkMode ? 'text-gray-200' : 'text-gray-600'}`}>
+              {!searchFailed && 'No matches found. Try a different title or artist.'}
+              {searchFailed && (failedProviders.length > 0
+                ? `Nothing found yet, and ${nameList.format(failedProviders)} didn't respond.`
+                : lastError.message)}
+            </p>
+            {searchFailed && (
               <Button
                 size="sm"
                 variant="outline"
                 onClick={performFullSearch}
-                disabled={loadingFullResults}
                 className="mt-3"
               >
                 Retry Search
@@ -193,8 +215,25 @@ export const FullResultsList = ({
   return (
     <div
       ref={fullResultsRef}
-      className="mt-2 overflow-y-auto"
+      className="overflow-y-auto"
+      onMouseLeave={() => setSelectionIndex(-1)}
     >
+      <p role="status" className="flex min-h-5 items-center gap-2 px-1 text-xs text-gray-500 sm:px-2">
+        {loadingFullResults && <SearchingLabel pendingProviders={pendingProviders} />}
+        {!loadingFullResults && failedProviders.length === 0 && `${items.length} result${items.length === 1 ? '' : 's'}`}
+        {!loadingFullResults && failedProviders.length > 0 && (
+          <>
+            <span>{nameList.format(failedProviders)} didn&apos;t respond, so some songs may be missing.</span>
+            <button
+              type="button"
+              onClick={performFullSearch}
+              className={`shrink-0 underline underline-offset-4 ${darkMode ? 'text-blue-300 hover:text-blue-200' : 'text-blue-700 hover:text-blue-900'}`}
+            >
+              Retry
+            </button>
+          </>
+        )}
+      </p>
       {items.map((item, index) => {
         const provider = providerMap.get(item.provider);
         const providerName = provider?.displayName || item.provider;
@@ -205,13 +244,14 @@ export const FullResultsList = ({
             data-result-row
             key={item.id}
             onClick={() => handleSelectResult(item)}
-            disabled={isLoading}
+            aria-busy={isLoading || undefined}
             className={`w-full border-b px-1 py-4 text-left transition last:border-b-0 sm:px-2 ${darkMode
-              ? `${isSelected ? 'border-gray-800 bg-blue-500/10' : 'border-gray-800'} hover:bg-blue-500/5 disabled:hover:bg-transparent`
-              : `${isSelected ? 'border-gray-100 bg-blue-50/80' : 'border-gray-100'} hover:bg-blue-50/50 disabled:hover:bg-transparent`
+              ? `${isSelected ? 'border-gray-800 bg-blue-500/10' : 'border-gray-800'} hover:bg-blue-500/5`
+              : `${isSelected ? 'border-gray-100 bg-blue-50/80' : 'border-gray-100'} hover:bg-blue-50/50`
               }`}
             aria-selected={isSelected}
-            onMouseEnter={() => setSelectionIndex(index)}
+            onMouseMove={() => selectWithPointer(index)}
+            onFocus={() => setSelectionIndex(index)}
           >
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 space-y-1">
@@ -241,7 +281,7 @@ export const FullResultsList = ({
             disabled={loadingFullResults}
             className={`text-sm underline underline-offset-4 ${darkMode ? 'text-blue-300 hover:text-blue-200' : 'text-blue-700 hover:text-blue-900'}`}
           >
-            All Results
+            Show {lowQualityResults.length} more result{lowQualityResults.length === 1 ? '' : 's'}
           </button>
         </div>
       )}

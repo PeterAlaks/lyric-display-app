@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ExternalLink, Globe2, HelpCircle, Library, Search, Wifi, WifiOff, X } from 'lucide-react';
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -16,12 +16,9 @@ import { SlidingTabIndicator } from '@/components/ui/sliding-tab-indicator';
 import { readPersistentStorageItem, writePersistentStorageItem } from '../utils/persistentStorage';
 
 const DEFAULT_TAB = 'libraries';
-const INITIAL_STATE = {
-  query: '',
-  suggestionResults: [],
-  providerStatuses: [],
-  fullResults: [],
-};
+const NO_PROGRESS = { pending: [], failed: [] };
+const SUGGESTION_DELAY_MS = 500;
+const MIN_SUGGESTION_LENGTH = 2;
 const animationDuration = 220;
 
 const isElectronBridgeAvailable = () => typeof window !== 'undefined' && !!window?.electronAPI?.lyrics;
@@ -37,6 +34,7 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   const [lowQualityResults, setLowQualityResults] = useState([]);
   const [showingLowQuality, setShowingLowQuality] = useState(false);
   const [providerStatuses, setProviderStatuses] = useState([]);
+  const [searchProgress, setSearchProgress] = useState(NO_PROGRESS);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [loadingFullResults, setLoadingFullResults] = useState(false);
   const [selectionLoadingId, setSelectionLoadingId] = useState(null);
@@ -44,18 +42,16 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [showWelcomeSplash, setShowWelcomeSplash] = useState(false);
   const [lastError, setLastError] = useState(null);
-  const [, setRetrying] = useState(false);
   const [advancedExpanded, setAdvancedExpanded] = useState(false);
   const isOnline = useNetworkStatus();
 
   const { showToast } = useToast();
-  const suggestionsRequestRef = useRef(0);
   const fullSearchRequestRef = useRef(0);
+  const selectionRequestRef = useRef(0);
+  const searchInputRef = useRef(null);
   const hasElectronBridge = useMemo(() => isElectronBridgeAvailable(), []);
-  const abortControllerRef = useRef(null);
-  const activeSuggestionSearchRequestIdRef = useRef(null);
   const activeFullSearchRequestIdRef = useRef(null);
-  const partialResultsCleanupRef = useRef(null);
+  const wasOnlineRef = useRef(isOnline);
   const hasCheckedWelcome = useRef(false);
   const {
     handleDeleteKey,
@@ -76,18 +72,25 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
     });
   }, []);
 
-  const cancelActiveSearches = useCallback(() => {
-    cancelLyricsSearch(activeSuggestionSearchRequestIdRef.current);
+  const cancelFullSearch = useCallback(() => {
+    fullSearchRequestRef.current += 1;
     cancelLyricsSearch(activeFullSearchRequestIdRef.current);
-    activeSuggestionSearchRequestIdRef.current = null;
     activeFullSearchRequestIdRef.current = null;
+    setLoadingFullResults(false);
   }, [cancelLyricsSearch]);
+
+  // Lyrics that arrive after the user has moved on must not replace the song on screen.
+  const cancelSelection = useCallback(() => {
+    selectionRequestRef.current += 1;
+    setSelectionLoadingId(null);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
-      cancelActiveSearches();
+      cancelFullSearch();
+      cancelSelection();
     }
-  }, [cancelActiveSearches, isOpen]);
+  }, [cancelFullSearch, cancelSelection, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !visible || hasCheckedWelcome.current) return;
@@ -115,15 +118,16 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   }, [isOpen, visible]);
 
   useEffect(() => {
-    if (isOnline && lastError && (lastError.type === 'offline' || lastError.type === 'network' || lastError.type === 'timeout')) {
-      setLastError(null);
-      showToast({
-        title: 'Connection restored',
-        message: 'You can now search for lyrics.',
-        variant: 'success',
-      });
-    }
-  }, [isOnline, lastError, showToast]);
+    const cameBackOnline = isOnline && !wasOnlineRef.current;
+    wasOnlineRef.current = isOnline;
+    if (!isOpen || !cameBackOnline) return;
+    setLastError(null);
+    showToast({
+      title: 'Connection restored',
+      message: 'You can search every library again.',
+      variant: 'success',
+    });
+  }, [isOnline, isOpen, showToast]);
 
   useEffect(() => {
     if (!isOpen || !visible) return;
@@ -156,151 +160,93 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
 
   useEffect(() => {
     if (!isOpen && !visible) {
-      setQuery(INITIAL_STATE.query);
-      setSuggestionResults(INITIAL_STATE.suggestionResults);
-      setProviderStatuses(INITIAL_STATE.providerStatuses);
-      setFullResults(INITIAL_STATE.fullResults);
+      setQuery('');
+      setSuggestionResults([]);
+      setProviderStatuses([]);
+      setSearchProgress(NO_PROGRESS);
+      setFullResults([]);
       setLowQualityResults([]);
       setShowingLowQuality(false);
       setShowFullResults(false);
-      setSelectionLoadingId(null);
+      setIsSearchFocused(false);
       setActiveTab(DEFAULT_TAB);
-      resetKeyEditor();
-      setLoadingSuggestions(false);
-      setLoadingFullResults(false);
       setLastError(null);
-      setRetrying(false);
+      resetKeyEditor();
     }
   }, [isOpen, resetKeyEditor, visible]);
 
-  const resetState = () => {
-    setQuery(INITIAL_STATE.query);
-    setSuggestionResults(INITIAL_STATE.suggestionResults);
-    setProviderStatuses(INITIAL_STATE.providerStatuses);
-    setFullResults(INITIAL_STATE.fullResults);
-    setLowQualityResults([]);
-    setShowingLowQuality(false);
-    setShowFullResults(false);
-    setSelectionLoadingId(null);
-    setSelectionIndex(-1);
-    setActiveTab(DEFAULT_TAB);
-    resetKeyEditor();
-    setLastError(null);
-    setRetrying(false);
-  };
-
   const handleCloseModal = useCallback(() => {
-    cancelActiveSearches();
-    resetState();
+    cancelFullSearch();
+    cancelSelection();
     onClose?.();
-  }, [cancelActiveSearches, onClose, resetState]);
+  }, [cancelFullSearch, cancelSelection, onClose]);
+
+  const showProviderProgress = useCallback((statuses = []) => {
+    const answered = new Set(statuses.map((provider) => provider.id));
+    setSearchProgress({
+      pending: providerDefinitions.filter((provider) => !answered.has(provider.id)).map((provider) => provider.displayName),
+      failed: statuses.filter((provider) => provider.errors?.length > 0).map((provider) => provider.displayName),
+    });
+    if (statuses.length > 0) setProviderStatuses(statuses);
+  }, [providerDefinitions]);
+
+  const trimmedQuery = query.trim();
+  const canSuggest = isOpen && activeTab === 'libraries' && hasElectronBridge && isSearchFocused
+    && !showFullResults && trimmedQuery.length >= MIN_SUGGESTION_LENGTH;
 
   useEffect(() => {
-    if (!isOpen || activeTab !== 'libraries' || !hasElectronBridge || !isSearchFocused) return;
-    const trimmed = query.trim();
-    if (!trimmed) {
-      cancelLyricsSearch(activeSuggestionSearchRequestIdRef.current);
-      activeSuggestionSearchRequestIdRef.current = null;
+    if (!canSuggest) {
       setSuggestionResults([]);
-      setLoadingSuggestions(false);
-      setLowQualityResults([]);
-      setShowingLowQuality(false);
-      return;
+      return undefined;
     }
 
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    cancelLyricsSearch(activeSuggestionSearchRequestIdRef.current);
-    activeSuggestionSearchRequestIdRef.current = null;
-    if (partialResultsCleanupRef.current) {
-      partialResultsCleanupRef.current();
-      partialResultsCleanupRef.current = null;
-    }
-
-    abortControllerRef.current = new AbortController();
-    const requestSequence = ++suggestionsRequestRef.current;
-    const searchRequestId = `suggestions-${requestSequence}-${Date.now()}`;
-    activeSuggestionSearchRequestIdRef.current = searchRequestId;
+    const searchRequestId = `suggestions-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let isCurrent = true;
+    let started = false;
+    let unsubscribe = null;
     setLoadingSuggestions(true);
 
-    const timer = setTimeout(async () => {
-      try {
-        const cleanup = window.electronAPI.lyrics.onPartialResults((partialPayload) => {
-          if (partialPayload?.requestId !== searchRequestId) return;
-          if (requestSequence !== suggestionsRequestRef.current) return;
-          if (partialPayload?.results) {
-            setSuggestionResults(partialPayload.results);
-            setProviderStatuses(partialPayload.meta?.providers || []);
-            setLowQualityResults(partialPayload.meta?.search?.lowQualityResults || []);
-            setShowingLowQuality(false);
-          }
-        });
-        partialResultsCleanupRef.current = cleanup;
+    const showResponse = (response) => {
+      setSuggestionResults(response.results || []);
+      showProviderProgress(response.meta?.providers);
+    };
 
+    const timer = setTimeout(async () => {
+      started = true;
+      showProviderProgress();
+      unsubscribe = window.electronAPI.lyrics.onPartialResults((partialPayload) => {
+        if (isCurrent && partialPayload?.requestId === searchRequestId) showResponse(partialPayload);
+      });
+
+      try {
         const response = await window.electronAPI.lyrics.search({
-          query: trimmed,
+          query: trimmedQuery,
           limit: 10,
           mode: 'suggestions',
           requestId: searchRequestId,
         });
-
-        if (requestSequence !== suggestionsRequestRef.current) return;
-        if (response?.cancelled) return;
-        setLoadingSuggestions(false);
-
-        if (response?.success) {
-          setSuggestionResults(response.results || []);
-          setProviderStatuses(response.meta?.providers || []);
-        } else {
-          setSuggestionResults([]);
-          setProviderStatuses([]);
-        }
-
-        if (cleanup) cleanup();
-        partialResultsCleanupRef.current = null;
-        if (activeSuggestionSearchRequestIdRef.current === searchRequestId) {
-          activeSuggestionSearchRequestIdRef.current = null;
-        }
+        if (!isCurrent || response?.cancelled) return;
+        if (!response?.success) throw new Error(response?.error || 'Suggestions are unavailable.');
+        showResponse(response);
       } catch (error) {
-        if (error.name === 'AbortError') return;
-        if (requestSequence !== suggestionsRequestRef.current) return;
-        setLoadingSuggestions(false);
+        if (!isCurrent) return;
+        console.warn('Failed to load lyrics suggestions:', error);
         setSuggestionResults([]);
-        const classified = classifyError(error);
-        setLastError({ ...classified, context: 'suggestions' });
-        showToast({
-          title: classified.title,
-          message: classified.message,
-          variant: classified.type === 'not_found' ? 'warning' : 'error',
-        });
-
-        if (partialResultsCleanupRef.current) {
-          partialResultsCleanupRef.current();
-          partialResultsCleanupRef.current = null;
-        }
+        setSearchProgress({ pending: [], failed: ['Lyrics search'] });
+      } finally {
+        unsubscribe?.();
+        if (isCurrent) setLoadingSuggestions(false);
       }
-    }, 500);
+    }, SUGGESTION_DELAY_MS);
 
     return () => {
+      isCurrent = false;
       clearTimeout(timer);
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      cancelLyricsSearch(searchRequestId);
-      if (activeSuggestionSearchRequestIdRef.current === searchRequestId) {
-        activeSuggestionSearchRequestIdRef.current = null;
-      }
-      if (partialResultsCleanupRef.current) {
-        partialResultsCleanupRef.current();
-        partialResultsCleanupRef.current = null;
-      }
+      unsubscribe?.();
+      if (started) cancelLyricsSearch(searchRequestId);
+      setLoadingSuggestions(false);
     };
-  }, [query, activeTab, isOpen, hasElectronBridge, isSearchFocused, cancelLyricsSearch, showToast]);
-
-  useEffect(() => {
-    setSelectionIndex(-1);
-  }, [suggestionResults, fullResults, showFullResults, isOpen]);
+  }, [canSuggest, cancelLyricsSearch, showProviderProgress, trimmedQuery]);
 
   const providerMap = useMemo(() => {
     const map = new Map();
@@ -309,7 +255,7 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   }, [providerDefinitions]);
 
   const handleGoogleSearch = () => {
-    if (!query.trim()) return;
+    if (!trimmedQuery) return;
     const normalizedQuery = query.toLowerCase().includes('lyrics') ? query : `${query} lyrics`;
     const url = `https://www.google.com/search?q=${encodeURIComponent(normalizedQuery)}`;
     if (window?.electronAPI?.openInAppBrowser) {
@@ -320,46 +266,47 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
     handleCloseModal();
   };
 
-  const combinedFullResults = showFullResults
-    ? (showingLowQuality ? [...fullResults, ...lowQualityResults] : fullResults)
-    : fullResults;
+  const combinedFullResults = useMemo(
+    () => (showingLowQuality ? [...fullResults, ...lowQualityResults] : fullResults),
+    [fullResults, lowQualityResults, showingLowQuality]
+  );
+
+  // Buttons that disable or disappear when pressed would drop focus to the page behind the modal,
+  // where keys control the live output.
+  const focusSearchInput = () => searchInputRef.current?.focus({ preventScroll: true });
 
   const performFullSearch = async () => {
-    if (!query.trim() || !hasElectronBridge) return;
-    if (!isOnline) {
-      showToast({
-        title: 'No internet connection',
-        message: 'Please check your network connection and try again.',
-        variant: 'error',
-      });
-      return;
-    }
-    const trimmed = query.trim();
-    cancelLyricsSearch(activeFullSearchRequestIdRef.current);
-    activeFullSearchRequestIdRef.current = null;
-    const requestSequence = ++fullSearchRequestRef.current;
+    if (!trimmedQuery || !hasElectronBridge) return;
+    focusSearchInput();
+    cancelFullSearch();
+    cancelSelection();
+    const requestSequence = fullSearchRequestRef.current;
     const searchRequestId = `full-${requestSequence}-${Date.now()}`;
     activeFullSearchRequestIdRef.current = searchRequestId;
+    setFullResults([]);
+    setLowQualityResults([]);
+    setShowingLowQuality(false);
+    setLastError(null);
     setLoadingFullResults(true);
     setShowFullResults(true);
+    showProviderProgress();
+
+    const showResponse = (response) => {
+      setFullResults(response.results || []);
+      setLowQualityResults(response.meta?.search?.lowQualityResults || []);
+      showProviderProgress(response.meta?.providers);
+    };
 
     let cleanup = null;
     try {
       cleanup = window.electronAPI.lyrics.onPartialResults((partialPayload) => {
-        if (partialPayload?.requestId !== searchRequestId) return;
-        if (requestSequence !== fullSearchRequestRef.current) return;
-        if (partialPayload?.results) {
-          setFullResults(partialPayload.results);
-          setProviderStatuses(partialPayload.meta?.providers || []);
-          setLowQualityResults(partialPayload.meta?.search?.lowQualityResults || []);
-          setShowingLowQuality(false);
-        }
+        if (partialPayload?.requestId !== searchRequestId || requestSequence !== fullSearchRequestRef.current) return;
+        showResponse(partialPayload);
       });
 
       const response = await window.electronAPI.lyrics.search({
-        query: trimmed,
+        query: trimmedQuery,
         limit: 25,
-        skipCache: true,
         mode: 'full',
         requestId: searchRequestId,
       });
@@ -368,21 +315,14 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
       if (response?.cancelled) return;
       setLoadingFullResults(false);
 
-      if (response?.success) {
-        setFullResults(response.results || []);
-        setProviderStatuses(response.meta?.providers || []);
-        setLowQualityResults(response.meta?.search?.lowQualityResults || []);
-        setShowingLowQuality(false);
-      } else {
-        setFullResults([]);
-        throw new Error(response?.error || 'No results found.');
-      }
+      if (!response?.success) throw new Error(response?.error || 'The search could not be completed.');
+      showResponse(response);
     } catch (error) {
       if (requestSequence !== fullSearchRequestRef.current) return;
       setLoadingFullResults(false);
       setFullResults([]);
       setLowQualityResults([]);
-      setShowingLowQuality(false);
+      setSearchProgress(NO_PROGRESS);
       const classified = classifyError(error);
       setLastError({ ...classified, context: 'fullSearch' });
       showToast({
@@ -399,10 +339,14 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   };
 
   const handleSelectResult = async (item) => {
-    if (!item || !item.provider || !hasElectronBridge || selectionLoadingId) return;
+    if (!item?.provider || !hasElectronBridge || selectionLoadingId === item.id) return;
+    selectionRequestRef.current += 1;
+    const requestSequence = selectionRequestRef.current;
+    const isCurrent = () => requestSequence === selectionRequestRef.current;
     setSelectionLoadingId(item.id);
     try {
       const response = await window.electronAPI.lyrics.fetch({ providerId: item.provider, payload: item.payload });
+      if (!isCurrent()) return;
       if (!response?.success || !response?.lyric) {
         throw new Error(response?.error || 'Provider did not return lyrics.');
       }
@@ -415,12 +359,9 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
         })
         : true);
 
-      if (!imported) {
-        return;
-      }
-
-      handleCloseModal();
+      if (imported && isCurrent()) handleCloseModal();
     } catch (error) {
+      if (!isCurrent()) return;
       console.error('Failed to load lyrics selection:', error);
       const classified = classifyError(error);
       showToast({
@@ -429,25 +370,28 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
         variant: classified.type === 'not_found' ? 'warning' : 'error',
       });
     } finally {
-      setSelectionLoadingId(null);
+      if (isCurrent()) setSelectionLoadingId(null);
     }
   };
 
   const handleShowLowQuality = () => {
     setShowingLowQuality(true);
+    focusSearchInput();
   };
 
   const {
     selectionIndex,
     setSelectionIndex,
+    selectWithPointer,
     suggestionListRef,
     fullResultsRef,
   } = useKeyboardShortcuts({
-    isOpen: isOpen && visible,
+    isOpen: isOpen && visible && !showWelcomeSplash,
     activeTab,
     showFullResults,
     suggestionResults,
     fullResults: combinedFullResults,
+    searchInputRef,
     onSelectResult: handleSelectResult,
     onPerformFullSearch: performFullSearch,
     onGoogleSearch: handleGoogleSearch,
@@ -485,15 +429,20 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   const clearSearchButtonClass = darkMode
     ? 'text-gray-400 hover:bg-blue-500/10 hover:text-blue-300 focus-visible:bg-blue-500/10 focus-visible:text-blue-300'
     : 'text-gray-500 hover:bg-blue-50 hover:text-blue-600 focus-visible:bg-blue-50 focus-visible:text-blue-600';
-  const clearSearch = () => {
-    setQuery('');
+  const changeQuery = (nextQuery) => {
+    cancelFullSearch();
+    cancelSelection();
+    setQuery(nextQuery);
     setShowFullResults(false);
-    setSuggestionResults([]);
     setFullResults([]);
     setLowQualityResults([]);
     setShowingLowQuality(false);
-    setIsSearchFocused(false);
+    setSelectionIndex(-1);
     setLastError(null);
+  };
+  const clearSearch = () => {
+    changeQuery('');
+    focusSearchInput();
   };
   const handlePrimarySearch = () => {
     if (isLibrariesMode) {
@@ -504,12 +453,11 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
   };
   const setSearchMode = (mode) => {
     setActiveTab(mode);
-    setIsSearchFocused(false);
-    setSuggestionResults([]);
     setSelectionIndex(-1);
+    focusSearchInput();
   };
-  const primarySearchDisabled = !query.trim()
-    || (isLibrariesMode && (!hasElectronBridge || !isOnline || loadingFullResults));
+  const primarySearchDisabled = !trimmedQuery
+    || (isLibrariesMode && (!hasElectronBridge || loadingFullResults));
 
   const modalClasses = [
     'rounded-xl border shadow-2xl w-[94vw] max-w-[clamp(64rem,56vw,74rem)] mx-4',
@@ -525,8 +473,14 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ top: topMenuHeight }}>
+      className="fixed inset-0 z-50 flex items-center justify-center outline-none"
+      style={{ top: topMenuHeight }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="online-lyrics-search-title"
+      data-modal-root="true"
+      tabIndex={-1}
+    >
       <div
         className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${(exiting || entering) ? 'opacity-0' : 'opacity-100'}`}
         onClick={handleCloseModal}
@@ -534,7 +488,7 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
       <div className={modalClasses}>
         <div className={`flex items-center justify-between border-b px-6 py-4 ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}`}>
           <div className="min-w-0">
-            <h2 className={`truncate text-base font-semibold leading-6 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Online Lyrics Search</h2>
+            <h2 id="online-lyrics-search-title" className={`truncate text-base font-semibold leading-6 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Online Lyrics Search</h2>
             <div className={`mt-1 flex items-center gap-2 text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
               {isOnline ? <Wifi className="h-3.5 w-3.5 text-green-500" /> : <WifiOff className="h-3.5 w-3.5 text-red-500" />}
               <span>{isOnline ? 'Online' : 'Offline'}</span>
@@ -589,34 +543,21 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
                     <Input
                       type="text"
                       value={query}
+                      ref={searchInputRef}
                       onChange={(event) => {
-                        setQuery(event.target.value);
-                        setShowFullResults(false);
-                        setShowingLowQuality(false);
-                        setLastError(null);
+                        setIsSearchFocused(true);
+                        changeQuery(event.target.value);
                       }}
-                      onFocus={() => {
-                        if (isLibrariesMode) setIsSearchFocused(true);
-                      }}
-                      onBlur={() => {
-                        if (!isLibrariesMode) return;
-                        setIsSearchFocused(false);
-                        setSuggestionResults([]);
-                        setLoadingSuggestions(false);
-                        setSelectionIndex(-1);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !event.shiftKey) {
-                          event.preventDefault();
-                          handlePrimarySearch();
-                        }
-                      }}
+                      onFocus={() => setIsSearchFocused(true)}
+                      onBlur={() => setIsSearchFocused(false)}
                       autoFocus
                       placeholder={isLibrariesMode ? 'Song title, artist, hymn' : 'Song title and artist'}
                       className={inputClasses}
                     />
                     {query && (
                       <button
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
                         onClick={clearSearch}
                         className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 transition-all ${clearSearchButtonClass}`}
                         aria-label="Clear search"
@@ -624,17 +565,20 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
                         <X className="h-4 w-4" />
                       </button>
                     )}
-                    {isLibrariesMode && hasElectronBridge && !showFullResults && (
+                    {canSuggest && (
                       <SuggestionsList
                         darkMode={darkMode}
+                        failedProviders={searchProgress.failed}
                         handleSelectResult={handleSelectResult}
                         isSearchFocused={isSearchFocused}
                         items={suggestionResults}
+                        loading={loadingSuggestions}
+                        pendingProviders={searchProgress.pending}
                         popover
                         providerMap={providerMap}
-                        query={query}
                         selectionIndex={selectionIndex}
                         selectionLoadingId={selectionLoadingId}
+                        selectWithPointer={selectWithPointer}
                         setSelectionIndex={setSelectionIndex}
                         showFullResults={showFullResults}
                         suggestionListRef={suggestionListRef}
@@ -657,13 +601,13 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
               className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5"
               style={{ scrollbarGutter: 'stable' }}
             >
-              {isLibrariesMode && !isOnline && (
-                <div className={`rounded-md border px-4 py-3 ${darkMode ? 'border-red-500/40 bg-red-500/10' : 'border-red-200 bg-red-50'}`}>
+              {isLibrariesMode && hasElectronBridge && !isOnline && (
+                <div className={`mb-3 rounded-md border px-4 py-3 ${darkMode ? 'border-yellow-500/30 bg-yellow-500/10' : 'border-yellow-200 bg-yellow-50'}`}>
                   <div className="flex items-start gap-3">
-                    <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${darkMode ? 'text-red-400' : 'text-red-600'}`} />
+                    <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${darkMode ? 'text-yellow-400' : 'text-yellow-600'}`} />
                     <div>
-                      <p className={`text-sm font-semibold ${darkMode ? 'text-red-300' : 'text-red-900'}`}>No internet connection</p>
-                      <p className={`mt-1 text-xs ${darkMode ? 'text-red-400' : 'text-red-700'}`}>Online library search is unavailable.</p>
+                      <p className={`text-sm font-semibold ${darkMode ? 'text-yellow-300' : 'text-yellow-900'}`}>No internet connection</p>
+                      <p className={`mt-1 text-xs ${darkMode ? 'text-yellow-400/80' : 'text-yellow-700'}`}>You can still search the hymns in Open Hymnal.</p>
                     </div>
                   </div>
                 </div>
@@ -691,58 +635,27 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
                 </div>
               )}
 
-              {isLibrariesMode && hasElectronBridge && (
-                <>
-                  {lastError && lastError.context === 'suggestions' && !loadingSuggestions && (
-                    <div className={`mb-3 rounded-md border px-4 py-3 ${darkMode ? 'border-yellow-500/30 bg-yellow-500/10' : 'border-yellow-200 bg-yellow-50'}`}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 flex-1 items-start gap-2">
-                          <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${darkMode ? 'text-yellow-400' : 'text-yellow-600'}`} />
-                          <div className="min-w-0">
-                            <p className={`text-sm font-medium ${darkMode ? 'text-yellow-300' : 'text-yellow-900'}`}>{lastError.title}</p>
-                            <p className={`mt-1 text-xs ${darkMode ? 'text-yellow-400/80' : 'text-yellow-700'}`}>{lastError.message}</p>
-                          </div>
-                        </div>
-                        {lastError.retryable && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setLastError(null);
-                              if (query.trim()) {
-                                setQuery(query + ' ');
-                                setTimeout(() => setQuery(query.trim()), 0);
-                              }
-                            }}
-                            className={darkMode ? 'border-yellow-500/50 text-yellow-300 hover:bg-yellow-500/20' : 'border-yellow-400 text-yellow-700 hover:bg-yellow-100'}
-                          >
-                            Retry
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {showFullResults && (
-                    <FullResultsList
-                      darkMode={darkMode}
-                      fullResultsRef={fullResultsRef}
-                      handleSelectResult={handleSelectResult}
-                      handleShowLowQuality={handleShowLowQuality}
-                      items={combinedFullResults}
-                      lastError={lastError}
-                      loadingFullResults={loadingFullResults}
-                      lowQualityResults={lowQualityResults}
-                      performFullSearch={performFullSearch}
-                      providerMap={providerMap}
-                      selectionIndex={selectionIndex}
-                      selectionLoadingId={selectionLoadingId}
-                      setSelectionIndex={setSelectionIndex}
-                      showFullResults={showFullResults}
-                      showingLowQuality={showingLowQuality}
-                    />
-                  )}
-                </>
+              {isLibrariesMode && hasElectronBridge && showFullResults && (
+                <FullResultsList
+                  darkMode={darkMode}
+                  failedProviders={searchProgress.failed}
+                  fullResultsRef={fullResultsRef}
+                  handleSelectResult={handleSelectResult}
+                  handleShowLowQuality={handleShowLowQuality}
+                  items={combinedFullResults}
+                  lastError={lastError}
+                  loadingFullResults={loadingFullResults}
+                  lowQualityResults={lowQualityResults}
+                  pendingProviders={searchProgress.pending}
+                  performFullSearch={performFullSearch}
+                  providerMap={providerMap}
+                  selectionIndex={selectionIndex}
+                  selectionLoadingId={selectionLoadingId}
+                  selectWithPointer={selectWithPointer}
+                  setSelectionIndex={setSelectionIndex}
+                  showFullResults={showFullResults}
+                  showingLowQuality={showingLowQuality}
+                />
               )}
             </div>
           </section>
@@ -773,7 +686,10 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
 
       <OnlineLyricsWelcomeSplash
         isOpen={showWelcomeSplash}
-        onClose={() => setShowWelcomeSplash(false)}
+        onClose={() => {
+          setShowWelcomeSplash(false);
+          focusSearchInput();
+        }}
         darkMode={darkMode}
       />
     </div>

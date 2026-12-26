@@ -148,3 +148,41 @@ test('Open Hymnal imports become structured songs that play the refrain after ev
   assert.deepEqual(document.sections.map((section) => section.label), ['Verse 1', 'Refrain', 'Verse 2', 'Verse 3']);
   assert.deepEqual(document.arrangement, ['Verse 1', 'Refrain', 'Verse 2', 'Refrain', 'Verse 3', 'Refrain']);
 });
+
+const titlesFor = async (query, limit = 10) => (await search(query, { limit })).results.map((result) => result.title);
+
+test('Open Hymnal search ignores punctuation, apostrophes and British spelling in lyric phrases', async () => {
+  assert.equal((await titlesFor('holy holy holy lord god almighty'))[0], 'Holy, Holy, Holy');
+  assert.equal((await titlesFor('take up thy cross the saviour said'))[0], "'Take Up Thy Cross', the Savior Said");
+  assert.equal((await titlesFor('tis midnight and on olives brow the star is dimmed'))[0], "'Tis Midnight and On Olive's Brow");
+});
+
+test('Open Hymnal search does not match its own section labels', async () => {
+  assert.deepEqual(await titlesFor('refrain'), []);
+  assert.deepEqual(await titlesFor('verse 2'), []);
+});
+
+test('Open Hymnal search stays out of queries for songs it does not have', async () => {
+  for (const query of [
+    'way maker sinach',
+    'great are you lord all sons and daughters',
+    'i live for you sinach',
+    'goodness of god bethel music',
+    'holy forever chris tomlin',
+  ]) {
+    assert.deepEqual(await titlesFor(query), [], query);
+  }
+});
+
+test('Open Hymnal search finds hymns by partly typed titles, typos, and title with author', async () => {
+  assert.ok((await titlesFor('amazing gra')).includes('Amazing Grace'));
+  assert.ok((await titlesFor('amazng grace')).includes('Amazing Grace'));
+  assert.equal((await titlesFor('amazing grace john newton'))[0], 'Amazing Grace');
+  assert.equal((await titlesFor('great is thy faithfulness carrie underwood'))[0], 'Great Is Thy Faithfulness');
+});
+
+test('Open Hymnal lists hymns without match details when there is no query', async () => {
+  const { results } = await search('', { limit: 3 });
+  assert.equal(results.length, 3);
+  assert.ok(results.every((result) => result.metadata.searchMatch === undefined));
+});

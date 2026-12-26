@@ -898,6 +898,9 @@ test('online provider lyrics load as structured songs, while timed LRC lyrics st
   assert.equal(timed.fileType, 'lrc');
   assert.equal(timed.content, '[00:01.00]First line\n[00:04.00]Second line');
 
+  const tagged = prepareLyricTextImport({ title: 'Song', content: '[ar:Sinach]\n[ti:Song]\n\n[00:01.00]First line' }, { providerName: 'LRCLIB' });
+  assert.equal(tagged.fileType, 'lrc');
+
   const structured = prepareLyricTextImport({ title: 'Song', content: SAMPLE }, { providerName: 'Anywhere' });
   assert.equal(structured.fileType, 'ldsong');
   assert.equal(structured.content, SAMPLE);

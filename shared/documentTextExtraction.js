@@ -365,7 +365,8 @@ export function createLdsongFromImportedText(text, { songMetadata = null, proven
   return serializeLdsongDocument(document);
 }
 
-const TIMED_LRC_REGEX = /^\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/;
+// LRC lyrics may open with tags such as [ar:Artist] before the first timed line.
+const TIMED_LRC_REGEX = /^(?:\[[a-z#]+:[^\]\n]*\]\s*)*\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]/i;
 
 /**
  * Prepare lyrics returned by an online provider for loading. Song text is converted into

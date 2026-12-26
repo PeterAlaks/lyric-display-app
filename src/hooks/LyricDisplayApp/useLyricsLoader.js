@@ -111,6 +111,7 @@ export const useLyricsLoader = ({
       if (metadata) {
         metadata = applySongMetadataHeader({
           ...metadata,
+          lyricLines: processedLines.length,
           ...(finalType === 'txt' ? { groupingPlan: parsed.groupingPlan || null } : {}),
         }, parsed.songMetadata);
         setSongMetadata(metadata);
@@ -186,7 +187,7 @@ export const useLyricsLoader = ({
     }
   }, [emitLyricsLoad, lyricsParsingOptions, selectLine, setLyrics, setRawLyricsContent, setLyricsFileName, setLyricsSource, setSongMetadata, setLyricsTimestamps, setLyricsEnhancedTimestamps, showToast, socket]);
 
-  const handleImportFromLibrary = useCallback(async ({ providerId, providerName, lyric }, lyrics) => {
+  const handleImportFromLibrary = useCallback(async ({ providerId, providerName, lyric }) => {
     if (!lyric || typeof lyric.content !== 'string' || !lyric.content.trim()) {
       showToast({
         title: 'Import failed',
@@ -223,12 +224,11 @@ export const useLyricsLoader = ({
       artists: lyric.artist ? [lyric.artist] : [],
       album: album,
       year: lyric.year || lyric.metadata?.year || null,
-      lyricLines: lyrics.length,
       origin: providerName || providerId,
       filePath: null
     };
 
-    const success = await processLoadedLyrics(
+    return processLoadedLyrics(
       {
         content,
         fileName: lyric.title || fallbackFileName,
@@ -242,13 +242,7 @@ export const useLyricsLoader = ({
         songMetadata: metadata,
       }
     );
-
-    if (success) {
-      setSongMetadata(metadata);
-    }
-
-    return success;
-  }, [lyricsParsingOptions, processLoadedLyrics, showToast, setSongMetadata]);
+  }, [lyricsParsingOptions, processLoadedLyrics, showToast]);
 
   return {
     processLoadedLyrics,

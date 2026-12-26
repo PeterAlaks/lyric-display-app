@@ -176,8 +176,8 @@ const OnlineLyricsWelcomeSplash = ({ isOpen, onClose, darkMode }) => {
                                 'Search across different lyrics providers simultaneously',
                                 'Get live suggestions as you type or run a full catalog search',
                                 'Click any result to import lyrics directly into your control panel',
-                                'Providers without API keys still work with limited features',
-                                'All searches are cached locally for faster performance',
+                                'No accounts or API keys are needed',
+                                'Hymns from Open Hymnal can be searched without an internet connection',
                             ].map((item, idx) => (
                                 <div key={idx} className="flex items-start gap-3">
                                     <div

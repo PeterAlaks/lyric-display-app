@@ -1,4 +1,5 @@
-import { fetchWithTimeout } from '../fetchWithTimeout.js';
+import { describeFailedResponse, fetchWithTimeout } from '../fetchWithTimeout.js';
+import { createLyricsNotFoundError } from '../providerReliability.js';
 import { LYRICS_PROVIDER_USER_AGENT } from '../userAgent.js';
 const BASE_URL = 'https://api.lyrics.ovh';
 
@@ -75,15 +76,17 @@ export async function getLyrics({ payload }, { signal, fetchImpl = fetch } = {})
 
   const fetchFn = fetchImpl === fetch ? fetchWithTimeout : fetchImpl;
   const resp = await fetchFn(url, { signal, headers: { 'User-Agent': LYRICS_PROVIDER_USER_AGENT } });
+  if (resp.status === 404) {
+    throw createLyricsNotFoundError('Lyrics.ovh does not have lyrics for this song.');
+  }
   if (!resp.ok) {
-    const body = await resp.text();
-    throw new Error(`lyrics.ovh lyrics request failed: ${resp.status} ${body}`);
+    throw new Error(`lyrics.ovh lyrics request failed: ${await describeFailedResponse(resp)}`);
   }
 
   const json = await resp.json();
   const lyrics = (json?.lyrics || '').trim();
   if (!lyrics) {
-    throw new Error('lyrics.ovh returned empty lyrics');
+    throw createLyricsNotFoundError('lyrics.ovh returned empty lyrics');
   }
 
   return {
