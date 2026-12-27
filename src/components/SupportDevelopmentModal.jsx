@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ const animationDuration = 220;
 export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
   const [entering, setEntering] = useState(true);
   const [exiting, setExiting] = useState(false);
+  const dialogRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -33,6 +34,7 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
   }, [isOpen]);
 
   const handleClose = useCallback(() => {
+    if (dialogRef.current?.contains(document.activeElement)) document.activeElement.blur();
     setExiting(true);
     setTimeout(() => {
       setExiting(false);
@@ -74,11 +76,14 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
 
   const content = (
     <div
-      className="fixed inset-0 z-1300 flex items-center justify-center px-4 py-10"
+      ref={dialogRef}
+      className="fixed inset-0 z-1300 flex items-center justify-center px-4 py-10 outline-none"
       style={{ top: topMenuHeight }}
       aria-modal="true"
       role="dialog"
       aria-labelledby="support-dev-modal-title"
+      data-modal-root="true"
+      tabIndex={-1}
     >
       {/* Backdrop */}
       <div

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { X, Wifi, Copy, Check } from 'lucide-react';
 import useToast from '../hooks/useToast';
@@ -17,6 +17,7 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
   const [joinCode, setJoinCode] = useState(null);
   const [copiedURL, setCopiedURL] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const dialogRef = useRef(null);
   const { showToast } = useToast();
 
   const port = import.meta.env.DEV ? '5173' : String(resolveBackendPort());
@@ -107,6 +108,7 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
       return () => cancelAnimationFrame(raf);
     }
     if (!visible) return undefined;
+    if (dialogRef.current?.contains(document.activeElement)) document.activeElement.blur();
     setEntering(false);
     setExiting(true);
     const timeout = setTimeout(() => {
@@ -114,6 +116,18 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
       setVisible(false);
     }, animationDuration);
     return () => clearTimeout(timeout);
+  }, [isOpen, visible]);
+
+  // Live shortcuts only stand down while focus is inside the dialog.
+  useEffect(() => {
+    if (!isOpen || !visible) return undefined;
+    const focusDialog = () => dialogRef.current?.focus({ preventScroll: true });
+    const reclaimFocus = () => {
+      if (!document.activeElement || document.activeElement === document.body) focusDialog();
+    };
+    focusDialog();
+    window.addEventListener('keydown', reclaimFocus, true);
+    return () => window.removeEventListener('keydown', reclaimFocus, true);
   }, [isOpen, visible]);
 
   useEffect(() => {
@@ -153,8 +167,14 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
+      ref={dialogRef}
+      className="fixed inset-0 z-50 flex items-center justify-center outline-none"
       style={{ top: topMenuHeight }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="qr-code-dialog-title"
+      data-modal-root="true"
+      tabIndex={-1}
     >
       {/* Backdrop */}
       <div
@@ -176,7 +196,7 @@ const QRCodeDialog = ({ isOpen, onClose, darkMode }) => {
         <div className={`flex items-center justify-between border-b px-6 py-4 ${d ? 'border-white/[0.07]' : 'border-black/[0.07]'}`}>
           <div className="flex items-center gap-3">
             <div>
-              <h2 className={`text-base font-semibold leading-6 ${d ? 'text-white' : 'text-gray-900'}`}>Mobile Controller</h2>
+              <h2 id="qr-code-dialog-title" className={`text-base font-semibold leading-6 ${d ? 'text-white' : 'text-gray-900'}`}>Mobile Controller</h2>
               <p className={`mt-0.5 text-[13px] ${d ? 'text-gray-400' : 'text-gray-500'}`}>Scan to connect from your device</p>
             </div>
           </div>

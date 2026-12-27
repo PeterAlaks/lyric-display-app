@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { FolderOpen, Search, CheckCircle2, AlertCircle, Loader2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { ModalActionButton, ModalFooter } from '@/components/modal/modalActions';
 
 export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
+    const dialogRef = useRef(null);
     const [currentStep, setCurrentStep] = useState(STEPS.INTRO);
     const [isVisible, setIsVisible] = useState(isOpen);
     const [isMounted, setIsMounted] = useState(false);
@@ -270,6 +271,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
         if (currentStep === STEPS.PROGRESS && isImporting) {
             return;
         }
+        if (dialogRef.current?.contains(document.activeElement)) document.activeElement.blur();
         resetModal();
         onClose();
     };
@@ -290,6 +292,23 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
         return () => window.removeEventListener(REQUEST_MODAL_CLOSE_EVENT, registerCloseCandidate);
     }, [currentStep, handleClose, isImporting, isOpen, isVisible]);
 
+    useEffect(() => {
+        if (!isOpen || !isVisible || !isMounted) return undefined;
+        const root = dialogRef.current;
+        if (!root?.contains(document.activeElement)) root?.focus({ preventScroll: true });
+        const reclaimFocus = () => {
+            if (!document.activeElement || document.activeElement === document.body) {
+                dialogRef.current?.focus({ preventScroll: true });
+            }
+        };
+        window.addEventListener('keydown', reclaimFocus, true);
+        return () => window.removeEventListener('keydown', reclaimFocus, true);
+    }, [isMounted, isOpen, isVisible]);
+
+    useEffect(() => {
+        if (isOpen && isVisible && isMounted) dialogRef.current?.focus({ preventScroll: true });
+    }, [currentStep, isMounted, isOpen, isVisible]);
+
     if (!isVisible) return null;
 
     const topMenuHeight = typeof document !== 'undefined'
@@ -299,8 +318,15 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
 
     return (
         <div
-            className="fixed inset-x-0 bottom-0 z-1400 flex items-center justify-center p-4"
-            style={{ top: topMenuHeight }}>
+            ref={dialogRef}
+            className="fixed inset-x-0 bottom-0 z-1400 flex items-center justify-center p-4 outline-none"
+            style={{ top: topMenuHeight }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="easyworship-import-title"
+            data-modal-root="true"
+            tabIndex={-1}
+        >
             {/* Backdrop */}
             <div
                 className={cn(
@@ -327,7 +353,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                 )}>
                     <div className="flex items-center gap-3 mb-3">
                         <div>
-                            <h2 className="text-base font-semibold leading-6">Import Songs from EasyWorship</h2>
+                            <h2 id="easyworship-import-title" className="text-base font-semibold leading-6">Import Songs from EasyWorship</h2>
                             <p className={cn('mt-0.5 text-[13px]', darkMode ? 'text-gray-400' : 'text-gray-500')}>
                                 Step {currentStep + 1} of 5
                             </p>
