@@ -3,11 +3,19 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { appRoot } from './paths.js';
-import { getBackendPort } from './backend.js';
+import { createTrayOutputReader } from './obsDockRuntime.js';
 
 let appTray = null;
 let appTrayMenu = null;
 let windowsTrayHostProcess = null;
+let trayHostRestartTimer = null;
+let trayHostFailures = 0;
+let trayStopped = false;
+
+const MAX_TRAY_HOST_FAILURES = 3;
+const TRAY_HOST_RESTART_DELAY_MS = 2000;
+const TRAY_HOST_STABLE_MS = 60_000;
+const TRAY_HOST_STOP_LIMIT_MS = 1000;
 
 function getTrayIconCandidates() {
   const executableDir = path.dirname(process.execPath);
@@ -91,68 +99,102 @@ function prepareWindowsTrayHostScript() {
 }
 
 function stopWindowsTrayHost() {
-  if (!windowsTrayHostProcess) return;
-  try {
-    windowsTrayHostProcess.kill();
-  } catch {
-  }
+  clearTimeout(trayHostRestartTimer);
+  trayHostRestartTimer = null;
+  const child = windowsTrayHostProcess;
   windowsTrayHostProcess = null;
+  if (!child || child.exitCode !== null) return Promise.resolve();
+
+  // Closing its input lets the helper remove its icon; killing it leaves a dead icon behind.
+  return new Promise((resolve) => {
+    const limit = setTimeout(() => {
+      try { child.kill(); } catch { }
+      resolve();
+    }, TRAY_HOST_STOP_LIMIT_MS);
+    child.once('exit', () => {
+      clearTimeout(limit);
+      resolve();
+    });
+    try { child.stdin?.end(); } catch { }
+  });
 }
 
-function startWindowsTrayHost({ isHeadlessMode = false } = {}) {
-  if (windowsTrayHostProcess && !windowsTrayHostProcess.killed) {
-    return windowsTrayHostProcess;
+function handleTrayHostFailure(options, reason) {
+  if (trayStopped) return;
+  trayHostFailures += 1;
+  console.warn('[Tray] Windows tray helper stopped', { reason, failures: trayHostFailures });
+
+  if (trayHostFailures >= MAX_TRAY_HOST_FAILURES) {
+    // PowerShell can be blocked by policy. Dock Mode has no window, so it must keep some tray icon.
+    console.warn('[Tray] Using the built-in tray icon instead');
+    createElectronTray(options);
+    return;
   }
 
-  let scriptPath;
-  try {
-    scriptPath = prepareWindowsTrayHostScript();
-  } catch (error) {
-    console.warn('[Tray] Failed to prepare Windows native tray host script:', error);
-    return null;
-  }
+  clearTimeout(trayHostRestartTimer);
+  trayHostRestartTimer = setTimeout(() => startWindowsTrayHost(options), TRAY_HOST_RESTART_DELAY_MS);
+}
 
-  const args = [
-    '-NoProfile',
-    '-ExecutionPolicy', 'Bypass',
-    '-STA',
-    '-WindowStyle', 'Hidden',
-    '-File', scriptPath,
-    '-ParentPid', String(process.pid),
-    '-ExePath', process.execPath,
-    '-BaseUrl', `http://127.0.0.1:${getBackendPort()}`,
-    '-Tooltip', isHeadlessMode ? 'LyricDisplay Dock Mode' : 'LyricDisplay',
-    '-Mode', isHeadlessMode ? 'dock' : 'desktop',
-  ];
+function startWindowsTrayHost(options) {
+  if (trayStopped || windowsTrayHostProcess) return;
+  const { isHeadlessMode, openMainWindow, quitApp } = options;
 
+  let child;
   try {
-    windowsTrayHostProcess = spawn(getWindowsPowerShellPath(), args, {
+    child = spawn(getWindowsPowerShellPath(), [
+      '-NoProfile',
+      '-ExecutionPolicy', 'Bypass',
+      '-STA',
+      '-WindowStyle', 'Hidden',
+      '-File', prepareWindowsTrayHostScript(),
+      '-ParentPid', String(process.pid),
+      '-ExePath', process.execPath,
+      '-Tooltip', isHeadlessMode ? 'LyricDisplay Dock Mode' : 'LyricDisplay',
+      '-Mode', isHeadlessMode ? 'dock' : 'desktop',
+    ], {
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
-
-    windowsTrayHostProcess.stdout?.on('data', (chunk) => {
-      const text = chunk.toString().trim();
-      if (text) console.log('[TrayHost]', text);
-    });
-
-    windowsTrayHostProcess.stderr?.on('data', (chunk) => {
-      const text = chunk.toString().trim();
-      if (text) console.warn('[TrayHost]', text);
-    });
-
-    windowsTrayHostProcess.on('exit', (code, signal) => {
-      console.log('[Tray] Windows native tray host exited', { code, signal });
-      windowsTrayHostProcess = null;
-    });
-
-    console.log('[Tray] Windows native tray host started', { pid: windowsTrayHostProcess.pid });
-    return windowsTrayHostProcess;
   } catch (error) {
-    console.warn('[Tray] Failed to start Windows native tray host:', error);
-    windowsTrayHostProcess = null;
-    return null;
+    handleTrayHostFailure(options, error?.message || 'could not start');
+    return;
   }
+
+  windowsTrayHostProcess = child;
+  let stableTimer = null;
+  let ended = false;
+  const handleEnd = (reason) => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(stableTimer);
+    if (windowsTrayHostProcess !== child) return;
+    windowsTrayHostProcess = null;
+    handleTrayHostFailure(options, reason);
+  };
+
+  child.stdin?.on('error', () => { });
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', createTrayOutputReader({
+    onCommand: (command) => {
+      console.log('[Tray] Tray command received:', command, { isHeadlessMode });
+      if (command === 'ready') {
+        stableTimer = setTimeout(() => { trayHostFailures = 0; }, TRAY_HOST_STABLE_MS);
+        stableTimer.unref?.();
+      } else if (command === 'open') {
+        openMainWindow?.();
+      } else if (command === 'quit') {
+        quitApp?.();
+      }
+    },
+    onText: (text) => console.log('[TrayHost]', text),
+  }));
+  child.stderr?.on('data', (chunk) => {
+    const text = chunk.toString().trim();
+    if (text) console.warn('[TrayHost]', text);
+  });
+  child.on('error', (error) => handleEnd(error?.message || 'could not start'));
+  child.on('exit', (code, signal) => handleEnd(`exit code ${code}, signal ${signal}`));
+  console.log('[Tray] Windows native tray host started', { pid: child.pid });
 }
 
 export function createAppTray({
@@ -160,11 +202,17 @@ export function createAppTray({
   openMainWindow,
   quitApp,
 } = {}) {
+  const options = { isHeadlessMode, openMainWindow, quitApp };
+  trayStopped = false;
   if (process.platform === 'win32') {
-    return startWindowsTrayHost({ isHeadlessMode });
+    startWindowsTrayHost(options);
+    return;
   }
+  createElectronTray(options);
+}
 
-  if (appTray) return appTray;
+function createElectronTray({ isHeadlessMode, openMainWindow, quitApp }) {
+  if (appTray) return;
 
   const icon = createTrayIcon();
   appTray = new Tray(icon);
@@ -204,38 +252,39 @@ export function createAppTray({
   appTray.setContextMenu(appTrayMenu);
   console.log('[Tray] Native context menu attached');
 
-  appTray.on('click', (_event, bounds) => {
-    logTrayEvent('click', isHeadlessMode, bounds);
-    showMainWindow();
-  });
-
   appTray.on('right-click', (_event, bounds) => {
     logTrayEvent('right-click', isHeadlessMode, bounds);
   });
 
-  appTray.on('middle-click', (_event, bounds) => {
-    logTrayEvent('middle-click', isHeadlessMode, bounds);
-    showMainWindow();
-  });
+  if (isHeadlessMode) {
+    // Leaving Dock Mode restarts LyricDisplay and interrupts the displays, so it takes the menu.
+    if (process.platform !== 'darwin') {
+      appTray.on('click', () => appTray?.popUpContextMenu());
+    }
+    return;
+  }
 
-  // Double-click: open the main window directly, bypassing the menu.
-  appTray.on('double-click', (_event, bounds) => {
-    logTrayEvent('double-click', isHeadlessMode, bounds);
-    showMainWindow();
-  });
-
-  return appTray;
+  for (const eventName of ['click', 'middle-click', 'double-click']) {
+    appTray.on(eventName, (_event, bounds) => {
+      logTrayEvent(eventName, isHeadlessMode, bounds);
+      showMainWindow();
+    });
+  }
 }
 
+/** Remove the tray icon. Resolves once the Windows helper has taken its icon down. */
 export function destroyAppTray() {
-  stopWindowsTrayHost();
+  trayStopped = true;
+  const helperStopped = stopWindowsTrayHost();
 
-  if (!appTray) return;
-  try {
-    appTray.setContextMenu(null);
-    appTray.destroy();
-  } catch {
+  if (appTray) {
+    try {
+      appTray.setContextMenu(null);
+      appTray.destroy();
+    } catch {
+    }
+    appTray = null;
+    appTrayMenu = null;
   }
-  appTray = null;
-  appTrayMenu = null;
+  return helperStopped;
 }

@@ -1,17 +1,4 @@
-const isAllowedLocalOrigin = (origin) => {
-  if (!origin || origin === 'null') return true;
-
-  try {
-    const url = new URL(origin);
-    return url.protocol === 'http:' && (
-      url.hostname === 'localhost' ||
-      url.hostname === '127.0.0.1' ||
-      url.hostname === '::1'
-    );
-  } catch {
-    return false;
-  }
-};
+import { isTrustedLocalOrigin } from '../middleware/localhostOnly.js';
 
 const pendingAppControlRequests = new Map();
 let appControlResponseListenerInstalled = false;
@@ -39,7 +26,7 @@ function ensureAppControlResponseListener() {
   });
 }
 
-function requestElectronAppControl(payload, timeoutMs = 4000) {
+export function requestElectronAppControl(payload, timeoutMs = 4000) {
   if (!process.send) {
     return Promise.reject(new Error('Desktop app control is only available when LyricDisplay is running under Electron'));
   }
@@ -66,9 +53,24 @@ function requestElectronAppControl(payload, timeoutMs = 4000) {
   });
 }
 
+const isDockPageRequest = (req) => (
+  req.path.replace(/\/+$/, '') === '/obs-dock' || req.query?.dock === 'obs'
+);
+
 export function registerAppControlRoutes(app, { localhostOnly, appControlTimeoutMs = 4000 }) {
+  // The dock signs in and offers mode switching without a prompt, so no other page may frame it.
+  app.use?.((req, res, next) => {
+    if (isDockPageRequest(req)) {
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    }
+    next();
+  });
+
   app.get('/api/app/capabilities', localhostOnly, (req, res) => {
-    if (!isAllowedLocalOrigin(req.get('origin'))) {
+    // Read-only status, so the file:// launcher (origin "null") may ask for it.
+    const origin = req.get('origin');
+    if (origin !== 'null' && !isTrustedLocalOrigin(origin)) {
       return res.status(403).json({ error: 'Desktop app control is only allowed from a local dock page' });
     }
 
@@ -79,7 +81,7 @@ export function registerAppControlRoutes(app, { localhostOnly, appControlTimeout
   });
 
   const handleDesktopModeRequest = async (req, res) => {
-    if (!isAllowedLocalOrigin(req.get('origin'))) {
+    if (!isTrustedLocalOrigin(req.get('origin'))) {
       return res.status(403).json({ error: 'Desktop app control is only allowed from a local dock page' });
     }
 
@@ -106,7 +108,7 @@ export function registerAppControlRoutes(app, { localhostOnly, appControlTimeout
   app.post('/api/app/switch-to-desktop-mode', localhostOnly, handleDesktopModeRequest);
 
   app.post('/api/app/switch-to-dock-mode', localhostOnly, (req, res) => {
-    if (!isAllowedLocalOrigin(req.get('origin'))) {
+    if (!isTrustedLocalOrigin(req.get('origin'))) {
       return res.status(403).json({ error: 'Dock Mode control is only allowed from a local dock page' });
     }
 
@@ -126,7 +128,7 @@ export function registerAppControlRoutes(app, { localhostOnly, appControlTimeout
   });
 
   app.post('/api/app/quit', localhostOnly, async (req, res) => {
-    if (!isAllowedLocalOrigin(req.get('origin'))) {
+    if (!isTrustedLocalOrigin(req.get('origin'))) {
       return res.status(403).json({ error: 'App control is only allowed from a local page or helper' });
     }
 

@@ -1,11 +1,15 @@
 import { deriveSectionsFromProcessedLines } from '../../../shared/lyricsParsing/sections.js';
 import { isLyricsFileNamePayload } from '../../../shared/sessionReconciliation.js';
+import { requestElectronAppControl } from '../../routes/appControl.js';
 import { appendActionLog } from '../actionLog.js';
 import { emitLyricsLoad, emitLyricsRenderEvent } from '../broadcast.js';
 import { blockIfLiveSafety } from '../liveSafety.js';
 import { schedulePersistSessionState } from '../sessionPersistence.js';
 import { state } from '../state.js';
 import { isPlainObject, isValidLineIndex } from '../utils.js';
+
+const DOCK_SONG_FILE_TYPES = new Set(['ldsong', 'lrc', 'txt']);
+const MAX_DOCK_SONG_TITLE_LENGTH = 200;
 
 export function registerLyricsHandlers({ io, socket, hasPermission, clientType, deviceId, sessionId }) {
   const actor = { clientType, deviceId, sessionId };
@@ -37,6 +41,36 @@ export function registerLyricsHandlers({ io, socket, hasPermission, clientType, 
       });
     }
     emitLyricsRenderEvent(io, 'lineUpdate', { index });
+  });
+
+  // OBS docks cancel browser downloads, so the desktop process writes songs created in the dock.
+  socket.on('dockSongSave', async (payload, acknowledge) => {
+    const respond = (result) => {
+      if (typeof acknowledge === 'function') acknowledge(result);
+    };
+
+    if (!socket.userData?.isPrimaryController || !hasPermission(socket, 'lyrics:write')) {
+      respond({ success: false, code: 'SAVE_UNAVAILABLE', error: 'Songs can only be saved from the Dock Mode controller' });
+      return;
+    }
+
+    const title = typeof payload?.title === 'string' ? payload.title.trim() : '';
+    const content = typeof payload?.content === 'string' ? payload.content : '';
+    if (!title || title.length > MAX_DOCK_SONG_TITLE_LENGTH || !content.trim() || !DOCK_SONG_FILE_TYPES.has(payload.fileType)) {
+      respond({ success: false, error: 'The song needs a title, lyrics and a supported file type' });
+      return;
+    }
+
+    try {
+      const result = await requestElectronAppControl({
+        type: 'save-dock-song',
+        song: { title, content, fileType: payload.fileType },
+      }, 10_000);
+      respond({ success: true, fileName: result.data?.fileName || title });
+    } catch (error) {
+      console.error('Failed to save dock song:', error);
+      respond({ success: false, error: error?.message || 'The song could not be saved' });
+    }
   });
 
   socket.on('lyricsLoad', (payload) => {

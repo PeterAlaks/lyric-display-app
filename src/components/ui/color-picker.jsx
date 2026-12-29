@@ -83,6 +83,9 @@ function hslToHex(h, s, l) {
   )
 }
 
+// "sheet" opens pickers over the whole view, for surfaces too narrow for a popover (the OBS dock).
+const PickerPresentationContext = React.createContext("default")
+
 const ColorPicker = React.forwardRef(({
   value,
   onChange,
@@ -90,9 +93,11 @@ const ColorPicker = React.forwardRef(({
   disabled,
   showHex = false,
   darkMode = false,
-  presentation = "default",
+  presentation: requestedPresentation,
   ...props
 }, ref) => {
+  const inheritedPresentation = React.useContext(PickerPresentationContext)
+  const presentation = requestedPresentation ?? inheritedPresentation
   const [open, setOpen] = React.useState(false)
   const [color, setColor] = React.useState(value || "#000000")
   const [format, setFormat] = React.useState("hex")
@@ -214,7 +219,7 @@ const ColorPicker = React.forwardRef(({
   }
 
   const pickerPanel = (
-    <div className={`${presentation === 'sheet' ? 'mx-auto max-w-sm' : ''} space-y-3`}>
+    <div className={`${presentation === 'sheet' ? 'mx-auto max-w-sm [&_.react-colorful]:w-full!' : ''} space-y-3`}>
       <HexColorPicker
         color={color}
         onChange={handleColorChange}
@@ -392,7 +397,7 @@ const ColorPicker = React.forwardRef(({
       </PopoverTrigger>
       {sheetMode && open && typeof document !== 'undefined' ? createPortal(
         <div
-          className="fixed inset-0 z-2400 bg-black/35 p-2"
+          className="fixed inset-0 z-2400"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) handleOpenChange(false)
           }}
@@ -400,9 +405,9 @@ const ColorPicker = React.forwardRef(({
           <div
             ref={contentRef}
             data-popover-scroll-lock-allow="true"
-            className={`flex h-full flex-col overflow-hidden rounded-2xl border shadow-2xl ${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}
+            className={`flex h-full flex-col overflow-hidden ${darkMode ? 'bg-gray-900' : 'bg-white'}`}
           >
-            <div className={`flex items-center justify-between border-b px-4 py-3 ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
+            <div className={`flex items-center justify-between border-b px-3 py-2.5 ${darkMode ? 'border-white/8' : 'border-gray-200'}`}>
               <div className={`text-sm font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>Choose Colour</div>
               <button
                 type="button"
@@ -415,7 +420,7 @@ const ColorPicker = React.forwardRef(({
             <div className="flex-1 overflow-y-auto p-4">
               {pickerPanel}
             </div>
-            <div className={`border-t p-3 ${darkMode ? 'border-gray-700 bg-gray-900/60' : 'border-gray-200 bg-gray-50'}`}>
+            <div className={`border-t p-3 ${darkMode ? 'border-white/8' : 'border-gray-200 bg-gray-50'}`}>
               <Button
                 type="button"
                 onClick={handleApply}
@@ -443,4 +448,4 @@ const ColorPicker = React.forwardRef(({
 
 ColorPicker.displayName = "ColorPicker"
 
-export { ColorPicker }
+export { ColorPicker, PickerPresentationContext }

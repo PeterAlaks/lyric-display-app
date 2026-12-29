@@ -289,3 +289,15 @@ export function schedulePersistSessionState() {
   }, SAVE_DEBOUNCE_MS);
   saveTimer.unref?.();
 }
+
+/** Write any change still waiting on the save debounce, for use just before the backend exits. */
+export async function flushPersistedSessionState() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (saveInFlight) await saveInFlight.catch(() => {});
+    await writeSnapshot();
+  } else if (saveInFlight) {
+    await saveInFlight.catch(() => {});
+  }
+}

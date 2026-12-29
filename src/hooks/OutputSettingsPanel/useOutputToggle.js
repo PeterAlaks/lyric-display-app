@@ -8,8 +8,9 @@ const useOutputToggle = ({ outputKey, isOutputEnabled, setOutputEnabled, emitInd
       : formatOutputLabel(outputKey);
 
     const newState = !isOutputEnabled;
+    // The emitter reports a refused command itself; the switch must not claim it went through.
+    if (emitIndividualOutputToggle({ output: outputKey, enabled: newState }) === false) return;
     setOutputEnabled(newState);
-    emitIndividualOutputToggle({ output: outputKey, enabled: newState });
 
     if (newState) {
       showToast({
@@ -29,8 +30,8 @@ const useOutputToggle = ({ outputKey, isOutputEnabled, setOutputEnabled, emitInd
         {
           label: 'Undo',
           onClick: () => {
+            if (emitIndividualOutputToggle({ output: outputKey, enabled: true }) === false) return;
             setOutputEnabled(true);
-            emitIndividualOutputToggle({ output: outputKey, enabled: true });
             showToast({
               title: `${outputName} Restored`,
               message: `${outputName} has been re-enabled.`,

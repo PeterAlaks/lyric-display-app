@@ -5,31 +5,29 @@ param(
   [Parameter(Mandatory = $true)]
   [string] $ExePath,
 
-  [string] $BaseUrl = 'http://127.0.0.1:4000',
   [string] $Tooltip = 'LyricDisplay Dock Mode',
   [string] $Mode = 'dock'
 )
 
+# LyricDisplay starts this helper and reads its standard output. Commands never go through the
+# backend, so the tray can still quit or reopen LyricDisplay when the backend has stopped.
 $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-function Invoke-AppControl {
-  param([Parameter(Mandatory = $true)][string] $Path)
+function Send-TrayCommand {
+  param([Parameter(Mandatory = $true)][string] $Command)
 
   try {
-    Write-Output "Requesting app control action: $Path"
-    Invoke-RestMethod -Method Post -Uri "$BaseUrl$Path" -TimeoutSec 4 | Out-Null
-    Write-Output "Completed app control action: $Path"
-    return $true
+    [Console]::Out.WriteLine("LYRICDISPLAY_TRAY:$Command")
+    [Console]::Out.Flush()
   } catch {
-    [Console]::Error.WriteLine("Failed app control action $Path`: $($_.Exception.Message)")
-    return $false
+    Close-TrayHost
   }
 }
 
-function Dispose-And-Exit {
+function Close-TrayHost {
   try {
     if ($script:notifyIcon) {
       $script:notifyIcon.Visible = $false
@@ -59,17 +57,8 @@ $openItem.Text = if ($Mode -eq 'dock') { 'Open LyricDisplay Desktop' } else { 'O
 $quitItem = New-Object System.Windows.Forms.ToolStripMenuItem
 $quitItem.Text = if ($Mode -eq 'dock') { 'Quit LyricDisplay Dock Mode' } else { 'Quit LyricDisplay' }
 
-$openItem.add_Click({
-  if (Invoke-AppControl -Path '/api/app/switch-to-desktop-mode') {
-    Dispose-And-Exit
-  }
-})
-
-$quitItem.add_Click({
-  if (Invoke-AppControl -Path '/api/app/quit') {
-    Dispose-And-Exit
-  }
-})
+$openItem.add_Click({ Send-TrayCommand -Command 'open' })
+$quitItem.add_Click({ Send-TrayCommand -Command 'quit' })
 
 [void] $menu.Items.Add($openItem)
 [void] $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
@@ -97,25 +86,32 @@ $script:notifyIcon.add_MouseUp({
   }
 })
 
-$script:notifyIcon.add_DoubleClick({
-  if (Invoke-AppControl -Path '/api/app/switch-to-desktop-mode') {
-    Dispose-And-Exit
-  }
-})
+# Leaving Dock Mode restarts LyricDisplay and interrupts the displays, so there it takes the menu.
+if ($Mode -ne 'dock') {
+  $script:notifyIcon.add_DoubleClick({ Send-TrayCommand -Command 'open' })
+}
+
+# LyricDisplay closes standard input to stop this helper; Windows closes it if LyricDisplay dies.
+$inputReader = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
+$script:inputClosed = $inputReader.ReadLineAsync()
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 2000
+$timer.Interval = 250
+$script:ticks = 0
 $timer.add_Tick({
   try {
-    $parent = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
-    if (-not $parent) {
-      Dispose-And-Exit
+    $script:ticks += 1
+    if ($script:inputClosed.IsCompleted) {
+      Close-TrayHost
+    } elseif ($script:ticks % 8 -eq 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {
+      Close-TrayHost
     }
   } catch {
-    Dispose-And-Exit
+    Close-TrayHost
   }
 })
 $timer.Start()
 
+Send-TrayCommand -Command 'ready'
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [System.Windows.Forms.Application]::Run($context)

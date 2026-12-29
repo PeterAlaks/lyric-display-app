@@ -93,13 +93,11 @@ paths:
 
   /api/auth/obs-dock/token:
     post:
-      summary: Exchange LyricDisplay Dock local startup proof for an obsDock JWT
+      summary: Sign in the local LyricDisplay Dock while Dock Mode is running
       description: >
-        Local-only endpoint used by LyricDisplay Dock after LyricDisplay has
-        started in LyricDisplay Dock headless mode. When local dock auth is
-        enabled, the endpoint may mint a limited obsDock token without a pairing
-        token. Protocol pairing tokens are still accepted as a fallback and are
-        short-lived, one-time credentials.
+        Loopback-only. Issues an obsDock token that acts as the primary controller,
+        because no desktop window is running in Dock Mode. Outside Dock Mode the
+        dock signs in with a join code through /api/auth/token instead.
       security: []
       requestBody:
         required: true
@@ -109,15 +107,11 @@ paths:
               type: object
               required:
                 - deviceId
-                - pairingToken
               properties:
                 deviceId:
                   type: string
                 sessionId:
                   type: string
-                pairingToken:
-                  type: string
-                  description: Temporary token from the LyricDisplay Dock launcher; optional when local headless dock auth is enabled
       responses:
         '200':
           description: LyricDisplay Dock token generated successfully
@@ -128,7 +122,7 @@ paths:
         '400':
           description: Bad request (missing fields)
         '403':
-          description: Forbidden (non-local origin or invalid pairing token)
+          description: Forbidden (not a local LyricDisplay page, or Dock Mode is not running)
         '500':
           description: Server error
 

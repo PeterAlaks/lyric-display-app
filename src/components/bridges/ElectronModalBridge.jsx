@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import useModal from '@/hooks/useModal';
 import useToast from '@/hooks/useToast';
 
+const openRequestIds = new Set();
+
 export default function ElectronModalBridge() {
   const { showModal } = useModal();
   const { showToast } = useToast();
@@ -14,9 +16,11 @@ export default function ElectronModalBridge() {
 
     const unsubscribe = api.onModalRequest(async (payload) => {
       const { id, component, presentation, ...config } = payload || {};
-      if (!id) {
+      // The main process repeats unanswered requests whenever this bridge starts listening.
+      if (!id || openRequestIds.has(id)) {
         return;
       }
+      openRequestIds.add(id);
       try {
         if (presentation === 'toast') {
           showToast({
@@ -49,7 +53,12 @@ export default function ElectronModalBridge() {
         }
       } catch (error) {
         await api.rejectModalRequest(id, { message: error?.message || String(error) });
+      } finally {
+        openRequestIds.delete(id);
       }
+    });
+    api.notifyModalBridgeReady?.()?.catch?.((error) => {
+      console.warn('[ElectronModalBridge] Could not ask for waiting requests:', error);
     });
 
     return () => {

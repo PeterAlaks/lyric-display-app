@@ -4,11 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { assertJoinCodeAllowed, recordJoinCodeAttempt } from '../server/auth/joinCodeGuard.js';
-import { registerObsDockPairingToken } from '../server/auth/obsDockPairing.js';
 import { getClientPermissions, hasPermission } from '../server/auth/permissions.js';
 import { createTokenService } from '../server/auth/tokens.js';
 import { createSocketAuthenticator } from '../server/auth/socketAuth.js';
+import { corsMiddleware } from '../server/middleware/cors.js';
 import { localhostOnly } from '../server/middleware/localhostOnly.js';
+import { registerAdminSecretRoutes } from '../server/routes/adminSecrets.js';
 import { registerAppControlRoutes } from '../server/routes/appControl.js';
 import { registerAuthRoutes } from '../server/routes/auth.js';
 import { registerTemplateRoutes } from '../server/routes/templates.js';
@@ -118,7 +119,7 @@ async function invokeRoute(handlers, req) {
   return res;
 }
 
-function createLocalRequest({ body = {}, origin = null } = {}) {
+function createLocalRequest({ body = {}, origin = null, host = undefined } = {}) {
   return {
     body,
     params: {},
@@ -126,6 +127,7 @@ function createLocalRequest({ body = {}, origin = null } = {}) {
     socket: { remoteAddress: '127.0.0.1' },
     connection: { remoteAddress: '127.0.0.1' },
     get(name) {
+      if (name.toLowerCase() === 'host') return host;
       return name.toLowerCase() === 'origin' ? origin : undefined;
     },
   };
@@ -370,9 +372,13 @@ test('OBS dock auth rejects non-local origins even from loopback requests', asyn
   }
 });
 
-test('OBS dock pairing tokens are one-time credentials', async () => {
+test('opaque origins cannot obtain a dock token or drive app control', async () => {
+  // Any website can send "Origin: null" from a sandboxed iframe, so it never proves a local page.
   const previous = process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH;
-  delete process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH;
+  const previousSend = process.send;
+  const messages = [];
+  process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = '1';
+  process.send = (message) => messages.push(message);
 
   try {
     const tokenService = createTokenService({
@@ -381,29 +387,146 @@ test('OBS dock pairing tokens are one-time credentials', async () => {
       tokenExpiry: '1h',
       adminTokenExpiry: '1h',
     });
-    const handlers = createObsDockTokenRoute({ tokenService });
-    const pairingToken = '0123456789abcdef0123456789abcdef';
-
-    assert.equal(registerObsDockPairingToken(pairingToken), true);
-
-    const first = await invokeRoute(handlers, createLocalRequest({
-      body: { deviceId: 'obs-device', pairingToken },
+    const tokenResponse = await invokeRoute(createObsDockTokenRoute({ tokenService }), createLocalRequest({
+      body: { deviceId: 'obs-device' },
       origin: 'null',
     }));
-    const second = await invokeRoute(handlers, createLocalRequest({
-      body: { deviceId: 'obs-device', pairingToken },
-      origin: 'null',
-    }));
+    assert.equal(tokenResponse.statusCode, 403);
 
-    assert.equal(first.statusCode, 200);
-    assert.equal(first.body.clientType, 'obsDock');
-    assert.equal(second.statusCode, 403);
-  } finally {
-    if (previous === undefined) {
-      delete process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH;
-    } else {
-      process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = previous;
+    for (const routePath of ['/api/app/quit', '/api/app/switch-to-desktop-mode', '/api/app/switch-to-dock-mode']) {
+      const res = await invokeRoute(
+        createAppControlRoute(routePath, { appControlTimeoutMs: 10 }),
+        createLocalRequest({ origin: 'null' }),
+      );
+      assert.equal(res.statusCode, 403, routePath);
     }
+    assert.deepEqual(messages, []);
+  } finally {
+    if (previousSend === undefined) delete process.send;
+    else process.send = previousSend;
+    if (previous === undefined) delete process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH;
+    else process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = previous;
+  }
+});
+
+test('local-only routes reject loopback connections addressed to another host name', async () => {
+  // A tunnel or a rebound DNS name reaches the backend from 127.0.0.1 on behalf of someone remote.
+  for (const [host, allowed] of [
+    ['127.0.0.1:4000', true],
+    ['localhost:4000', true],
+    ['[::1]:4000', true],
+    [undefined, true],
+    ['evil.example', false],
+    ['lyrics.trycloudflare.com', false],
+    ['127.0.0.1.evil.example:4000', false],
+  ]) {
+    let nextCalled = false;
+    const res = createResponse();
+    localhostOnly(createLocalRequest({ host }), res, () => { nextCalled = true; });
+    assert.equal(nextCalled, allowed, String(host));
+    if (!allowed) assert.equal(res.statusCode, 403);
+  }
+});
+
+test('websites cannot rotate secrets or read the join code through the local server', async () => {
+  const routes = new Map();
+  const app = {
+    get: (routePath, ...handlers) => routes.set(`GET ${routePath}`, handlers),
+    post: (routePath, ...handlers) => routes.set(`POST ${routePath}`, handlers),
+  };
+  let rotations = 0;
+  registerAdminSecretRoutes(app, {
+    localhostOnly,
+    secretManager: { rotateJWTSecret: async () => { rotations += 1; return {}; } },
+  });
+  registerAuthRoutes(app, { secrets: {}, tokenService: {}, localhostOnly });
+
+  for (const origin of ['null', 'https://example.com']) {
+    for (const route of ['POST /api/admin/secrets/rotate', 'GET /api/auth/join-code']) {
+      const res = await invokeRoute(routes.get(route), createLocalRequest({ origin }));
+      assert.equal(res.statusCode, 403, `${route} from ${origin}`);
+    }
+  }
+  assert.equal(rotations, 0);
+
+  const allowed = await invokeRoute(routes.get('GET /api/auth/join-code'), createLocalRequest());
+  assert.equal(allowed.statusCode, 200);
+});
+
+test('production CORS shares only launcher status with opaque origins', () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  const allowedOriginFor = (requestPath, origin) => {
+    const headers = {};
+    corsMiddleware(
+      { method: 'GET', path: requestPath, get: () => origin },
+      { setHeader: (name, value) => { headers[name] = value; } },
+      () => {},
+    );
+    return headers['Access-Control-Allow-Origin'];
+  };
+
+  try {
+    assert.equal(allowedOriginFor('/api/health/ready', 'null'), 'null');
+    assert.equal(allowedOriginFor('/api/app/capabilities', 'null'), 'null');
+    assert.equal(allowedOriginFor('/api/auth/join-code', 'null'), undefined);
+    assert.equal(allowedOriginFor('/api/auth/obs-dock/token', 'null'), undefined);
+    assert.equal(allowedOriginFor('/api/auth/join-code', 'https://example.com'), undefined);
+    assert.equal(allowedOriginFor('/api/auth/join-code', 'http://127.0.0.1:4000'), 'http://127.0.0.1:4000');
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+});
+
+test('the local dock is the primary controller in Dock Mode and stays so after a token refresh', async () => {
+  const previous = process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH;
+  process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = '1';
+
+  try {
+    const tokenService = createTokenService({
+      secrets: {},
+      jwtSecret: 'test-current-secret',
+      tokenExpiry: '1h',
+      adminTokenExpiry: '1h',
+    });
+    const routes = [];
+    registerAuthRoutes({
+      post: (routePath, ...handlers) => routes.push({ path: routePath, handlers }),
+      get() {},
+    }, { secrets: {}, tokenService, localhostOnly });
+    const route = (routePath) => routes.find((candidate) => candidate.path === routePath).handlers;
+
+    const issued = await invokeRoute(route('/api/auth/obs-dock/token'), createLocalRequest({
+      body: { deviceId: 'obs-device' },
+      origin: 'http://127.0.0.1:4000',
+    }));
+    const refreshed = await invokeRoute(route('/api/auth/refresh'), createLocalRequest({
+      body: { token: issued.body.token },
+    }));
+
+    const authenticate = createSocketAuthenticator({ verifyToken: tokenService.verifyToken });
+    for (const token of [issued.body.token, refreshed.body.token]) {
+      const socket = { handshake: { auth: { token }, query: {} } };
+      authenticate(socket, (error) => assert.ifError(error));
+      assert.equal(socket.userData.isPrimaryController, true);
+      assert.equal(socket.userData.permissions.includes('setlist:delete'), true);
+      assert.equal(socket.userData.permissions.includes('admin:full'), false);
+    }
+
+    // Joining as "obsDock" with a join code (for example from another PC) stays a secondary controller.
+    const joined = tokenService.generateToken({
+      clientType: 'obsDock',
+      deviceId: 'remote-dock',
+      permissions: getClientPermissions('obsDock'),
+      joinCode: global.controllerJoinCode,
+    });
+    const remoteSocket = { handshake: { auth: { token: joined }, query: {} } };
+    authenticate(remoteSocket, (error) => assert.ifError(error));
+    assert.equal(remoteSocket.userData.isPrimaryController, false);
+  } finally {
+    if (previous === undefined) delete process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH;
+    else process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = previous;
   }
 });
 
@@ -418,7 +541,7 @@ test('local app-control desktop mode switch reports Electron acknowledgement tim
   try {
     const handlers = createAppControlRoute('/api/app/switch-to-desktop-mode', { appControlTimeoutMs: 10 });
     const res = await invokeRoute(handlers, createLocalRequest({
-      origin: 'null',
+      origin: 'http://127.0.0.1:4000',
     }));
 
     assert.equal(res.statusCode, 504);
@@ -453,7 +576,7 @@ test('local app-control route asks Electron to switch to desktop mode', async ()
   try {
     const handlers = createSwitchToDesktopModeRoute();
     const res = await invokeRoute(handlers, createLocalRequest({
-      origin: 'null',
+      origin: 'http://127.0.0.1:4000',
     }));
 
     assert.equal(res.statusCode, 200);
@@ -482,7 +605,7 @@ test('local app-control route asks Electron to switch to Dock Mode', async () =>
   try {
     const handlers = createSwitchToDockModeRoute();
     const res = await invokeRoute(handlers, createLocalRequest({
-      origin: 'null',
+      origin: 'http://127.0.0.1:4000',
     }));
 
     assert.equal(res.statusCode, 200);
@@ -585,7 +708,7 @@ test('local template route loads saved output templates from user data', async (
     const handlers = createTemplateRoute();
     const res = await invokeRoute(handlers, createTemplateRequest({
       type: 'output',
-      origin: 'null',
+      origin: 'http://127.0.0.1:4000',
     }));
 
     assert.equal(res.statusCode, 200);

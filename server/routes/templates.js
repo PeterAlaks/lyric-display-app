@@ -1,25 +1,11 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { isTrustedLocalOrigin } from '../middleware/localhostOnly.js';
 
 const TEMPLATES_FOLDER = 'UserTemplates';
 const TEMPLATE_FILES = {
   output: 'output-templates.json',
   stage: 'stage-templates.json',
-};
-
-const isAllowedLocalOrigin = (origin) => {
-  if (!origin || origin === 'null') return true;
-
-  try {
-    const url = new URL(origin);
-    return url.protocol === 'http:' && (
-      url.hostname === 'localhost' ||
-      url.hostname === '127.0.0.1' ||
-      url.hostname === '::1'
-    );
-  } catch {
-    return false;
-  }
 };
 
 const getUserDataDir = () => {
@@ -52,7 +38,7 @@ async function loadUserTemplates(type) {
 
 export function registerTemplateRoutes(app, { localhostOnly }) {
   app.get('/api/templates/:type', localhostOnly, async (req, res) => {
-    if (!isAllowedLocalOrigin(req.get('origin'))) {
+    if (!isTrustedLocalOrigin(req.get('origin'))) {
       return res.status(403).json({ error: 'Templates are only available from a local LyricDisplay page' });
     }
 

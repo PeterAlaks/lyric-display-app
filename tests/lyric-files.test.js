@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   convertTextSongFileToLdsong,
   readLyricsFileFromPath,
+  saveSongWithoutOverwriting,
   validateLyricImportPath,
   validateLyricWrite,
 } from '../main/lyricFiles.js';
@@ -105,5 +106,37 @@ test('a library TXT song converts into a structured .ldsong next to it, leaving 
     assert.equal(timed.reason, 'unsupported');
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('songs saved from the dock never overwrite an existing library song', async () => {
+  const parent = await mkdtemp(path.join(os.tmpdir(), 'lyricdisplay-dock-save-'));
+  const directoryPath = path.join(parent, 'Lyrics');
+
+  try {
+    const first = await saveSongWithoutOverwriting({
+      directoryPath, title: 'New: Song?', content: 'First', fileType: 'txt',
+    });
+    const second = await saveSongWithoutOverwriting({
+      directoryPath, title: 'New: Song?', content: 'Second', fileType: 'txt',
+    });
+
+    assert.equal(first.fileName, 'New Song.txt');
+    assert.equal(second.fileName, 'New Song (2).txt');
+    assert.equal(await readFile(first.filePath, 'utf8'), 'First');
+    assert.equal(await readFile(second.filePath, 'utf8'), 'Second');
+
+    for (const title of ['..\\..\\escape', '../../escape', 'CON', '   ']) {
+      const attempt = await saveSongWithoutOverwriting({
+        directoryPath, title, content: 'x', fileType: 'txt',
+      });
+      assert.equal(path.dirname(attempt.filePath), directoryPath, title);
+      assert.notEqual(attempt.fileName.toLowerCase(), 'con.txt');
+    }
+    await assert.rejects(saveSongWithoutOverwriting({
+      directoryPath, title: 'Script', content: 'x', fileType: 'cmd',
+    }), /file type/i);
+  } finally {
+    await rm(parent, { recursive: true, force: true });
   }
 });

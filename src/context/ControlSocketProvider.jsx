@@ -6,6 +6,7 @@ import useSocketEvents from '../hooks/useSocketEvents';
 import { connectionManager } from '../utils/connectionManager';
 import { logDebug, logError, logWarn } from '../utils/logger';
 import { getRequestedControllerClientType } from '../utils/clientType';
+import { readDockRuntime, shouldReconnectDock } from '../utils/lyricDisplayDock';
 import {
     CONTROL_COMMAND_INTENTS,
     shouldNotifyRejectedControlCommand,
@@ -29,6 +30,7 @@ export const useOptionalControlSocket = () => useContext(ControlSocketContext);
 const LONG_BACKOFF_WARNING_MS = 4000;
 const OBS_DOCK_RECOVERY_POLL_MS = 2500;
 const CURRENT_STATE_READY_TIMEOUT_MS = 15000;
+const DOCK_SONG_SAVE_TIMEOUT_MS = 12000;
 const getStartupClock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const clearCachedOutputPresence = () => {
     useLyricsStore.getState().resetOutputConnectionState?.();
@@ -50,6 +52,8 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
     const [lastSyncTime, setLastSyncTime] = useState(null);
     const [liveSafety, setLiveSafety] = useState({ enabled: false, updatedAt: null, updatedBy: null });
     const [actionLog, setActionLog] = useState([]);
+    const [dockRuntime, setDockRuntime] = useState(null);
+    const dockRuntimeRef = useRef(null);
 
     const {
         authStatus,
@@ -508,6 +512,19 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         logDebug(`Emitted setlistItemUpdate for ${fileId}`);
     }), [authStatus]);
 
+    const saveDockSong = useCallback((song) => new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!socket?.connected || !readyRef.current || authStatus !== 'authenticated') {
+            resolve({ success: false, error: 'LyricDisplay is not connected' });
+            return;
+        }
+        socket.timeout(DOCK_SONG_SAVE_TIMEOUT_MS).emit('dockSongSave', song, (error, result) => {
+            resolve(error
+                ? { success: false, error: 'LyricDisplay did not confirm the save' }
+                : result || { success: false });
+        });
+    }), [authStatus]);
+
     const emitLineUpdate = useCallback((value) => {
         const payload = (value && typeof value === 'object' && !Array.isArray(value))
             ? ('index' in value ? value : { index: value })
@@ -685,51 +702,36 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
         if (getClientType() !== 'obsDock') return undefined;
-        if (connectionStatus === 'connected' || connectionStatus === 'connecting' || authStatus === 'authenticating') {
-            return undefined;
-        }
+        if (connectionStatus === 'connecting') return undefined;
 
         let cancelled = false;
-        let recoveryPending = false;
-        const backendReadyUrl = `${resolveBackendOrigin()}/api/health/ready`;
+        let checking = false;
+        const connected = connectionStatus === 'connected';
 
-        const tryRecoverDockConnection = async () => {
-            if (cancelled || recoveryPending) return;
-            recoveryPending = true;
+        const checkDockRuntime = async () => {
+            if (cancelled || checking) return;
+            checking = true;
+            const runtime = await readDockRuntime(resolveBackendOrigin());
+            checking = false;
+            if (cancelled) return;
 
-            try {
-                const response = await fetch(backendReadyUrl, { cache: 'no-store' });
-                if (!response.ok) return;
-                const payload = await response.json();
-                if (cancelled || payload?.status !== 'ready' || !payload?.serverListening) return;
+            const previous = dockRuntimeRef.current;
+            dockRuntimeRef.current = runtime;
+            setDockRuntime(runtime);
+            if (connected || !shouldReconnectDock(previous, runtime)) return;
 
-                logDebug('OBS dock backend is ready after restart; resetting connection backoff');
-                connectionManager.cleanup(clientId.current);
-                if (reconnectTimeoutRef.current) {
-                    clearTimeout(reconnectTimeoutRef.current);
-                    reconnectTimeoutRef.current = null;
-                }
-                setConnectionStatus('disconnected');
-                setAuthStatus('pending');
-                readyRef.current = false;
-                setReady(false);
-                clearBackoffWarning();
-                connectSocketInternal();
-            } catch {
-                // The backend is expected to be unreachable while Dock Mode is restarting.
-            } finally {
-                recoveryPending = false;
-            }
+            logDebug('LyricDisplay is available to the dock again; reconnecting now');
+            forceReconnect();
         };
 
-        tryRecoverDockConnection();
-        const interval = window.setInterval(tryRecoverDockConnection, OBS_DOCK_RECOVERY_POLL_MS);
+        checkDockRuntime();
+        const interval = connected ? null : window.setInterval(checkDockRuntime, OBS_DOCK_RECOVERY_POLL_MS);
 
         return () => {
             cancelled = true;
-            window.clearInterval(interval);
+            if (interval) window.clearInterval(interval);
         };
-    }, [authStatus, clearBackoffWarning, connectSocketInternal, connectionStatus, getClientType, setAuthStatus, setConnectionStatus]);
+    }, [connectionStatus, forceReconnect, getClientType]);
 
     // Connection diagnostics
     const getConnectionDiagnostics = useCallback(() => {
@@ -801,6 +803,8 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
     // the window bridge above and is deliberately not part of this value.
     const socket = socketRef.current;
     const value = useMemo(() => ({
+        dockRuntime,
+        saveDockSong,
         socket,
         emitLineUpdate,
         emitLyricsLoad,
@@ -839,6 +843,8 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         getConnectionDiagnostics,
         getStartupTimings,
     }), [
+        dockRuntime,
+        saveDockSong,
         socket,
         emitLineUpdate,
         emitLyricsLoad,

@@ -98,7 +98,7 @@ Generated or machine-local paths are `node_modules/`, `server/node_modules/`, `d
 4. [`main/windows.js`](../main/windows.js) creates secured `BrowserWindow` instances and loads either the Vite route or the backend-served clean route.
 5. [`src/main.jsx`](../src/main.jsx) initializes the persisted Zustand store, chunk recovery, global styles, and the React root. [`src/App.jsx`](../src/App.jsx) selects the router and route tree.
 
-Headless OBS Dock mode follows the same backend startup but deliberately skips creating renderer windows. Its relaunch/protocol behavior is owned by [`main/obsDockStartup.js`](../main/obsDockStartup.js), [`main/tray.js`](../main/tray.js), and the app-control backend route.
+Headless OBS Dock mode follows the same backend startup but deliberately skips creating renderer windows. Its relaunch/protocol behavior is owned by [`main/obsDockStartup.js`](../main/obsDockStartup.js), [`main/tray.js`](../main/tray.js), and the app-control backend route. [`main/obsDockRuntime.js`](../main/obsDockRuntime.js) holds the parts that need no Electron APIs: where the launcher page is published for OBS, the session handed to the next launch on a mode switch, and the tray helper's output protocol.
 
 ### Renderer routes
 
@@ -311,6 +311,7 @@ src/
 ### Components
 
 - [`components/LyricDisplayApp.jsx`](../src/components/LyricDisplayApp.jsx) is the control-panel feature coordinator. Its extracted view pieces are in `components/LyricDisplayApp/` (including `LiveStatusBar.jsx`, the live/next/clock readout under the lyric list); orchestration behavior belongs in `hooks/LyricDisplayApp/`.
+- [`components/ObsDockLayout.jsx`](../src/components/ObsDockLayout.jsx) and `components/ObsDock/` are the OBS dock controller. It shares its lyric list, shortcuts, and output settings rows (`OutputSettingsPanel compact`) with the desktop; how it finds LyricDisplay and signs in lives in [`utils/lyricDisplayDock.js`](../src/utils/lyricDisplayDock.js).
 - [`components/LyricsList.jsx`](../src/components/LyricsList.jsx), `components/LyricsList/`, and `hooks/LyricsList/` own virtualized lyric rows, selection, grouping, history, context menus, and section navigation.
 - `/new-song` hosts two editors, chosen by [`components/routes/SongEditorRoute.jsx`](../src/components/routes/SongEditorRoute.jsx): new songs follow the remembered preference, `.ldsong` songs open structured, and other files, mobile drafts, and the lyric-video flow open classic.
 - [`components/SongEditor.jsx`](../src/components/SongEditor.jsx) and `components/SongEditor/` are the structured editor; its document operations, paste layout, fit checks, and editor choice live in [`utils/songDocumentEditing.js`](../src/utils/songDocumentEditing.js).
@@ -453,7 +454,7 @@ renderer client type + device/session ID
   -> role-filtered currentState snapshot
 ```
 
-Desktop credentials cross from backend child to Electron over process IPC and are never sent to arbitrary browser clients. Web/mobile controllers use the join-code flow; OBS Dock has pairing/local-headless flows. Output/stage clients receive read-oriented permissions.
+Desktop credentials cross from backend child to Electron over process IPC and are never sent to arbitrary browser clients. Web/mobile controllers use the join-code flow; OBS Dock signs in locally while Dock Mode is running, which makes it the primary controller, and otherwise uses a join code. Output/stage clients receive read-oriented permissions.
 
 ## Where to Make a Change
 

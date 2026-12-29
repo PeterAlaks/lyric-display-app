@@ -1,5 +1,4 @@
 import { assertJoinCodeAllowed, recordJoinCodeAttempt } from '../auth/joinCodeGuard.js';
-import { consumeObsDockPairingToken, pruneObsDockPairingTokens } from '../auth/obsDockPairing.js';
 import { getClientPermissions } from '../auth/permissions.js';
 import {
   isControllerClient,
@@ -7,22 +6,7 @@ import {
   OUTPUT_DISCOVERY_CLIENT_TYPE,
   VALID_CLIENT_TYPES,
 } from '../config/clientTypes.js';
-import { localhostOnly } from '../middleware/localhostOnly.js';
-
-const isAllowedObsDockOrigin = (origin) => {
-  if (!origin || origin === 'null') return true;
-
-  try {
-    const url = new URL(origin);
-    return url.protocol === 'http:' && (
-      url.hostname === 'localhost' ||
-      url.hostname === '127.0.0.1' ||
-      url.hostname === '::1'
-    );
-  } catch {
-    return false;
-  }
-};
+import { isTrustedLocalOrigin } from '../middleware/localhostOnly.js';
 
 const isLocalObsDockAuthEnabled = () => process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH === '1';
 
@@ -131,28 +115,25 @@ export function registerAuthRoutes(app, {
   });
 
   app.get('/api/auth/join-code', localhostOnly, (req, res) => {
+    if (!isTrustedLocalOrigin(req.get('origin'))) {
+      return res.status(403).json({ error: 'The join code is only available to LyricDisplay' });
+    }
     res.json({ joinCode: global.controllerJoinCode || null });
   });
 
   app.post('/api/auth/obs-dock/token', localhostOnly, (req, res) => {
-    const { deviceId, sessionId, pairingToken } = req.body || {};
-    const origin = req.get('origin');
+    const { deviceId, sessionId } = req.body || {};
 
-    if (!isAllowedObsDockOrigin(origin)) {
-      return res.status(403).json({ error: 'OBS dock pairing is only allowed from a local dock page' });
+    if (!isTrustedLocalOrigin(req.get('origin'))) {
+      return res.status(403).json({ error: 'OBS dock access is only allowed from a local dock page' });
     }
 
     if (!deviceId) {
       return res.status(400).json({ error: 'Missing required field: deviceId' });
     }
 
-    pruneObsDockPairingTokens();
-
-    const paired = pairingToken ? consumeObsDockPairingToken(pairingToken) : false;
-    const localHeadlessAuth = !paired && isLocalObsDockAuthEnabled();
-
-    if (!paired && !localHeadlessAuth) {
-      return res.status(403).json({ error: 'OBS dock pairing token is invalid or expired' });
+    if (!isLocalObsDockAuthEnabled()) {
+      return res.status(403).json({ error: 'LyricDisplay is not running in Dock Mode' });
     }
 
     try {
@@ -161,17 +142,17 @@ export function registerAuthRoutes(app, {
         clientType,
         deviceId,
         sessionId: sessionId || `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-        permissions: getClientPermissions(clientType),
+        // Nothing else controls LyricDisplay in Dock Mode, so this dock manages the whole setlist.
+        permissions: [...getClientPermissions(clientType), 'setlist:delete'],
         joinCode: global.controllerJoinCode,
-        obsDockPairing: paired,
-        obsDockLocalHeadlessAuth: localHeadlessAuth,
+        primaryController: true,
         issuedAt: Date.now()
       };
 
       const expiresIn = tokenService.getExpiryForClient(clientType);
       const token = tokenService.generateToken(payload, expiresIn);
 
-      console.log(`Generated OBS dock token (${deviceId}) via ${paired ? 'pairing' : 'local headless auth'}`);
+      console.log(`Generated OBS dock token (${deviceId})`);
 
       res.json({
         token,
@@ -210,6 +191,9 @@ export function registerAuthRoutes(app, {
 
       if (isControllerClient(decoded.clientType)) {
         newPayload.joinCode = global.controllerJoinCode;
+      }
+      if (decoded.primaryController === true) {
+        newPayload.primaryController = true;
       }
 
       const expiresIn = tokenService.getExpiryForClient(decoded.clientType);

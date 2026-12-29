@@ -16,14 +16,19 @@ import { performCleanup } from './main/cleanup.js';
 import { createLoadingWindow } from './main/loadingWindow.js';
 import {
   backendAppSessionId,
-  registerObsDockPairingToken,
   setBackendMessageHandler,
   setBackendStatusHandler,
   syncBackendParsingConfig,
   syncBackendSongCreditsConfig,
 } from './main/backend.js';
 import { setAdminKeyFromBackend } from './main/adminKey.js';
-import { relaunchInDesktopMode, relaunchInObsDockHeadlessMode } from './main/obsDockStartup.js';
+import {
+  refreshObsDockLauncher,
+  relaunchInDesktopMode,
+  relaunchInObsDockHeadlessMode,
+} from './main/obsDockStartup.js';
+import { getSongLibraryFolderPath } from './main/fileNavigator.js';
+import { saveSongWithoutOverwriting } from './main/lyricFiles.js';
 import * as userPreferences from './main/userPreferences.js';
 import { flushFileLogs, initFileLogging } from './main/logging.js';
 import { createAppTray, destroyAppTray } from './main/tray.js';
@@ -54,6 +59,15 @@ if (disableHwAccel) {
 let mainWindow = null;
 let menuAPI = null;
 let headlessProtocolRelaunchInProgress = false;
+let desktopModeOfferOpen = false;
+let startupInProgress = true;
+let finishStartup = null;
+const startupFinished = new Promise((resolve) => {
+  finishStartup = () => {
+    startupInProgress = false;
+    resolve();
+  };
+});
 const closeConfirmationAttached = new WeakSet();
 
 const extractProtocolUrlFromArgs = (args = []) => (
@@ -73,18 +87,7 @@ const getProtocolAction = (protocolUrl) => {
   }
 };
 
-const getProtocolSearchParam = (protocolUrl, name) => {
-  if (!protocolUrl) return null;
-  try {
-    const url = new URL(protocolUrl);
-    return url.searchParams.get(name);
-  } catch {
-    return null;
-  }
-};
-
 const initialProtocolUrl = extractProtocolUrlFromArgs(process.argv);
-const initialObsDockPairingToken = getProtocolSearchParam(initialProtocolUrl, 'obsPairingToken');
 const isHeadlessMode = process.env.LYRICDISPLAY_HEADLESS === '1' ||
   process.argv.includes('--headless') ||
   process.argv.includes('--obs-dock') ||
@@ -260,6 +263,9 @@ const openMainWindow = () => {
     return mainWindow;
   }
 
+  // The backend answers the dock before startup has shown its window; a second one must not open.
+  if (startupInProgress) return null;
+
   const win = menuAPI?.createWindow ? menuAPI.createWindow('/') : createWindow('/');
   mainWindow = win;
   attachMainWindowLifecycle(win);
@@ -272,6 +278,37 @@ const openMainWindow = () => {
   return win;
 };
 
+const switchToDesktopMode = async (options) => {
+  const result = await relaunchInDesktopMode(options);
+  if (!result.success) {
+    dialog.showErrorBox('Could Not Open LyricDisplay', result.error || 'LyricDisplay is still running in Dock Mode.');
+  }
+};
+
+// Dock Mode has no window to bring forward when LyricDisplay is opened again, so ask instead.
+const offerDesktopMode = async ({ filePath = null } = {}) => {
+  if (desktopModeOfferOpen) return;
+  desktopModeOfferOpen = true;
+  try {
+    await app.whenReady();
+    const choice = await dialog.showMessageBox({
+      type: 'question',
+      title: 'LyricDisplay',
+      message: 'LyricDisplay is running in Dock Mode.',
+      detail: 'It is being controlled from OBS. Opening the desktop app restarts LyricDisplay, which interrupts the displays for a few seconds.',
+      buttons: ['Stay in Dock Mode', 'Open Desktop App'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (choice.response === 1) await switchToDesktopMode({ filePath });
+  } catch (error) {
+    console.warn('[Main] Failed to offer desktop mode:', error);
+  } finally {
+    desktopModeOfferOpen = false;
+  }
+};
+
 const confirmHeadlessRelaunchFromProtocol = async () => {
   if (isHeadlessMode || headlessProtocolRelaunchInProgress) {
     return;
@@ -280,6 +317,7 @@ const confirmHeadlessRelaunchFromProtocol = async () => {
   headlessProtocolRelaunchInProgress = true;
 
   try {
+    await startupFinished;
     const win = openMainWindow();
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore();
@@ -314,7 +352,10 @@ const confirmHeadlessRelaunchFromProtocol = async () => {
     });
 
     if (choice?.data === 'start-headless') {
-      relaunchInObsDockHeadlessMode();
+      const result = await relaunchInObsDockHeadlessMode();
+      if (!result.success) {
+        dialog.showErrorBox('Dock Mode Could Not Start', result.error || 'LyricDisplay could not switch to Dock Mode.');
+      }
       return;
     }
   } catch (error) {
@@ -330,10 +371,6 @@ const handleProtocolLaunch = (protocolUrl) => {
 
   if (action === 'start-headless') {
     console.log('[Main] Headless start requested by protocol');
-    const obsDockPairingToken = getProtocolSearchParam(protocolUrl, 'obsPairingToken');
-    if (obsDockPairingToken) {
-      registerObsDockPairingToken(obsDockPairingToken);
-    }
     if (!isHeadlessMode) {
       confirmHeadlessRelaunchFromProtocol();
     }
@@ -355,7 +392,9 @@ const handleProtocolLaunch = (protocolUrl) => {
   }
 
   if (action === 'open' || action === 'app' || action === 'main' || action === 'obs-dock') {
-    if (app.isReady()) {
+    if (isHeadlessMode) {
+      void offerDesktopMode();
+    } else if (app.isReady()) {
       openMainWindow();
     } else {
       app.once('ready', openMainWindow);
@@ -376,6 +415,11 @@ const hasLock = setupSingleInstanceLock((commandLine) => {
     if (!isHeadlessMode) {
       confirmHeadlessRelaunchFromProtocol();
     }
+    return;
+  }
+
+  if (isHeadlessMode) {
+    void offerDesktopMode({ filePath: extractFilePathFromArgs(commandLine) || null });
     return;
   }
 
@@ -437,7 +481,7 @@ registerIpcHandlers({
 });
 registerInAppBrowserIpc();
 
-setBackendMessageHandler((message) => {
+setBackendMessageHandler(async (message) => {
   if (message?.type === 'security-admin-key') {
     return { success: setAdminKeyFromBackend(message.adminKey) };
   }
@@ -471,21 +515,27 @@ setBackendMessageHandler((message) => {
   if (message?.type === 'switch-to-desktop-mode') {
     if (isHeadlessMode) {
       console.log('[Main] Desktop mode relaunch requested from Dock Mode');
-      setTimeout(() => {
-        relaunchInDesktopMode();
-      }, 1000);
+      setTimeout(() => { void switchToDesktopMode(); }, 1000);
       return { success: true };
     }
 
     const win = openMainWindow();
     forceShowMainWindow(win);
     return {
-      success: Boolean(win && !win.isDestroyed()),
+      success: startupInProgress || Boolean(win && !win.isDestroyed()),
     };
   }
 
   if (message?.type === 'switch-to-dock-mode') {
     confirmHeadlessRelaunchFromProtocol();
+  }
+
+  if (message?.type === 'save-dock-song') {
+    const saved = await saveSongWithoutOverwriting({
+      ...message.song,
+      directoryPath: getSongLibraryFolderPath(),
+    });
+    return { success: true, data: { fileName: saved.fileName } };
   }
 
   if (message?.type === 'quit-app') {
@@ -499,7 +549,27 @@ setBackendMessageHandler((message) => {
 });
 
 setBackendStatusHandler((status) => {
-  if (status?.state !== 'failed' || isHeadlessMode) return;
+  if (status?.state !== 'failed') return;
+
+  if (isHeadlessMode) {
+    dialog.showMessageBox({
+      type: 'error',
+      title: 'LyricDisplay Dock Mode',
+      message: 'LyricDisplay stopped working and could not recover.',
+      detail: 'The OBS dock and lyric displays are disconnected until LyricDisplay restarts.',
+      buttons: ['Restart Dock Mode', 'Quit'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    }).then(async ({ response }) => {
+      if (response === 0 && (await relaunchInObsDockHeadlessMode()).success) return;
+      app.isQuitting = true;
+      app.quit();
+    }).catch((error) => {
+      console.error('[Backend] Failed to show the Dock Mode recovery prompt:', error);
+    });
+    return;
+  }
 
   requestRendererModal({
     title: 'Backend service stopped',
@@ -546,9 +616,11 @@ app.whenReady().then(async () => {
     requestRendererModal,
     handleDisplayChange: (changeType, display) =>
       handleDisplayChange(changeType, display, requestRendererModal),
-    headless: isHeadlessMode,
-    obsDockPairingToken: initialObsDockPairingToken
+    headless: isHeadlessMode
   });
+  finishStartup();
+
+  if (!app.isQuitting) refreshObsDockLauncher();
 
   if (mainWindow) {
     attachMainWindowLifecycle(mainWindow);
@@ -569,7 +641,7 @@ app.whenReady().then(async () => {
   if (isHeadlessMode || userPreferences.getPreference('general.minimizeToTray')) {
     createAppTray({
       isHeadlessMode,
-      openMainWindow: isHeadlessMode ? () => relaunchInDesktopMode() : openMainWindow,
+      openMainWindow: isHeadlessMode ? () => { void switchToDesktopMode(); } : openMainWindow,
       quitApp: () => {
         app.isQuitting = true;
         app.quit();
@@ -582,7 +654,9 @@ app.whenReady().then(async () => {
   }
 
   app.on('activate', function () {
-    if (!isHeadlessMode && BrowserWindow.getAllWindows().length === 0) {
+    if (isHeadlessMode) {
+      void offerDesktopMode();
+    } else if (BrowserWindow.getAllWindows().length === 0) {
       openMainWindow();
     }
   });
@@ -597,7 +671,9 @@ app.on('open-file', (event, filePath) => {
   event.preventDefault();
   console.log('[Main] macOS open-file event:', filePath);
 
-  if (mainWindow && !mainWindow.isDestroyed()) {
+  if (isHeadlessMode) {
+    void offerDesktopMode({ filePath });
+  } else if (mainWindow && !mainWindow.isDestroyed()) {
     handleFileOpen(filePath, mainWindow);
   } else {
     setPendingFile(filePath);
@@ -617,7 +693,7 @@ app.on('before-quit', (event) => {
   if (!quitLogsFlushed) {
     event.preventDefault();
     performCleanup();
-    void flushFileLogs().finally(() => {
+    void Promise.all([destroyAppTray(), flushFileLogs()]).finally(() => {
       quitLogsFlushed = true;
       app.quit();
     });

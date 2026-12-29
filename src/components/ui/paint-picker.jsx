@@ -4,7 +4,7 @@ import { Droplet, SquareDashed } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { ColorPicker } from "@/components/ui/color-picker";
+import { ColorPicker, PickerPresentationContext } from "@/components/ui/color-picker";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
@@ -112,7 +112,7 @@ const PaintPicker = React.forwardRef(({
   disabled,
   showValue = false,
   darkMode = false,
-  presentation = "default",
+  presentation: requestedPresentation,
   popoverAlign = "start",
   popoverSide = "top",
   ...props
@@ -121,6 +121,8 @@ const PaintPicker = React.forwardRef(({
   const [localPaint, setLocalPaint] = React.useState(normalizedValue);
   const [open, setOpen] = React.useState(false);
   const contentRef = React.useRef(null);
+  const inheritedPresentation = React.useContext(PickerPresentationContext);
+  const presentation = requestedPresentation ?? inheritedPresentation;
   const sheetMode = presentation === "sheet";
 
   React.useEffect(() => {
@@ -222,7 +224,7 @@ const PaintPicker = React.forwardRef(({
   const previewBackground = paintToCss(localPaint, fallbackColor);
 
   const paintPanel = (
-    <div className={`${presentation === 'sheet' ? 'mx-auto max-w-sm' : ''} space-y-3`}>
+    <div className={`${presentation === 'sheet' ? 'mx-auto max-w-sm [&_.react-colorful]:w-full!' : ''} space-y-3`}>
       <Tabs value={localPaint.type} onValueChange={setMode}>
         <TabsList
           aria-label="Fill type"
@@ -365,7 +367,7 @@ const PaintPicker = React.forwardRef(({
 
       {sheetMode && open && typeof document !== 'undefined' ? createPortal(
         <div
-          className="fixed inset-0 z-2350 bg-black/35 p-2"
+          className="fixed inset-0 z-2350"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) handleOpenChange(false);
           }}
@@ -373,9 +375,9 @@ const PaintPicker = React.forwardRef(({
           <div
             ref={contentRef}
             data-popover-scroll-lock-allow="true"
-            className={`flex h-full flex-col overflow-hidden rounded-2xl border shadow-2xl ${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}
+            className={`flex h-full flex-col overflow-hidden ${darkMode ? 'bg-gray-900' : 'bg-white'}`}
           >
-            <div className={`flex items-center justify-between border-b px-4 py-3 ${darkMode ? 'border-gray-700' : 'border-gray-200'}`}>
+            <div className={`flex items-center justify-between border-b px-3 py-2.5 ${darkMode ? 'border-white/8' : 'border-gray-200'}`}>
               <div className={`text-sm font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>Choose Fill</div>
               <button
                 type="button"
@@ -388,7 +390,7 @@ const PaintPicker = React.forwardRef(({
             <div className="flex-1 overflow-y-auto p-4">
               {paintPanel}
             </div>
-            <div className={`border-t p-3 ${darkMode ? 'border-gray-700 bg-gray-900/60' : 'border-gray-200 bg-gray-50'}`}>
+            <div className={`border-t p-3 ${darkMode ? 'border-white/8' : 'border-gray-200 bg-gray-50'}`}>
               <Button
                 type="button"
                 onClick={applyPaint}

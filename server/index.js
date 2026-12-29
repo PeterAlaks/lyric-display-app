@@ -9,7 +9,6 @@ import rateLimit from 'express-rate-limit';
 import registerSocketEvents, { getOutputRegistry, hasOutput } from './events.js';
 import SimpleSecretManager from './security/secretManager.js';
 import { createTokenService } from './auth/tokens.js';
-import { registerObsDockPairingToken } from './auth/obsDockPairing.js';
 import { createRequestAuthenticator } from './auth/httpAuth.js';
 import { createSocketAuthenticator } from './auth/socketAuth.js';
 import { hasPermission } from './auth/permissions.js';
@@ -28,7 +27,7 @@ import { registerHealthRoutes } from './routes/health.js';
 import { registerIntegrationRoutes } from './routes/integrations.js';
 import { registerAppControlRoutes } from './routes/appControl.js';
 import { registerTemplateRoutes } from './routes/templates.js';
-import { loadPersistedSessionState } from './realtime/sessionPersistence.js';
+import { flushPersistedSessionState, loadPersistedSessionState } from './realtime/sessionPersistence.js';
 import { scheduleStageTimerBoundary } from './realtime/timerScheduler.js';
 import { setLyricsParsingConfig } from './realtime/lyricsParsingConfig.js';
 import { emitControllerEvent, setCcliLicenseNumber } from './realtime/broadcast.js';
@@ -87,10 +86,6 @@ const TOKEN_EXPIRY = secrets.TOKEN_EXPIRY || process.env.TOKEN_EXPIRY || '24h';
 const ADMIN_TOKEN_EXPIRY = secrets.ADMIN_TOKEN_EXPIRY || process.env.ADMIN_TOKEN_EXPIRY || '7d';
 
 global.controllerJoinCode = String(Math.floor(100000 + Math.random() * 900000));
-
-if (process.env.LYRICDISPLAY_OBS_DOCK_PAIRING_TOKEN) {
-  registerObsDockPairingToken(process.env.LYRICDISPLAY_OBS_DOCK_PAIRING_TOKEN);
-}
 
 const app = express();
 const server = http.createServer(app);
@@ -174,14 +169,6 @@ registerHealthRoutes(app, {
 });
 
 process.on('message', (message) => {
-  if (message?.type === 'obs-dock-pairing-token') {
-    const registered = registerObsDockPairingToken(message.token);
-    if (registered) {
-      console.log('Registered temporary OBS dock pairing token');
-    }
-    return;
-  }
-
   if (message?.type === 'obs-dock-local-auth') {
     process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = message.enabled ? '1' : '';
     return;
@@ -200,6 +187,19 @@ process.on('message', (message) => {
       parsingOptions
     );
   }
+});
+
+// The IPC channel closes when Electron exits, however it exits. Outside Windows nothing else ends
+// this process, and a leftover backend would keep the port from the next launch.
+process.once('disconnect', () => {
+  console.log('Electron has exited; stopping the backend');
+  const exitTimer = setTimeout(() => process.exit(0), 1500);
+  flushPersistedSessionState()
+    .catch((error) => console.warn('Failed to save the session before exit:', error))
+    .finally(() => {
+      clearTimeout(exitTimer);
+      process.exit(0);
+    });
 });
 
 if (!isDev) {

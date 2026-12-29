@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_SETLIST_ITEMS } from '../shared/setlistLimits.js';
-import { getClientPermissions } from '../server/auth/permissions.js';
+import { getClientPermissions, hasPermission } from '../server/auth/permissions.js';
 import { localhostOnly } from '../server/middleware/localhostOnly.js';
 import { registerDraftHandlers } from '../server/realtime/handlers/draftHandlers.js';
 import { registerLiveSafetyHandlers } from '../server/realtime/handlers/liveSafetyHandlers.js';
@@ -164,6 +164,111 @@ test('live safety blocks draft approval from a secondary controller even if perm
     state.liveSafety = previousLiveSafety;
     state.pendingDrafts = previousPendingDrafts;
     state.currentLyrics = previousLyrics;
+  }
+});
+
+function registerDockHarness({ isPrimaryController, permissions }) {
+  const handlers = new Map();
+  const emitted = [];
+  const socket = {
+    id: 'dock-socket',
+    userData: { isPrimaryController, permissions },
+    on: (eventName, handler) => handlers.set(eventName, handler),
+    emit: (eventName, payload) => emitted.push({ eventName, payload }),
+  };
+  const context = {
+    io: { emit() {} },
+    socket,
+    hasPermission,
+    clientType: 'obsDock',
+    deviceId: 'dock-device',
+    sessionId: 'dock-session',
+  };
+  registerSetlistHandlers(context);
+  registerLyricsHandlers(context);
+  return { emitted, handlers };
+}
+
+test('the Dock Mode controller can run the service that desktop mode left behind', () => {
+  const previous = {
+    connectedClients: state.connectedClients,
+    liveSafety: state.liveSafety,
+    setlistFiles: state.setlistFiles,
+  };
+  const desktopSong = {
+    id: 'desktop-song',
+    displayName: 'Desktop Song',
+    originalName: 'Desktop Song.txt',
+    content: 'Line one',
+    fileType: 'txt',
+    addedBy: { clientType: 'desktop', deviceId: 'desktop', sessionId: 'desktop-session' },
+  };
+  const permissions = [...getClientPermissions('obsDock'), 'setlist:delete'];
+
+  try {
+    state.connectedClients = new Map();
+    // Live Safety and the setlist both carry over from the desktop session.
+    state.liveSafety = { enabled: true, updatedAt: Date.now(), updatedBy: { clientType: 'desktop' } };
+    state.setlistFiles = [desktopSong];
+    const primary = registerDockHarness({ isPrimaryController: true, permissions });
+    primary.handlers.get('setlistRemove')('desktop-song');
+    assert.deepEqual(state.setlistFiles, []);
+    assert.equal(primary.emitted.some(({ eventName }) => eventName === 'liveSafetyBlocked'), false);
+
+    state.setlistFiles = [desktopSong];
+    const secondary = registerDockHarness({
+      isPrimaryController: false,
+      permissions: getClientPermissions('obsDock'),
+    });
+    secondary.handlers.get('setlistRemove')('desktop-song');
+    assert.equal(secondary.emitted.at(-1).eventName, 'liveSafetyBlocked');
+
+    state.liveSafety = { enabled: false };
+    secondary.handlers.get('setlistRemove')('desktop-song');
+    assert.equal(secondary.emitted.at(-1).eventName, 'permissionError');
+    assert.deepEqual(state.setlistFiles, [desktopSong]);
+  } finally {
+    Object.assign(state, previous);
+  }
+});
+
+test('dock songs are saved by the desktop process and only for the primary dock', async () => {
+  const previousSend = process.send;
+  const requests = [];
+  process.send = (message) => {
+    requests.push(message);
+    setImmediate(() => process.emit('message', {
+      type: 'app-control-response',
+      requestId: message.requestId,
+      success: true,
+      data: { fileName: 'New Song.ldsong' },
+    }));
+    return true;
+  };
+
+  const save = ({ handlers }, payload) => new Promise((resolve) => {
+    handlers.get('dockSongSave')(payload, resolve);
+  });
+
+  try {
+    const permissions = getClientPermissions('obsDock');
+    const primary = registerDockHarness({ isPrimaryController: true, permissions });
+    const payload = { title: 'New Song', content: 'Line one', fileType: 'ldsong' };
+    assert.deepEqual(await save(primary, payload), { success: true, fileName: 'New Song.ldsong' });
+    assert.equal(requests[0].type, 'save-dock-song');
+    assert.deepEqual(requests[0].song, payload);
+
+    const invalid = await save(primary, { title: 'New Song', content: 'Line one', fileType: 'exe' });
+    assert.equal(invalid.success, false);
+
+    const secondary = registerDockHarness({ isPrimaryController: false, permissions });
+    const refused = await save(secondary, payload);
+    assert.equal(refused.success, false);
+    assert.equal(refused.code, 'SAVE_UNAVAILABLE');
+    assert.equal(requests.length, 1);
+  } finally {
+    if (previousSend === undefined) delete process.send;
+    else process.send = previousSend;
   }
 });
 

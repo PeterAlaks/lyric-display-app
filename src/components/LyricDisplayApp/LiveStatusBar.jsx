@@ -1,9 +1,5 @@
 import { useEffect, useState } from 'react';
-import useLyricsStore from '../../context/LyricsStore';
-import { useKeyboardNavigationPreferences, useLyricsState, useOutputState } from '../../hooks/useStoreSelectors';
-import { findNavigableLyricLineIndex, getLineOutputText } from '../../utils/parseLyrics';
-
-const flattenLine = (line) => getLineOutputText(line).replace(/\s+/g, ' ').trim();
+import useLiveLines from '../../hooks/LyricDisplayApp/useLiveLines';
 
 const useWallClock = () => {
   const [now, setNow] = useState(() => new Date());
@@ -19,22 +15,9 @@ const useWallClock = () => {
  * cue will show, and the time of day, so operators never have to scroll to check.
  */
 export default function LiveStatusBar({ darkMode }) {
-  const { lyrics, selectedLine } = useLyricsState();
-  const { isOutputOn } = useOutputState();
-  const { skipSectionTitlesOnKeyboard } = useKeyboardNavigationPreferences();
-  const sectionTagPhrases = useLyricsStore((state) => state.lyricsParsingOptions.groupingConfig.sectionTagPhrases);
+  const { isOutputOn, liveText, nextText } = useLiveLines();
   const now = useWallClock();
 
-  const hasSelection = Number.isInteger(selectedLine) && selectedLine >= 0 && selectedLine < lyrics.length;
-  const liveText = hasSelection ? flattenLine(lyrics[selectedLine]) : '';
-  const nextStart = hasSelection ? selectedLine + 1 : 0;
-  const nextIndex = nextStart < lyrics.length
-    ? findNavigableLyricLineIndex(lyrics, nextStart, 1, {
-      skipSectionTitles: skipSectionTitlesOnKeyboard,
-      sectionTagPhrases,
-    })
-    : null;
-  const nextText = nextIndex !== null && nextIndex !== selectedLine ? flattenLine(lyrics[nextIndex]) : '';
   const onAir = isOutputOn && Boolean(liveText);
 
   const labelClass = `shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em]`;

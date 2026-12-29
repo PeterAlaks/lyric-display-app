@@ -3,6 +3,7 @@ import { logDebug, logError, logWarn } from '../utils/logger';
 import { readSecureToken, writeSecureToken, clearSecureToken } from '../utils/secureTokenStore';
 import { resolveBackendOrigin } from '../utils/network';
 import { getUrlParam, requiresJoinCode } from '../utils/clientType';
+import { readDockRuntime, resolveDockSignIn } from '../utils/lyricDisplayDock';
 import {
   readPersistentStorageItem,
   removePersistentStorageItem,
@@ -53,6 +54,8 @@ class AuthService {
     this.lockoutUntil = null;
     this.waitingForAdminKey = false;
     this.adminKeyAvailablePromise = null;
+    this.dockTokenIsLocal = false;
+    this.rejectedDockJoinCode = null;
   }
 
   getServerUrl() {
@@ -83,21 +86,6 @@ class AuthService {
       }
     } catch (error) {
       logWarn('Failed to parse join code from URL:', error);
-    }
-
-    return null;
-  }
-
-  getObsDockPairingTokenFromURL() {
-    if (typeof window === 'undefined') return null;
-
-    try {
-      const token = getUrlParam('obsPairingToken');
-      if (token && token.trim().length >= 32) {
-        return token.trim();
-      }
-    } catch (error) {
-      logWarn('Failed to parse LyricDisplay Dock pairing token from URL:', error);
     }
 
     return null;
@@ -363,45 +351,72 @@ class AuthService {
     return this.joinCodeRequest;
   }
 
-  async requestPairedObsDockToken(deviceId, sessionId) {
-    const pairingToken = this.getObsDockPairingTokenFromURL();
-
-    let response;
-    try {
-      response = await fetchAuth(`${this.getServerUrl()}/api/auth/obs-dock/token`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          deviceId,
-          sessionId,
-          ...(pairingToken ? { pairingToken } : {}),
-        })
-      });
-    } catch (error) {
-      logWarn('LyricDisplay Dock pairing token request failed:', error);
-      return null;
+  async ensureObsDockToken() {
+    const runtime = await readDockRuntime(this.getServerUrl());
+    if (!runtime.ready) {
+      // Tokens end with the launch that issued them. Presenting an old one only delays reconnecting.
+      this.token = null;
+      this.tokenExpiry = null;
+      throw new Error('LyricDisplay is not running');
     }
 
+    if (this.isTokenValid() && !this.needsRefresh() && this.lastClientType === 'obsDock'
+      && this.dockTokenIsLocal === runtime.localAuth) {
+      return this.token;
+    }
+
+    const deviceId = this.generateDeviceId();
+    if (!runtime.localAuth && await this.loadStoredToken('obsDock') && this.isTokenValid()) {
+      if (await this.validateToken(this.token)) {
+        this.dockTokenIsLocal = false;
+        return this.token;
+      }
+      this.clearStoredToken();
+    }
+
+    const signIn = resolveDockSignIn({
+      runtime,
+      linkedJoinCode: this.getJoinCodeFromURL(),
+      storedJoinCode: this.getStoredJoinCode(),
+      rejectedJoinCode: this.rejectedDockJoinCode,
+    });
+    if (signIn.method === 'none') throw new Error('JOIN_CODE_REQUIRED: LyricDisplay is not in Dock Mode');
+    const isLocal = signIn.method === 'local';
+    if (!isLocal && this.getActiveLockout()) throw new Error('Too many invalid join code attempts');
+
+    const response = await fetchAuth(`${this.getServerUrl()}/api/auth/${isLocal ? 'obs-dock/token' : 'token'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId,
+        sessionId: this.generateSessionId(),
+        ...(isLocal ? {} : { clientType: 'obsDock', joinCode: signIn.joinCode }),
+      }),
+    });
+
     if (!response.ok) {
-      logWarn('LyricDisplay Dock pairing token was rejected');
-      return null;
+      const payload = await response.json().catch(() => null);
+      if (!isLocal && response.status === 403) {
+        // Sending a refused code again would only lead to a lockout.
+        this.rejectedDockJoinCode = signIn.joinCode;
+        this.clearStoredJoinCode();
+      } else if (response.status === 423) {
+        this.setLockout(payload?.retryAfterMs);
+      }
+      throw new Error(payload?.error || `Dock sign-in failed (HTTP ${response.status})`);
     }
 
     const data = await response.json();
     this.token = data.token;
     this.tokenExpiry = Date.now() + (this.parseExpiryTime(data.expiresIn) * 1000);
-    this.lastClientType = data.clientType || 'obsDock';
-    await this.persistToken({
-      clientType: this.lastClientType,
-      deviceId,
-      token: this.token,
-      expiresAt: this.tokenExpiry,
-    });
+    this.lastClientType = 'obsDock';
+    this.dockTokenIsLocal = isLocal;
     this.serverValidated = true;
     this.clearLockout();
-    logDebug('Authentication token obtained through LyricDisplay Dock pairing');
+    if (!isLocal) {
+      this.storeJoinCode(signIn.joinCode);
+      await this.persistToken({ clientType: 'obsDock', deviceId, token: this.token, expiresAt: this.tokenExpiry });
+    }
     return this.token;
   }
 
@@ -420,13 +435,6 @@ class AuthService {
           deviceId,
           sessionId
         };
-
-        if (clientType === 'obsDock') {
-          const pairedToken = await this.requestPairedObsDockToken(deviceId, sessionId);
-          if (pairedToken) {
-            return pairedToken;
-          }
-        }
 
         if (clientType === 'desktop') {
           if (window.electronAPI?.getDesktopJWT) {
@@ -696,6 +704,15 @@ class AuthService {
   }
 
   async ensureValidToken(clientType = 'web') {
+    if (clientType === 'obsDock') {
+      if (!this.tokenRequestPromise) {
+        this.tokenRequestPromise = this.ensureObsDockToken().finally(() => {
+          this.tokenRequestPromise = null;
+        });
+      }
+      return this.tokenRequestPromise;
+    }
+
     const hasStoredToken = await this.loadStoredToken(clientType);
     if (!hasStoredToken || !this.isTokenValid()) {
       return await this.requestToken(clientType);

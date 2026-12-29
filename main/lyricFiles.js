@@ -1,5 +1,5 @@
 import path from 'path';
-import { readFile, stat, writeFile } from 'fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'fs/promises';
 import { createLdsongFromImportedText, extractLyricTextFromSource } from '../shared/documentTextExtraction.js';
 import { isLdsongContent } from '../shared/lyricsParsing/ldsong.js';
 import { extractSongMetadataHeader } from '../shared/lyricsParsing/songMetadata.js';
@@ -83,6 +83,40 @@ export function validateLyricWrite(filePath, content, { collisionPolicy = 'repla
   }
 
   return { valid: true, normalized };
+}
+
+const SAVED_SONG_TYPES = new Set(['ldsong', 'lrc', 'txt']);
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+const toSongFileBaseName = (title) => {
+  const cleaned = String(title || '')
+    .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 120)
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  if (!cleaned) return 'Untitled Song';
+  return WINDOWS_RESERVED_NAME.test(cleaned) ? `${cleaned} Song` : cleaned;
+};
+
+/** Save a new song in a folder, numbering the name rather than replacing a song already there. */
+export async function saveSongWithoutOverwriting({ directoryPath, title, content, fileType }) {
+  if (!SAVED_SONG_TYPES.has(fileType)) throw new Error('Unsupported lyric file type');
+  if (typeof content !== 'string' || !content) throw new Error('The song has no lyrics');
+  if (Buffer.byteLength(content, 'utf8') > MAX_WRITE_CONTENT_BYTES) throw new Error('The song is too large to save');
+
+  await mkdir(directoryPath, { recursive: true });
+  const baseName = toSongFileBaseName(title);
+  for (let copy = 1; copy <= 500; copy += 1) {
+    const fileName = `${baseName}${copy > 1 ? ` (${copy})` : ''}.${fileType}`;
+    const filePath = path.join(directoryPath, fileName);
+    try {
+      await writeFile(filePath, content, { encoding: 'utf8', flag: 'wx' });
+      return { filePath, fileName };
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+    }
+  }
+  throw new Error('Too many songs already use this title');
 }
 
 export async function readLyricsFileFromPath(filePath, {

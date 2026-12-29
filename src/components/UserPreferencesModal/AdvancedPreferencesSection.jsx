@@ -72,12 +72,13 @@ const AdvancedPreferencesSection = ({
     try {
       const status = await window.electronAPI.obsDockStartup.set(checked);
       setObsDockStartup(status);
+      if (status?.success === false) throw new Error(status.error);
       showToast?.({
         title: checked ? 'Dock Mode Will Start at Sign-In' : 'Dock Mode Sign-In Start Disabled',
         message: checked
           ? 'LyricDisplay Dock will be ready after you sign in, without opening the desktop window.'
           : 'LyricDisplay Dock will no longer start automatically when you sign in.',
-        variant: status?.success === false ? 'error' : 'success',
+        variant: 'success',
       });
     } catch (error) {
       showToast?.({
@@ -329,14 +330,7 @@ const AdvancedPreferencesSection = ({
       </SettingsGroup>
 
       <SettingsGroup
-        title={(
-          <span className="inline-flex items-center gap-2">
-            LyricDisplay Dock
-            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium leading-none ${darkMode ? 'bg-white/[0.08] text-gray-300' : 'bg-gray-100 text-gray-600'}`}>
-              Beta
-            </span>
-          </span>
-        )}
+        title="LyricDisplay Dock"
         footer={isDevMode ? 'In development, start Dock Mode with npm run electron-dev:headless from the app folder.' : null}
         darkMode={darkMode}
       >
@@ -361,7 +355,7 @@ const AdvancedPreferencesSection = ({
           <SettingsRow
             label="Start at Sign In"
             description={obsDockStartup?.success === false ? (
-              <span className={darkMode ? 'text-red-300' : 'text-red-600'}>
+              <span className={obsDockStartup.supported === false ? undefined : darkMode ? 'text-red-300' : 'text-red-600'}>
                 {obsDockStartup.error || 'Startup registration is not available on this system.'}
               </span>
             ) : 'Make LyricDisplay Dock ready automatically after you sign in.'}

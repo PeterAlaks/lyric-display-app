@@ -51,6 +51,7 @@ export function createSocketAuthenticator({ verifyToken, hasOutput = () => true 
       deviceId: decoded.deviceId,
       sessionId: decoded.sessionId,
       permissions: decoded.permissions,
+      isPrimaryController: decoded.clientType === 'obsDock' && decoded.primaryController === true,
       connectedAt: Date.now(),
       clientPurpose: normalizeClientPurpose(socket.handshake.auth?.purpose),
       clientInstanceId: normalizeClientInstanceId(socket.handshake.auth?.instanceId),

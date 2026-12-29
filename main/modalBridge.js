@@ -48,6 +48,16 @@ function ensureHandlers() {
     return { ok: true };
   });
 
+  // A window drops requests sent before it listens, and forgets open ones when it reloads.
+  ipcMain.handle('modal-bridge:ready', (event) => {
+    const webContents = getUsableWebContents(getWindow?.());
+    if (!webContents || event.sender !== webContents) return { ok: false };
+    for (const { payload } of pending.values()) {
+      webContents.send('modal-bridge:request', payload);
+    }
+    return { ok: true };
+  });
+
   handlersRegistered = true;
 }
 
@@ -68,6 +78,7 @@ export function requestRendererModal(config = {}, options = {}) {
   }
 
   const requestId = config.id || randomUUID();
+  const payload = { ...config, id: requestId };
 
   return new Promise((resolve, reject) => {
     const timeoutMs = options.timeout === false ? null : (options.timeout ?? 15000);
@@ -81,6 +92,7 @@ export function requestRendererModal(config = {}, options = {}) {
     }, timeoutMs);
 
     pending.set(requestId, {
+      payload,
       resolve: (result) => {
         resolve(normalizeModalResult(result));
       },
@@ -99,7 +111,7 @@ export function requestRendererModal(config = {}, options = {}) {
       if (!webContents) {
         throw new Error('Renderer is unavailable for modal request');
       }
-      webContents.send('modal-bridge:request', { ...config, id: requestId });
+      webContents.send('modal-bridge:request', payload);
     } catch (err) {
       if (timeout) clearTimeout(timeout);
       pending.delete(requestId);

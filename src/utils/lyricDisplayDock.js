@@ -49,3 +49,61 @@ export function createLyricDisplayDockSetupActions(onLaunchHeadlessMode) {
     },
   ];
 }
+
+const RUNTIME_CHECK_TIMEOUT_MS = 3000;
+const OFFLINE_RUNTIME = Object.freeze({ ready: false, localAuth: false, canSwitchModes: false });
+
+const fetchStatus = async (url) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), RUNTIME_CHECK_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    return { status: response.status, body: response.ok ? await response.json() : null };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
+/** What the dock can reach right now. Neither request counts toward the sign-in rate limit. */
+export async function readDockRuntime(origin) {
+  try {
+    const health = await fetchStatus(`${origin}/api/health/ready`);
+    if (health.body?.status !== 'ready' || !health.body.serverListening) return OFFLINE_RUNTIME;
+
+    const capabilities = await fetchStatus(`${origin}/api/app/capabilities`);
+    // LyricDisplay only answers this for its own computer, so a dock elsewhere uses a join code.
+    if (capabilities.status === 403) return { ...OFFLINE_RUNTIME, ready: true };
+    if (!capabilities.body) return OFFLINE_RUNTIME;
+    return {
+      ready: true,
+      localAuth: Boolean(capabilities.body.obsDockLocalAuth),
+      canSwitchModes: Boolean(capabilities.body.switchToDesktopMode),
+    };
+  } catch {
+    return OFFLINE_RUNTIME;
+  }
+}
+
+/**
+ * Whether LyricDisplay came back, or changed mode, since the last check. Only then may the dock
+ * skip its reconnect delay; retrying on every check would use up the sign-in rate limit.
+ */
+export const shouldReconnectDock = (previous, current) => Boolean(
+  previous && current?.ready && (!previous.ready || previous.localAuth !== current.localAuth)
+);
+
+/** How the dock signs in. It never prompts, because nothing in OBS would answer the prompt. */
+export function resolveDockSignIn({ runtime, linkedJoinCode, storedJoinCode, rejectedJoinCode }) {
+  if (runtime.localAuth) return { method: 'local', joinCode: null };
+  const joinCode = [linkedJoinCode, storedJoinCode].find((code) => code && code !== rejectedJoinCode);
+  return joinCode ? { method: 'join-code', joinCode } : { method: 'none', joinCode: null };
+}
+
+export async function requestAppModeSwitch(origin, mode) {
+  try {
+    const response = await fetch(`${origin}/api/app/switch-to-${mode}-mode`, { method: 'POST', cache: 'no-store' });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}

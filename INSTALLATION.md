@@ -192,7 +192,7 @@ Do not expose the LyricDisplay server port directly to the public internet. Use 
 
 ## LyricDisplay Dock for OBS
 
-LyricDisplay Dock is a compact OBS Custom Browser Dock. Dock Mode keeps the backend/controller available without the full desktop window and is currently marked Beta.
+LyricDisplay Dock is a compact controller that runs inside OBS as a Custom Browser Dock. In Dock Mode, LyricDisplay runs in the background without its desktop window, and the dock controls the lyrics, setlist and output settings.
 
 ### Packaged application
 
@@ -200,10 +200,16 @@ LyricDisplay Dock is a compact OBS Custom Browser Dock. Dock Mode keeps the back
 2. Copy the exact **LyricDisplay Dock URL** shown by the app.
 3. In OBS, open **Docks > Custom Browser Docks** and paste that URL into one dock entry.
 4. If Dock Mode is not running, select **Switch to Dock** in LyricDisplay or use the Windows Start menu shortcut where available.
-5. In the OBS dock, select **Open Controller** after the readiness message appears.
-6. In **Preferences > Advanced**, enable **Start at Sign In** if Dock Mode should be available automatically after login.
+5. The controller opens in the dock by itself once Dock Mode is running.
+6. On Windows, enable **Preferences > Advanced > Start at Sign In** if Dock Mode should be available automatically after you sign in. The Microsoft Store version does not support this option.
 
-Use the generated local file URL rather than typing an installation path; custom installation directories and non-Windows platforms can differ. Use the tray menu to return to the desktop application or quit Dock Mode.
+Use the generated address rather than typing an installation path. It stays the same across updates and follows changes to the server port. Dock addresses set up with earlier versions keep working on the default port.
+
+Switching between desktop and Dock Mode restarts LyricDisplay and keeps the current setlist. The outputs disconnect for a few seconds while it restarts, so switch before the service rather than during it.
+
+Songs written in the dock are saved to `Documents/LyricDisplay/Lyrics`. Use the tray icon's menu to open the desktop application or quit Dock Mode. Opening LyricDisplay again while Dock Mode is running asks whether to switch.
+
+MIDI and OSC control, NDI settings, full screen backgrounds and update checks need the desktop application.
 
 ### Development
 
@@ -215,7 +221,7 @@ npm run electron-dev:headless
 ```
 
 3. In OBS, open **Docks > Custom Browser Docks** and add the repository's `obs-dock.html` as a local file URL with `?mode=dev`, for example `file:///D:/path/to/lyric-display-app/obs-dock.html?mode=dev` on Windows.
-4. Select **Open Controller** when the dock reports that the development Dock Mode is ready.
+4. The controller opens in the dock once the development Dock Mode is ready.
 
 Do not run the normal and headless Electron development sessions at the same time; the single-instance/backend port protections will prevent a second runtime.
 

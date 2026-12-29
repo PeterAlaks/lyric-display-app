@@ -55,6 +55,8 @@ channels:
         $ref: '#/components/messages/outputsRegister'
       lyricsLoad:
         $ref: '#/components/messages/lyricsLoad'
+      dockSongSave:
+        $ref: '#/components/messages/dockSongSave'
       lyricsTimestampsUpdate:
         $ref: '#/components/messages/lyricsTimestampsUpdate'
       styleUpdate:
@@ -194,6 +196,7 @@ operations:
       - $ref: '#/channels/socketChannel/messages/individualOutputToggle'
       - $ref: '#/channels/socketChannel/messages/outputRemove'
       - $ref: '#/channels/socketChannel/messages/outputsRegister'
+      - $ref: '#/channels/socketChannel/messages/dockSongSave'
       - $ref: '#/channels/socketChannel/messages/lyricsLoad'
       - $ref: '#/channels/socketChannel/messages/lyricsTimestampsUpdate'
       - $ref: '#/channels/socketChannel/messages/styleUpdate'
@@ -547,6 +550,25 @@ components:
         returns the updated item on success. Non-admin clients may update only
         items they added.
       x-permissions: ['setlist:write']
+    dockSongSave:
+      name: dockSongSave
+      payload:
+        type: object
+        required: [title, content, fileType]
+        properties:
+          title:
+            type: string
+          content:
+            type: string
+          fileType:
+            type: string
+            enum: [ldsong, lrc, txt]
+      description: >
+        Saves a song written in the dock to the song library, never replacing an
+        existing file. Only the Dock Mode primary controller may use it. The
+        Socket.IO acknowledgement returns the saved file name, or
+        code SAVE_UNAVAILABLE when this client cannot save files.
+      x-permissions: ['lyrics:write']
     setlistRemove:
       name: setlistRemove
       payload:

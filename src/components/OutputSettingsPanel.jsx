@@ -5,7 +5,8 @@ import { useOptionalControlSocket } from '../context/ControlSocketProvider';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from '@/components/ui/tooltip';
-import { ColorPicker } from "@/components/ui/color-picker";
+import { ColorPicker, PickerPresentationContext } from "@/components/ui/color-picker";
+import { Switch } from "@/components/ui/switch";
 import { PaintPicker } from "@/components/ui/paint-picker";
 import useToast from '../hooks/useToast';
 import useModal from '../hooks/useModal';
@@ -34,6 +35,7 @@ import {
   OutputSettingsGroup,
   SettingRow,
   blurInputOnEnter,
+  outputButtonClass,
   outputFieldClass,
   outputMenuClass,
   outputSwatchClass,
@@ -42,81 +44,27 @@ import {
 import SongCreditsSettingsSection from './OutputSettingsPanel/SongCreditsSettingsSection';
 import { sanitizeIntegerInput, sanitizeNumberInput } from '../utils/numberInput';
 import { outputTemplates } from '../utils/outputTemplates';
-import { formatOutputLabel } from '../utils/outputLabels';
 import { cn } from '@/lib/utils';
 import { resolveBackendUrl } from '../utils/network';
-import { LYRIC_TRANSITION_ANIMATION_OPTIONS } from '../../shared/transitionSettings.js';
-import {
-  KINETIC_INTENSITY_OPTIONS,
-  KINETIC_TRANSITION,
-  normalizeKineticSettings,
-} from '../../shared/kineticTypography.js';
 
-// These wrappers intentionally live at module scope. Dock settings receive live
-// updates while their portal-based pickers are open, so changing a wrapper's
-// component identity during a render would remount the picker and close it.
-// The dock always renders the panel dark.
-const CompactSettingField = ({ label, children }) => (
-  <div className="min-w-0 space-y-1.5" data-output-compact-setting-field>
-    <div className="text-xs font-medium text-gray-400">{label}</div>
-    {children}
-  </div>
-);
-
-const CompactSettingSection = ({ title, children }) => (
-  <section className="space-y-2.5 text-gray-100">
-    <h4 className="text-[13px] font-semibold text-gray-200">{title}</h4>
-    {children}
-  </section>
-);
-
-const CompactSettingsGrid = ({ children }) => (
-  <div
-    className="grid gap-x-2 gap-y-3"
-    style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))' }}
-  >
-    {children}
-  </div>
-);
-
-const CompactToggleButton = ({ active, disabled = false, onClick, children, className = '' }) => (
-  <button
-    type="button"
-    disabled={disabled}
-    onClick={onClick}
-    aria-pressed={Boolean(active)}
-    className={cn(
-      'h-8 rounded-lg border px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-      active
-        ? 'border-white bg-white text-gray-900'
-        : 'border-white/10 bg-white/4 text-gray-300 hover:bg-white/8 hover:text-white',
-      className
-    )}
-  >
-    {children}
-  </button>
-);
-
-const CompactOutputHeader = ({ label, enabled, onToggle }) => (
-  <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/8 bg-white/2 px-3.5 py-2.5">
-    <div className="min-w-0">
-      <div className="truncate text-sm font-semibold leading-5 text-gray-100">{label}</div>
-      <div className="text-xs text-gray-400">{enabled ? 'Enabled' : 'Disabled'}</div>
-    </div>
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={enabled}
-      className={cn(
-        'h-8 shrink-0 rounded-lg px-3 text-xs font-semibold transition-colors',
-        enabled
-          ? 'bg-green-600 text-white hover:bg-green-700'
-          : 'border border-white/10 bg-white/4 text-gray-300 hover:bg-white/8'
-      )}
+// The dock shows the same rows as the desktop panel, always dark, with its pickers opening as sheets.
+const DockSettingsCard = ({ children, note }) => (
+  <PickerPresentationContext.Provider value="sheet">
+    <div
+      className="output-settings-panel output-settings-panel--compact"
+      data-theme="dark"
+      onKeyDown={blurInputOnEnter}
     >
-      {enabled ? 'On' : 'Off'}
-    </button>
-  </div>
+      <OutputSettingsGroup darkMode>{children}</OutputSettingsGroup>
+      <p className="px-1 pt-3 text-xs leading-5 text-gray-500">{note}</p>
+    </div>
+  </PickerPresentationContext.Provider>
+);
+
+const DockOutputRow = ({ enabled, onToggle }) => (
+  <SettingRow label="Show this output" darkMode>
+    <Switch checked={enabled} onCheckedChange={onToggle} size="small" variant="control" aria-label="Show this output" />
+  </SettingRow>
 );
 
 const LyricsPositionSection = ({
@@ -449,54 +397,47 @@ const OutputSettingsPanel = ({
     }, [applyStageSettings]);
 
     if (compact) {
-      const compactInputClass = 'h-8 rounded-lg border-white/10 bg-white/4 text-xs text-gray-100 shadow-none md:text-xs';
-      const CompactField = CompactSettingField;
-
       return (
-        <div className="space-y-4" onKeyDown={blurInputOnEnter}>
-          <CompactOutputHeader label="Stage" enabled={isOutputEnabled} onToggle={handleToggleOutput} />
-
-          <div className="grid grid-cols-2 gap-2">
-            <CompactField label="Auto-fit to screen">
-              <CompactToggleButton className="w-full" active={Boolean(settings.autoFit)} onClick={() => updateStage('autoFit', !settings.autoFit)}>
-                {settings.autoFit ? 'On' : 'Off'}
-              </CompactToggleButton>
-            </CompactField>
-            <CompactField label={settings.autoFit ? 'Live size (relative)' : 'Live size'}>
-              <Input
-                type="number"
-                min="24"
-                max="200"
-                aria-label="Live line size"
-                value={settings.liveFontSize ?? 120}
-                onChange={(e) => updateStage('liveFontSize', sanitizeIntegerInput(e.target.value, settings.liveFontSize ?? 120, { min: 24, max: 200, clampMin: false }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Live colour">
-              <ColorPicker
-                value={settings.liveColor}
-                onChange={(val) => updateStage('liveColor', val)}
-                darkMode={darkMode}
-                presentation="sheet"
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Next colour">
-              <ColorPicker
-                value={settings.nextColor}
-                onChange={(val) => updateStage('nextColor', val)}
-                darkMode={darkMode}
-                presentation="sheet"
-                className={compactInputClass}
-              />
-            </CompactField>
-          </div>
-
-          <p className="text-xs leading-5 text-gray-500">
-            Full stage template controls are available in the desktop settings panel.
-          </p>
-        </div>
+        <DockSettingsCard note="Stage layout, timer and message controls are in the desktop app.">
+          <DockOutputRow enabled={isOutputEnabled} onToggle={handleToggleOutput} />
+          <SettingRow label="Fit text to screen" darkMode>
+            <Switch
+              checked={Boolean(settings.autoFit)}
+              onCheckedChange={(checked) => updateStage('autoFit', checked)}
+              size="small" variant="control"
+              aria-label="Fit text to screen"
+            />
+          </SettingRow>
+          <SettingRow label={settings.autoFit ? 'Live size (relative)' : 'Live size'} darkMode>
+            <Input
+              type="number"
+              min="24"
+              max="200"
+              aria-label="Live line size"
+              value={settings.liveFontSize ?? 120}
+              onChange={(e) => updateStage('liveFontSize', sanitizeIntegerInput(e.target.value, settings.liveFontSize ?? 120, { min: 24, max: 200, clampMin: false }))}
+              className={cn('w-20', outputFieldClass(true))}
+            />
+          </SettingRow>
+          <SettingRow label="Live colour" darkMode>
+            <ColorPicker
+              value={settings.liveColor}
+              onChange={(val) => updateStage('liveColor', val)}
+              darkMode
+              aria-label="Live colour"
+              className={outputSwatchClass(true)}
+            />
+          </SettingRow>
+          <SettingRow label="Next colour" darkMode>
+            <ColorPicker
+              value={settings.nextColor}
+              onChange={(val) => updateStage('nextColor', val)}
+              darkMode
+              aria-label="Next colour"
+              className={outputSwatchClass(true)}
+            />
+          </SettingRow>
+        </DockSettingsCard>
       );
     }
 
@@ -679,18 +620,131 @@ const OutputSettingsPanel = ({
     setTemplatePopoverOpen(false);
   }, [applyDockTemplateSettings]);
 
+  const settingRows = (
+    <>
+      <LyricsPositionSection
+        darkMode={darkMode}
+        lyricsPositionValue={lyricsPositionValue}
+        handleLyricsPositionChange={handleLyricsPositionChange}
+      />
+      <FontStyleSection
+        darkMode={darkMode}
+        fontStyle={settings.fontStyle}
+        onChange={(val) => update('fontStyle', val)}
+      />
+      <FontSizeSettingsSection
+        currentFontSize={currentFontSize}
+        darkMode={darkMode}
+        fontSizeAdvancedExpanded={fontSizeAdvancedExpanded}
+        handleTranslationFontSizeChange={handleTranslationFontSizeChange}
+        handleTranslationFontSizeModeChange={handleTranslationFontSizeModeChange}
+        maxLinesEnabled={maxLinesEnabled}
+        setFontSizeAdvancedExpanded={setFontSizeAdvancedExpanded}
+        settings={settings}
+        translationFontSize={translationFontSize}
+        translationFontSizeMode={translationFontSizeMode}
+        update={update}
+      />
+      <FontColorSection
+        darkMode={darkMode}
+        fontColor={settings.fontColor}
+        onChange={(val) => update('fontColor', val)}
+        translationLineColor={translationLineColor}
+        onTranslationColorChange={(val) => update('translationLineColor', val)}
+        fontColorAdvancedExpanded={fontColorAdvancedExpanded}
+        setFontColorAdvancedExpanded={setFontColorAdvancedExpanded}
+      />
+      <EmphasisRow
+        darkMode={darkMode}
+        boldValue={settings.bold}
+        italicValue={settings.italic}
+        underlineValue={settings.underline}
+        allCapsValue={settings.allCaps}
+        onBoldChange={(val) => update('bold', val)}
+        onItalicChange={(val) => update('italic', val)}
+        onUnderlineChange={(val) => update('underline', val)}
+        onAllCapsChange={(val) => update('allCaps', val)}
+      />
+      <AlignmentRow
+        darkMode={darkMode}
+        value={settings.textAlign}
+        onChange={(val) => update('textAlign', val)}
+        tooltip="Text alignment for lyrics display"
+      />
+      <TypographySpacingSection
+        darkMode={darkMode}
+        settings={settings}
+        update={update}
+      />
+      <TextBorderSetting
+        darkMode={darkMode}
+        settings={settings}
+        update={update}
+      />
+      <DropShadowSettingsSection
+        darkMode={darkMode}
+        dropShadowAdvancedExpanded={dropShadowAdvancedExpanded}
+        dropShadowBlur={dropShadowBlur}
+        dropShadowOffsetX={dropShadowOffsetX}
+        dropShadowOffsetY={dropShadowOffsetY}
+        setDropShadowAdvancedExpanded={setDropShadowAdvancedExpanded}
+        settings={settings}
+        update={update}
+      />
+      {!hideBackgroundSettings && (
+        <DisclosureSetting
+          expanded={backgroundAdvancedExpanded && !fullScreenModeChecked}
+          darkMode={darkMode}
+          row={(
+            <BackgroundSection
+              applySettings={applySettings}
+              darkMode={darkMode}
+              settings={settings}
+              update={update}
+              backgroundAdvancedExpanded={backgroundAdvancedExpanded}
+              setBackgroundAdvancedExpanded={setBackgroundAdvancedExpanded}
+              fullScreenModeChecked={fullScreenModeChecked}
+              backgroundDisabledTooltip={backgroundDisabledTooltip}
+            />
+          )}
+        >
+          <BackgroundBandSettingsSection
+            applySettings={applySettings}
+            backgroundBandCustomLines={backgroundBandCustomLines}
+            backgroundBandHeightMode={backgroundBandHeightMode}
+            backgroundBandLockedToMaxLines={backgroundBandLockedToMaxLines}
+            backgroundBandVerticalPadding={backgroundBandVerticalPadding}
+            darkMode={darkMode}
+            handleBackgroundHeightModeChange={handleBackgroundHeightModeChange}
+            handleCustomLinesChange={handleCustomLinesChange}
+            maxLinesEnabled={maxLinesEnabled}
+            maxLinesValue={maxLinesValue}
+            settings={settings}
+            update={update}
+          />
+        </DisclosureSetting>
+      )}
+      <MarginsSection
+        darkMode={darkMode}
+        settings={settings}
+        update={update}
+      />
+      <TransitionSettingsSection
+        darkMode={darkMode}
+        setTransitionAdvancedExpanded={setTransitionAdvancedExpanded}
+        settings={settings}
+        transitionAdvancedExpanded={transitionAdvancedExpanded}
+        update={update}
+      />
+      <SongCreditsSettingsSection
+        darkMode={darkMode}
+        settings={settings}
+        update={update}
+      />
+    </>
+  );
+
   if (compact) {
-    const compactInputClass = 'h-8 rounded-lg border-white/10 bg-white/4 text-xs text-gray-100 shadow-none md:text-xs';
-    const compactSelectClass = 'h-8 rounded-lg border-white/10 bg-white/4 text-xs leading-4 text-gray-100 shadow-none';
-    const CompactField = CompactSettingField;
-    const CompactSection = CompactSettingSection;
-    const CompactGrid = CompactSettingsGrid;
-    const ToggleButton = CompactToggleButton;
-    const compactContentClass = outputMenuClass(true);
-    const compactItemClass = 'py-1.5 text-xs leading-4';
-    const compactSelectContentProps = {
-      className: compactContentClass
-    };
     const formatTemplateDate = (timestamp) => {
       if (!timestamp) return '';
       try {
@@ -741,13 +795,13 @@ const OutputSettingsPanel = ({
     };
     const templateSheet = templatePopoverOpen && typeof document !== 'undefined' ? createPortal(
       <div
-        className="fixed inset-0 z-2350 bg-black/45 p-2"
+        className="fixed inset-0 z-2350 bg-gray-900"
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) setTemplatePopoverOpen(false);
         }}
       >
-        <div className="flex h-full flex-col overflow-hidden rounded-lg border border-white/10 bg-[#1c1c1f] text-gray-100 shadow-xl">
-          <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
+        <div className="flex h-full flex-col overflow-hidden text-gray-100">
+          <div className="flex items-center justify-between border-b border-white/8 px-3 py-2.5">
             <div className="min-w-0">
               <div className="text-sm font-semibold">Output templates</div>
               <div className="text-xs text-gray-400">Apply saved or preset output settings.</div>
@@ -824,395 +878,21 @@ const OutputSettingsPanel = ({
     ) : null;
 
     return (
-      <div className="output-settings-panel output-settings-panel--compact space-y-6" data-theme={darkMode ? 'dark' : 'light'} onKeyDown={blurInputOnEnter}>
-        <CompactOutputHeader label={formatOutputLabel(outputKey)} enabled={isOutputEnabled} onToggle={handleToggleOutput} />
-
-        <CompactSection title="Templates">
+      <DockSettingsCard note="Full screen backgrounds, NDI and saving templates are in the desktop app.">
+        <DockOutputRow enabled={isOutputEnabled} onToggle={handleToggleOutput} />
+        <SettingRow label="Template" darkMode>
           <button
             type="button"
             onClick={() => setTemplatePopoverOpen(true)}
-            className="flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/4 px-3 text-[13px] font-medium text-gray-100 transition-colors hover:bg-white/8"
+            className={cn('inline-flex items-center gap-1.5 border', outputButtonClass(true))}
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-gray-400" />
-            Load template
+            <LayoutGrid className="h-3.5 w-3.5 text-gray-400" aria-hidden />
+            Choose
           </button>
           {templateSheet}
-        </CompactSection>
-
-        <CompactSection title="Typography">
-          <CompactGrid>
-            <CompactField label="Font">
-              <FontSelect
-                value={settings.fontStyle}
-                onChange={(val) => update('fontStyle', val)}
-                darkMode={darkMode}
-                triggerClassName={compactSelectClass}
-                containerClassName="relative w-full"
-              />
-            </CompactField>
-            <CompactField label="Position">
-              <Select value={lyricsPositionValue} onValueChange={handleLyricsPositionChange}>
-                <SelectTrigger className={compactSelectClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent {...compactSelectContentProps}>
-                  <SelectItem value="upper" className={compactItemClass}>Upper</SelectItem>
-                  <SelectItem value="center" className={compactItemClass}>Centre</SelectItem>
-                  <SelectItem value="lower" className={compactItemClass}>Lower</SelectItem>
-                </SelectContent>
-              </Select>
-            </CompactField>
-            <CompactField label="Font Size">
-              <Input
-                type="number"
-                min="12"
-                max="200"
-                value={currentFontSize}
-                onChange={(e) => update('fontSize', sanitizeIntegerInput(e.target.value, currentFontSize ?? 48, { min: 12, max: 300, clampMin: false }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Min Size">
-              <Input
-                type="number"
-                min="12"
-                max="100"
-                disabled={!maxLinesEnabled}
-                value={settings.minFontSize ?? 24}
-                onChange={(e) => update('minFontSize', sanitizeIntegerInput(e.target.value, settings.minFontSize ?? 24, { min: 12, max: 100, clampMin: false }))}
-                className={`${compactInputClass} ${!maxLinesEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-              />
-            </CompactField>
-            <CompactField label="Max Lines">
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-                <ToggleButton active={maxLinesEnabled} onClick={() => update('maxLinesEnabled', !maxLinesEnabled)}>
-                  {maxLinesEnabled ? 'On' : 'Off'}
-                </ToggleButton>
-                <Input
-                  type="number"
-                  min="1"
-                  max="10"
-                  disabled={!maxLinesEnabled}
-                  value={maxLinesValue}
-                  onChange={(e) => update('maxLines', sanitizeIntegerInput(e.target.value, maxLinesValue ?? 3, { min: 1, max: 10 }))}
-                  className={`${compactInputClass} ${!maxLinesEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-                />
-              </div>
-            </CompactField>
-            <CompactField label="Translation">
-              <div className="grid grid-cols-[minmax(0,1fr)_4rem] gap-2">
-                <Select value={translationFontSizeMode} onValueChange={handleTranslationFontSizeModeChange}>
-                  <SelectTrigger className={compactSelectClass}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent {...compactSelectContentProps}>
-                    <SelectItem value="bound" className={compactItemClass}>Bound</SelectItem>
-                    <SelectItem value="custom" className={compactItemClass}>Custom</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Input
-                  type="number"
-                  min="12"
-                  max={currentFontSize}
-                  disabled={translationFontSizeMode !== 'custom'}
-                  value={translationFontSize}
-                  onChange={(e) => handleTranslationFontSizeChange(e.target.value)}
-                  className={`${compactInputClass} ${translationFontSizeMode !== 'custom' ? 'opacity-50 cursor-not-allowed' : ''}`}
-                />
-              </div>
-            </CompactField>
-          </CompactGrid>
-        </CompactSection>
-
-        <CompactSection title="Colour & Style">
-          <CompactGrid>
-            <CompactField label="Text">
-              <ColorPicker
-                value={settings.fontColor}
-                onChange={(val) => update('fontColor', val)}
-                darkMode={darkMode}
-                showHex
-                presentation="sheet"
-                className={compactSelectClass}
-              />
-            </CompactField>
-            <CompactField label="Translation">
-              <ColorPicker
-                value={translationLineColor}
-                onChange={(val) => update('translationLineColor', val)}
-                darkMode={darkMode}
-                showHex
-                presentation="sheet"
-                className={compactSelectClass}
-              />
-            </CompactField>
-            <CompactField label="Border">
-              <ColorPicker
-                value={settings.borderColor}
-                onChange={(val) => update('borderColor', val)}
-                darkMode={darkMode}
-                showHex
-                presentation="sheet"
-                className={compactSelectClass}
-              />
-            </CompactField>
-            <CompactField label="Border Size">
-              <Input
-                type="number"
-                min="0"
-                max="12"
-                value={settings.borderSize ?? 0}
-                onChange={(e) => update('borderSize', sanitizeIntegerInput(e.target.value, settings.borderSize ?? 0, { min: 0, max: 12 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Align">
-              <Select value={settings.textAlign || 'center'} onValueChange={(val) => update('textAlign', val)}>
-                <SelectTrigger className={compactSelectClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent {...compactSelectContentProps}>
-                  <SelectItem value="left" className={compactItemClass}>Left</SelectItem>
-                  <SelectItem value="center" className={compactItemClass}>Centre</SelectItem>
-                  <SelectItem value="right" className={compactItemClass}>Right</SelectItem>
-                </SelectContent>
-              </Select>
-            </CompactField>
-            <CompactField label="Emphasis">
-              <div className="grid grid-cols-4 gap-1">
-                <ToggleButton className="px-1.5 text-[11px]" active={settings.bold} onClick={() => update('bold', !settings.bold)}>B</ToggleButton>
-                <ToggleButton className="px-1.5 text-[11px]" active={settings.italic} onClick={() => update('italic', !settings.italic)}>I</ToggleButton>
-                <ToggleButton className="px-1.5 text-[11px]" active={settings.underline} onClick={() => update('underline', !settings.underline)}>U</ToggleButton>
-                <ToggleButton className="px-1.5 text-[11px]" active={settings.allCaps} onClick={() => update('allCaps', !settings.allCaps)}>AA</ToggleButton>
-              </div>
-            </CompactField>
-          </CompactGrid>
-        </CompactSection>
-
-        <CompactSection title="Background Band">
-          <CompactGrid>
-            <CompactField label="Paint">
-              <PaintPicker
-                value={settings.backgroundPaint}
-                fallbackColor={settings.backgroundColor ?? '#000000'}
-                onChange={(val) => {
-                  applySettings({
-                    backgroundPaint: val,
-                    ...(val?.type === 'solid' ? { backgroundColor: val.color } : {}),
-                  });
-                }}
-                darkMode={darkMode}
-                showValue
-                presentation="sheet"
-                className={compactSelectClass}
-              />
-            </CompactField>
-            <CompactField label="Opacity">
-              <Input
-                type="number"
-                min="0"
-                max="10"
-                step="0.1"
-                value={settings.backgroundOpacity ?? 0}
-                onChange={(e) => update('backgroundOpacity', sanitizeNumberInput(e.target.value, settings.backgroundOpacity ?? 0, { min: 0, max: 10, clampMin: false }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Height">
-              <Select value={backgroundBandHeightMode} onValueChange={handleBackgroundHeightModeChange}>
-                <SelectTrigger className={compactSelectClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent {...compactSelectContentProps}>
-                  <SelectItem value="adaptive" className={compactItemClass}>Adaptive</SelectItem>
-                  <SelectItem value="custom" className={compactItemClass}>Custom</SelectItem>
-                </SelectContent>
-              </Select>
-            </CompactField>
-            <CompactField label="Padding">
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                value={backgroundBandVerticalPadding}
-                onChange={(e) => update('backgroundBandVerticalPadding', sanitizeIntegerInput(e.target.value, settings.backgroundBandVerticalPadding ?? 20, { min: 0, max: 100 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            {backgroundBandHeightMode === 'custom' && (
-              <>
-                <CompactField label="Band Lines">
-                  <Input
-                    type="number"
-                    min="1"
-                    max={maxLinesEnabled ? maxLinesValue : 10}
-                    disabled={backgroundBandLockedToMaxLines && maxLinesEnabled}
-                    value={backgroundBandCustomLines}
-                    onChange={(e) => handleCustomLinesChange(e.target.value)}
-                    className={`${compactInputClass} ${backgroundBandLockedToMaxLines && maxLinesEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  />
-                </CompactField>
-                <CompactField label="Lock Lines">
-                  <ToggleButton
-                    active={backgroundBandLockedToMaxLines && maxLinesEnabled}
-                    disabled={!maxLinesEnabled}
-                    onClick={() => applySettings({
-                      backgroundBandLockedToMaxLines: !backgroundBandLockedToMaxLines,
-                      backgroundBandCustomLines: !backgroundBandLockedToMaxLines ? maxLinesValue : backgroundBandCustomLines
-                    })}
-                  >
-                    {backgroundBandLockedToMaxLines && maxLinesEnabled ? 'Locked' : 'Free'}
-                  </ToggleButton>
-                </CompactField>
-              </>
-            )}
-          </CompactGrid>
-        </CompactSection>
-
-        <CompactSection title="Shadow">
-          <CompactGrid>
-            <CompactField label="Colour">
-              <ColorPicker
-                value={settings.dropShadowColor}
-                onChange={(val) => update('dropShadowColor', val)}
-                darkMode={darkMode}
-                showHex
-                presentation="sheet"
-                className={compactSelectClass}
-              />
-            </CompactField>
-            <CompactField label="Opacity">
-              <Input
-                type="number"
-                min="0"
-                max="10"
-                value={settings.dropShadowOpacity ?? 0}
-                onChange={(e) => update('dropShadowOpacity', sanitizeIntegerInput(e.target.value, settings.dropShadowOpacity ?? 0, { min: 0, max: 10 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Offset X">
-              <Input
-                type="number"
-                min="-50"
-                max="50"
-                value={dropShadowOffsetX}
-                onChange={(e) => update('dropShadowOffsetX', sanitizeIntegerInput(e.target.value, dropShadowOffsetX ?? 0, { min: -50, max: 50 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Offset Y">
-              <Input
-                type="number"
-                min="-50"
-                max="50"
-                value={dropShadowOffsetY}
-                onChange={(e) => update('dropShadowOffsetY', sanitizeIntegerInput(e.target.value, dropShadowOffsetY ?? 0, { min: -50, max: 50 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Blur">
-              <Input
-                type="number"
-                min="0"
-                max="60"
-                value={dropShadowBlur}
-                onChange={(e) => update('dropShadowBlur', sanitizeIntegerInput(e.target.value, dropShadowBlur ?? 0, { min: 0, max: 60 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-          </CompactGrid>
-        </CompactSection>
-
-        <CompactSection title="Layout & Motion">
-          <CompactGrid>
-            <CompactField label="Line Spacing">
-              <Input
-                type="number"
-                min="0.8"
-                max="3"
-                step="0.05"
-                value={settings.lineSpacing ?? 1}
-                onChange={(e) => update('lineSpacing', sanitizeNumberInput(e.target.value, settings.lineSpacing ?? 1, { min: 0.8, max: 3 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Letter Space">
-              <Input
-                type="number"
-                min="-5"
-                max="20"
-                step="0.5"
-                value={settings.letterSpacing ?? 0}
-                onChange={(e) => update('letterSpacing', sanitizeNumberInput(e.target.value, settings.letterSpacing ?? 0, { min: -5, max: 20 }))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="X Margin">
-              <Input
-                type="number"
-                value={settings.xMargin ?? 0}
-                onChange={(e) => update('xMargin', sanitizeNumberInput(e.target.value, settings.xMargin ?? 0))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Y Margin">
-              <Input
-                type="number"
-                value={settings.yMargin ?? 0}
-                onChange={(e) => update('yMargin', sanitizeNumberInput(e.target.value, settings.yMargin ?? 0))}
-                className={compactInputClass}
-              />
-            </CompactField>
-            <CompactField label="Transition">
-              <Select value={settings.transitionAnimation ?? 'none'} onValueChange={(val) => update('transitionAnimation', val)}>
-                <SelectTrigger className={compactSelectClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent {...compactSelectContentProps}>
-                  {LYRIC_TRANSITION_ANIMATION_OPTIONS.map(({ value, label }) => (
-                    <SelectItem key={value} value={value} className={compactItemClass}>{label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </CompactField>
-            {settings.transitionAnimation === KINETIC_TRANSITION ? (
-              <CompactField label="Intensity">
-                <Select
-                  value={normalizeKineticSettings(settings).intensity}
-                  onValueChange={(val) => update('kineticIntensity', val)}
-                >
-                  <SelectTrigger className={compactSelectClass}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent {...compactSelectContentProps}>
-                    {KINETIC_INTENSITY_OPTIONS.map(({ value, label }) => (
-                      <SelectItem key={value} value={value} className={compactItemClass}>{label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </CompactField>
-            ) : (
-              <CompactField label="Speed">
-                <Input
-                  type="number"
-                  min="100"
-                  max="2000"
-                  step="50"
-                  disabled={(settings.transitionAnimation ?? 'none') === 'none'}
-                  value={settings.transitionSpeed ?? 150}
-                  onChange={(e) => update('transitionSpeed', sanitizeIntegerInput(e.target.value, settings.transitionSpeed ?? 150, { min: 100, max: 2000, clampMin: false }))}
-                  className={`${compactInputClass} ${(settings.transitionAnimation ?? 'none') === 'none' ? 'opacity-50 cursor-not-allowed' : ''}`}
-                />
-              </CompactField>
-            )}
-          </CompactGrid>
-        </CompactSection>
-
-        <p className="text-xs leading-5 text-gray-500">
-          Fullscreen media and background controls are available in the desktop app.
-        </p>
-      </div>
+        </SettingRow>
+        {settingRows}
+      </DockSettingsCard>
     );
   }
 
@@ -1260,125 +940,7 @@ const OutputSettingsPanel = ({
         </AdvancedCollapse>
       )}
       <OutputSettingsGroup darkMode={darkMode}>
-        <LyricsPositionSection
-          darkMode={darkMode}
-          lyricsPositionValue={lyricsPositionValue}
-          handleLyricsPositionChange={handleLyricsPositionChange}
-        />
-        <FontStyleSection
-          darkMode={darkMode}
-          fontStyle={settings.fontStyle}
-          onChange={(val) => update('fontStyle', val)}
-        />
-        <FontSizeSettingsSection
-          currentFontSize={currentFontSize}
-          darkMode={darkMode}
-          fontSizeAdvancedExpanded={fontSizeAdvancedExpanded}
-          handleTranslationFontSizeChange={handleTranslationFontSizeChange}
-          handleTranslationFontSizeModeChange={handleTranslationFontSizeModeChange}
-          maxLinesEnabled={maxLinesEnabled}
-          setFontSizeAdvancedExpanded={setFontSizeAdvancedExpanded}
-          settings={settings}
-          translationFontSize={translationFontSize}
-          translationFontSizeMode={translationFontSizeMode}
-          update={update}
-        />
-        <FontColorSection
-          darkMode={darkMode}
-          fontColor={settings.fontColor}
-          onChange={(val) => update('fontColor', val)}
-          translationLineColor={translationLineColor}
-          onTranslationColorChange={(val) => update('translationLineColor', val)}
-          fontColorAdvancedExpanded={fontColorAdvancedExpanded}
-          setFontColorAdvancedExpanded={setFontColorAdvancedExpanded}
-        />
-        <EmphasisRow
-          darkMode={darkMode}
-          boldValue={settings.bold}
-          italicValue={settings.italic}
-          underlineValue={settings.underline}
-          allCapsValue={settings.allCaps}
-          onBoldChange={(val) => update('bold', val)}
-          onItalicChange={(val) => update('italic', val)}
-          onUnderlineChange={(val) => update('underline', val)}
-          onAllCapsChange={(val) => update('allCaps', val)}
-        />
-        <AlignmentRow
-          darkMode={darkMode}
-          value={settings.textAlign}
-          onChange={(val) => update('textAlign', val)}
-          tooltip="Text alignment for lyrics display"
-        />
-        <TypographySpacingSection
-          darkMode={darkMode}
-          settings={settings}
-          update={update}
-        />
-        <TextBorderSetting
-          darkMode={darkMode}
-          settings={settings}
-          update={update}
-        />
-        <DropShadowSettingsSection
-          darkMode={darkMode}
-          dropShadowAdvancedExpanded={dropShadowAdvancedExpanded}
-          dropShadowBlur={dropShadowBlur}
-          dropShadowOffsetX={dropShadowOffsetX}
-          dropShadowOffsetY={dropShadowOffsetY}
-          setDropShadowAdvancedExpanded={setDropShadowAdvancedExpanded}
-          settings={settings}
-          update={update}
-        />
-        {!hideBackgroundSettings && (
-          <DisclosureSetting
-            expanded={backgroundAdvancedExpanded && !fullScreenModeChecked}
-            darkMode={darkMode}
-            row={(
-              <BackgroundSection
-                applySettings={applySettings}
-                darkMode={darkMode}
-                settings={settings}
-                update={update}
-                backgroundAdvancedExpanded={backgroundAdvancedExpanded}
-                setBackgroundAdvancedExpanded={setBackgroundAdvancedExpanded}
-                fullScreenModeChecked={fullScreenModeChecked}
-                backgroundDisabledTooltip={backgroundDisabledTooltip}
-              />
-            )}
-          >
-            <BackgroundBandSettingsSection
-              applySettings={applySettings}
-              backgroundBandCustomLines={backgroundBandCustomLines}
-              backgroundBandHeightMode={backgroundBandHeightMode}
-              backgroundBandLockedToMaxLines={backgroundBandLockedToMaxLines}
-              backgroundBandVerticalPadding={backgroundBandVerticalPadding}
-              darkMode={darkMode}
-              handleBackgroundHeightModeChange={handleBackgroundHeightModeChange}
-              handleCustomLinesChange={handleCustomLinesChange}
-              maxLinesEnabled={maxLinesEnabled}
-              maxLinesValue={maxLinesValue}
-              settings={settings}
-              update={update}
-            />
-          </DisclosureSetting>
-        )}
-        <MarginsSection
-          darkMode={darkMode}
-          settings={settings}
-          update={update}
-        />
-        <TransitionSettingsSection
-          darkMode={darkMode}
-          setTransitionAdvancedExpanded={setTransitionAdvancedExpanded}
-          settings={settings}
-          transitionAdvancedExpanded={transitionAdvancedExpanded}
-          update={update}
-        />
-        <SongCreditsSettingsSection
-          darkMode={darkMode}
-          settings={settings}
-          update={update}
-        />
+        {settingRows}
       </OutputSettingsGroup>
     </div>
   );

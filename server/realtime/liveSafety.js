@@ -30,7 +30,8 @@ export function setLiveSafety(enabled, actor = {}) {
 export function blockIfLiveSafety({ io, socket, clientType, deviceId, sessionId, action, reason = LIVE_SAFETY_BLOCK_REASON }) {
   const decision = evaluateCommandSafety({
     action,
-    source: clientType,
+    // In Dock Mode the local dock stands in for the desktop control panel.
+    source: socket?.userData?.isPrimaryController ? 'desktop' : clientType,
     liveSafetyEnabled: Boolean(state.liveSafety?.enabled),
   });
   if (decision.allowed) {

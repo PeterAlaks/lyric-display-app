@@ -215,7 +215,7 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
  * @param {Function} options.handleDisplayChange - Display change handler
  * @returns {Promise<BrowserWindow>} - The main window instance
  */
-export async function performStartupSequence({ menuAPI, requestRendererModal, handleDisplayChange, headless = false, obsDockPairingToken = null }) {
+export async function performStartupSequence({ menuAPI, requestRendererModal, handleDisplayChange, headless = false }) {
   registerLyricVideoMediaProtocol();
   const songLibraryReady = headless
     ? Promise.resolve()
@@ -225,7 +225,6 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
   try {
     updateLoadingStatus('Starting backend server');
     await startBackend({
-      obsDockPairingToken,
       allowLocalObsDockAuth: headless,
       parsingConfig: userPreferences.getParsingConfig(),
       songCreditsConfig: userPreferences.getSongCreditsConfig(),

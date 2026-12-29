@@ -94,7 +94,7 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
       const initialCount = state.setlistFiles.length;
       const fileToRemove = state.setlistFiles.find(file => file.id === fileId);
 
-      if (!hasPermission(socket, 'admin:full') &&
+      if (!hasPermission(socket, 'setlist:delete') &&
         fileToRemove?.addedBy?.sessionId !== sessionId) {
         socket.emit('permissionError', 'You can only remove files you added');
         return;
@@ -149,7 +149,7 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
     }
 
     const existing = state.setlistFiles[fileIndex];
-    if (!hasPermission(socket, 'admin:full') && existing?.addedBy?.sessionId !== sessionId) {
+    if (!hasPermission(socket, 'setlist:delete') && existing?.addedBy?.sessionId !== sessionId) {
       socket.emit('permissionError', 'You can only update files you added');
       finish({ success: false, error: 'You can only update files you added' });
       return;
