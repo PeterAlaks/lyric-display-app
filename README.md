@@ -22,7 +22,7 @@ Key capabilities include:
 - Text, LRC, Markdown, RTF, and DOCX imports, plus `.ldset` setlists and `.ldsch` event schedules.
 - A keyboard-first local file navigator with instant filename/path search, forgiving lyric search and previews for LDSONG/TXT/LRC songs, recent files, and watched source folders.
 - A compact indexed-folder save picker with keyboard navigation, safe overwrite confirmation, and an optional native Save As escape hatch.
-- Bounded indexing safeguards: up to 10 focused source folders, 512 MB of supported files per folder, and capped searchable TXT/LRC content memory.
+- Bounded indexing safeguards: up to 20 focused source folders, 512 MB of supported files per folder, and capped searchable TXT/LRC content memory.
 - Built-in song editing, translation grouping, timestamps, search, autoplay, and lyric video export.
 - Presentation-clicker and keyboard-first live control, Shift + letter section jumps, a broadcast-style live tally, and a live/next status bar.
 - Reusable song parts (write a chorus, bridge, tag, or verse once and repeat it with a bare marker), and setlists that can repeat a song.
