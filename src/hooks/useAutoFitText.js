@@ -135,7 +135,8 @@ const useAutoFitText = ({ enabled = true, fitKey }) => {
 
       const probe = createWorstCaseFitProbe(textEl);
       let low = 24;
-      let high = 1000;
+      // Text is never taller than its box for long, so the box sets the ceiling on any screen size.
+      let high = Math.max(1000, Math.ceil(availableHeight * 1.5));
       let best = low;
       try {
         while (low <= high) {

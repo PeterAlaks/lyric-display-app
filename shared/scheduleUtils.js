@@ -342,6 +342,18 @@ export function scheduleContentKey(raw) {
   ]);
 }
 
+/**
+ * Whether a schedule source has something new for the operator. `receivedKey` is
+ * the content key of the loaded schedule as it arrived, so edits made here since
+ * then are not mistaken for an update: `loaded` (identical), `edited` (the source is
+ * unchanged, the loaded schedule is not) or `changed` (the source has something else).
+ */
+export function compareSourceSchedule(sourceSchedule, loadedSchedule, receivedKey = '') {
+  const sourceKey = scheduleContentKey(sourceSchedule);
+  if (sourceKey === scheduleContentKey(loadedSchedule)) return 'loaded';
+  return receivedKey && sourceKey === receivedKey ? 'edited' : 'changed';
+}
+
 const LOCAL_SOURCE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function normalizeScheduleSourceUrl(value) {

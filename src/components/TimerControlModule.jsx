@@ -352,6 +352,7 @@ const TimerControlModule = () => {
     scheduleEventDate,
     scheduleScheduledStartAt,
     scheduleIdealEndTime,
+    scheduleReceivedKey,
     scheduleShowGlobalTimeDuringManualItems,
     scheduleNotificationsEnabled,
   } = controlSettings;
@@ -1138,7 +1139,8 @@ const TimerControlModule = () => {
     visibleScheduleTitle,
   ]);
 
-  const handleApplySchedule = React.useCallback((scheduleInput) => {
+  // `receivedKey` identifies a schedule sent from another app; edits to the loaded one keep its key.
+  const handleApplySchedule = React.useCallback((scheduleInput, { receivedKey = '' } = {}) => {
     const schedule = normalizeScheduleDocument(scheduleInput);
     const scheduledStartAt = resolveScheduleOccurrence({
       eventStartTime: schedule.eventStartTime,
@@ -1156,6 +1158,7 @@ const TimerControlModule = () => {
       scheduleEventDate: schedule.eventDate,
       scheduleScheduledStartAt: scheduledStartAt,
       scheduleIdealEndTime: schedule.idealEndTime,
+      ...(receivedKey ? { scheduleReceivedKey: receivedKey } : {}),
       scheduleShowGlobalTimeDuringManualItems: schedule.showGlobalTimeDuringManualItems,
       showGlobalClockDuringPause: schedule.showGlobalClockDuringPause,
       scheduleNotificationsEnabled: schedule.notificationsEnabled,
@@ -1218,7 +1221,7 @@ const TimerControlModule = () => {
     });
   }, [commitTimerState, liveControlReady, setTimerControlSettings, showToast]);
 
-  const openScheduleCreator = React.useCallback(({ initialSchedule = null, initialStep = 0 } = {}) => {
+  const openScheduleCreator = React.useCallback(({ initialSchedule = null, initialStep = 0, receivedKey = '' } = {}) => {
     const reviewing = Boolean(initialSchedule);
     const isEditingSchedule = reviewing || scheduleItems.length > 0;
     showModal({
@@ -1234,14 +1237,23 @@ const TimerControlModule = () => {
       initialSchedule: initialSchedule || editableSchedule,
       initialStep,
       isEditingSchedule,
-      onApplySchedule: handleApplySchedule,
+      onApplySchedule: (schedule) => handleApplySchedule(schedule, { receivedKey }),
     });
   }, [editableSchedule, handleApplySchedule, scheduleItems.length, showModal]);
 
   const handleOpenScheduleCreator = React.useCallback(() => openScheduleCreator(), [openScheduleCreator]);
 
+  const handleScheduleReceived = React.useCallback((receivedKey) => {
+    const saved = latestControlSettingsRef.current;
+    // A schedule cleared during its run stays cleared, so its source can offer it again.
+    if (!saved?.sets?.length || saved.scheduleReceivedKey === receivedKey) return;
+    setTimerControlSettings({ scheduleReceivedKey: receivedKey });
+  }, [setTimerControlSettings]);
+
   const { checkScheduleSource, sourceStatus, refreshSourceStatus } = useScheduleImports({
     currentSchedule: editableSchedule,
+    receivedKey: scheduleReceivedKey,
+    onScheduleReceived: handleScheduleReceived,
     scheduleRunning: activeTimerUsesSets,
     applySchedule: handleApplySchedule,
     openScheduleCreator,

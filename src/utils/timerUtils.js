@@ -35,6 +35,8 @@ export const DEFAULT_TIMER_CONTROL_SETTINGS = {
   scheduleEventDate: '',
   scheduleScheduledStartAt: null,
   scheduleIdealEndTime: '',
+  // The loaded schedule's content key as it was received, before any edits made here.
+  scheduleReceivedKey: '',
   scheduleShowGlobalTimeDuringManualItems: true,
   scheduleNotificationsEnabled: true,
   awaitingNext: false,
@@ -42,16 +44,18 @@ export const DEFAULT_TIMER_CONTROL_SETTINGS = {
 
 export const DEFAULT_TIMER_DISPLAY = {
   displayUpdatedAt: 0,
-  label: 'Time Left:',
+  // Marks settings that already use (or chose against) this default look; older saves lack it.
+  lookVersion: 2,
+  label: 'Time Left',
   format: 'auto',
-  fontFamily: 'Bebas Neue',
+  fontFamily: 'Roboto',
   textColor: '#FFFFFF',
-  accentColor: '#FFA500',
+  accentColor: '#34D399',
   warningColor: '#F59E0B',
   criticalColor: '#EF4444',
   backgroundColor: '#000000',
   backgroundPaint: { type: 'solid', color: '#000000' },
-  timerFontFamily: 'Bebas Neue',
+  timerFontFamily: 'Roboto',
   timerFontSizeMode: 'auto',
   timerFontSize: 180,
   timerAlign: 'center',
@@ -72,6 +76,38 @@ export const DEFAULT_TIMER_DISPLAY = {
   flashMode: 'critical',
   // The operator's quick "flash now" toggle: pulses whatever the display shows, timer or clock.
   manualFlash: false,
+};
+
+// The styling every install started with before lookVersion 2.
+const LEGACY_TIMER_LOOK = {
+  label: 'Time Left:',
+  fontFamily: 'Bebas Neue',
+  textColor: '#FFFFFF',
+  accentColor: '#FFA500',
+  warningColor: '#F59E0B',
+  criticalColor: '#EF4444',
+  backgroundColor: '#000000',
+  backgroundPaint: { type: 'solid', color: '#000000' },
+  timerFontFamily: 'Bebas Neue',
+  timerFontSizeMode: 'auto',
+  timerFontSize: 180,
+  timerAlign: 'center',
+  timerBold: true,
+  timerItalic: false,
+  timerUnderline: false,
+  otherItemsScale: 0.1,
+};
+
+/** An untouched old default takes the current look; settings with any styling of their own keep it all. */
+const upgradeTimerLook = (settings) => {
+  if (settings.lookVersion >= DEFAULT_TIMER_DISPLAY.lookVersion) return settings;
+  const lookKeys = Object.keys(LEGACY_TIMER_LOOK);
+  const untouched = lookKeys.every((key) => (
+    settings[key] === undefined || JSON.stringify(settings[key]) === JSON.stringify(LEGACY_TIMER_LOOK[key])
+  ));
+  return untouched
+    ? Object.fromEntries(Object.entries(settings).filter(([key]) => !lookKeys.includes(key)))
+    : { ...LEGACY_TIMER_LOOK, ...settings };
 };
 
 export const TIMER_FLASH_MODES = ['off', 'critical', 'afterZero', 'always'];
@@ -98,7 +134,8 @@ export const normalizeTimerDisplaySettings = (raw) => {
 
   return {
     ...DEFAULT_TIMER_DISPLAY,
-    ...settings,
+    ...upgradeTimerLook({ ...settings, otherItemsScale }),
+    lookVersion: DEFAULT_TIMER_DISPLAY.lookVersion,
     otherItemsScale,
     globalClockScale: shouldMigrateLegacyScale
       ? DEFAULT_TIMER_DISPLAY.globalClockScale
@@ -264,6 +301,7 @@ export const normalizeTimerControlSettings = (raw) => {
     scheduleEventDate: normalizeDateOnly(settings.scheduleEventDate),
     scheduleScheduledStartAt: normalizeNullableTimestamp(settings.scheduleScheduledStartAt),
     scheduleIdealEndTime: isValidTargetTime(settings.scheduleIdealEndTime) ? settings.scheduleIdealEndTime : '',
+    scheduleReceivedKey: typeof settings.scheduleReceivedKey === 'string' ? settings.scheduleReceivedKey : '',
     scheduleShowGlobalTimeDuringManualItems: settings.scheduleShowGlobalTimeDuringManualItems !== false,
     scheduleNotificationsEnabled: settings.scheduleNotificationsEnabled !== false,
     settingsUpdatedAt: Number.isFinite(Number(settings.settingsUpdatedAt)) ? Number(settings.settingsUpdatedAt) : 0,

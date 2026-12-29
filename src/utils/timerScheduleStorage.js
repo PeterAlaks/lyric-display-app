@@ -16,6 +16,7 @@ export const clearTimerScheduleSettings = (settings, settingsUpdatedAt = Date.no
     scheduleEventDate: '',
     scheduleScheduledStartAt: null,
     scheduleIdealEndTime: '',
+    scheduleReceivedKey: '',
     settingsUpdatedAt,
   })
 );
@@ -28,6 +29,7 @@ const selectTimerScheduleSettings = (settings) => ({
   scheduleEventDate: settings.scheduleEventDate,
   scheduleScheduledStartAt: settings.scheduleScheduledStartAt,
   scheduleIdealEndTime: settings.scheduleIdealEndTime,
+  scheduleReceivedKey: settings.scheduleReceivedKey,
   scheduleShowGlobalTimeDuringManualItems: settings.scheduleShowGlobalTimeDuringManualItems,
   showGlobalClockDuringPause: settings.showGlobalClockDuringPause,
   scheduleNotificationsEnabled: settings.scheduleNotificationsEnabled,

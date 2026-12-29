@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, animate, motion } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 import { useLyricsState, useOutputState, useStageSettings, useSetlistState, useIndividualOutputState, useKeyboardNavigationPreferences } from '../hooks/useStoreSelectors';
 import useSocket from '../hooks/useSocket';
@@ -13,9 +13,12 @@ import { paintToCss } from '../utils/paint';
 import { toViewportLength } from '../utils/outputLabels';
 import { readPersistentStorageItem } from '../utils/persistentStorage';
 import {
+  getStageLiveFontCap,
   getStageLyricLineIndices,
   getStageScaleFactor,
   hasSelectedStageLyricLine,
+  resolveStageLyricsFit,
+  resolveStageWheelStarts,
   shouldClearStageIdleScreen,
 } from '../context/lyricsStore/stageSlice';
 import ProjectionExitHint from '../components/ProjectionExitHint';
@@ -156,8 +159,57 @@ const useAutoFitText = (text, options = {}) => {
 
 // The smallest share of their set size the lyric rows shrink to so they fit the lyrics area.
 const MIN_STAGE_LYRICS_FIT = 0.3;
+const MIN_STAGE_AUTO_FIT = 0.1;
+const FULL_STAGE_LYRICS_FIT = { live: 1, support: 1 };
 
-const IDLE_STAGE_TIMER ={ running: false, paused: false, endTime: null, remaining: null };
+const TABULAR_FIGURES = { fontVariantNumeric: 'tabular-nums', fontFeatureSettings: '"tnum" 1, "lnum" 1' };
+
+const STAGE_WHEEL_EASE = [0.22, 1, 0.36, 1];
+
+const createStageWheel = () => ({ line: null, rows: [], from: new Map(), progress: 1, animation: null });
+
+/** A row's finished place in the lyrics area; layout offsets ignore the wheel's own transforms. */
+const measureStageWheelRow = (area, { index, align, fontSize }) => {
+  const row = area.querySelector(`[data-stage-row="${index}"]`);
+  const text = row?.querySelector('[data-stage-row-text]');
+  if (!text) return null;
+  const origin = align === 'left' ? 0 : (align === 'right' ? 1 : 0.5);
+  return {
+    index,
+    fontSize,
+    text,
+    arrow: row.querySelector('[data-stage-row-arrow]'),
+    origin,
+    width: text.offsetWidth,
+    height: text.offsetHeight,
+    anchorX: row.offsetLeft + text.offsetLeft + text.offsetWidth * origin,
+    centerY: row.offsetTop + text.offsetTop + text.offsetHeight / 2,
+    start: { x: 0, y: 0, scale: 1, entering: false },
+  };
+};
+
+const applyStageWheel = (wheel, progress) => {
+  const remaining = 1 - progress;
+  wheel.progress = progress;
+  for (const { text, arrow, origin, start } of wheel.rows) {
+    const move = `translate(${start.x * remaining}px, ${start.y * remaining}px)`;
+    text.style.transformOrigin = `${origin * 100}% 50%`;
+    text.style.transform = remaining > 0 ? `${move} scale(${1 + (start.scale - 1) * remaining})` : '';
+    if (!arrow) continue;
+    // The arrow comes in with a new row, and fades in beside a line that was already on screen.
+    arrow.style.transform = start.entering && remaining > 0 ? move : '';
+    arrow.style.opacity = start.entering ? '' : String(progress);
+  }
+};
+
+/** Where each row is on screen right now, part-way through a roll or at rest. */
+const readStageWheel = ({ rows, progress }) => new Map(rows.map(({ index, anchorX, centerY, fontSize, start }) => [index, {
+  anchorX: anchorX + start.x * (1 - progress),
+  centerY: centerY + start.y * (1 - progress),
+  fontSize: fontSize * (1 + (start.scale - 1) * (1 - progress)),
+}]));
+
+const IDLE_STAGE_TIMER = { running: false, paused: false, endTime: null, remaining: null };
 
 // The control window already holds the timer and messages the stage window is sent, so a
 // preview drawn there starts from them instead of waiting for a socket update.
@@ -253,7 +305,8 @@ export function StageOutputFrame({
   }, []);
 
   const {
-    fontStyle = 'Bebas Neue',
+    fontStyle = 'Inter',
+    autoFit = false,
     backgroundColor = '#000000',
     backgroundPaint,
     clearEmptyLyricsScreen = false,
@@ -379,7 +432,8 @@ export function StageOutputFrame({
     });
   };
 
-  const renderLineContent = (text, lineType = 'live', sourceLineIndex = null) => {
+  // `leading` sits at the start of the first line, so it stays beside the words when they wrap.
+  const renderLineContent = (text, lineType = 'live', sourceLineIndex = null, leading = null) => {
 
     const getEmphasisStyles = () => {
       const styles = {};
@@ -449,6 +503,7 @@ export function StageOutputFrame({
                   ...(index === 0 ? emphasisStyles : { fontWeight: emphasisStyles.fontWeight }),
                 }}
               >
+                {index === 0 && leading}
                 {displayText}
               </div>
             );
@@ -458,7 +513,7 @@ export function StageOutputFrame({
     }
 
     const displayText = applyAllCaps ? text.toUpperCase() : text;
-    return displayText;
+    return leading ? <>{leading}{displayText}</> : displayText;
   };
 
   const [windowScaleFactor, setWindowScaleFactor] = useState(1);
@@ -534,7 +589,7 @@ export function StageOutputFrame({
   const hasTimerCountdown = Boolean(timerDisplay) && isTimerVisiblyActive(timerState, currentTime.getTime());
   const shouldShowTimerFallbackTime = !hasTimerCountdown && Boolean(showTime);
   const shouldShowTimerFullScreen = Boolean(timerFullScreen) && (hasTimerCountdown || shouldShowTimerFallbackTime);
-  const fullScreenTimerLabel = hasTimerCountdown ? (timerState.label || timerState.display?.label || 'Time Left:') : 'Current Time';
+  const fullScreenTimerLabel = hasTimerCountdown ? (timerState.label || timerState.display?.label || 'Time Left') : 'Current Time';
   const fullScreenTimerValue = hasTimerCountdown ? timerDisplay : formatTime(currentTime);
   const fullScreenTimerLabelFontSize = `clamp(1.5rem, ${toViewportLength(viewport, 'vh', 3.2)}, 3.5rem)`;
   const hasFullScreenStageContent = Boolean(
@@ -563,7 +618,7 @@ export function StageOutputFrame({
       heightRatio: 0.992,
       allowWrap: false,
       enabled: shouldShowTimerFullScreen,
-      fontKey: 'monospace',
+      fontKey: fontStyle,
     }
   );
 
@@ -602,20 +657,28 @@ export function StageOutputFrame({
   const stageTransitionMs = Math.min(1000, Math.max(100, Number(transitionSpeed) || 300));
   const stageTransitionSeconds = stageTransitionMs / 1000;
   const wheelTravelDistance = Math.max(36, responsiveLiveFontSize * 0.45);
-  const previousEffectiveLineRef = useRef(effectiveCurrentLine);
-  const lineChangeDirection = previousEffectiveLineRef.current === null
-    || effectiveCurrentLine === null
-    || previousEffectiveLineRef.current === effectiveCurrentLine
-    ? 0
-    : (effectiveCurrentLine > previousEffectiveLineRef.current ? 1 : -1);
-
   const stageLyricRows = [
     ...(shouldShowPrevLine ? [{ index: previousLine, role: 'prev' }] : []),
     ...(effectiveCurrentLine !== null ? [{ index: effectiveCurrentLine, role: 'live' }] : []),
     ...(shouldShowNextLine ? [{ index: nextLine, role: 'next' }] : []),
   ];
 
-  const [lyricsFit, setLyricsFit] = useState(1);
+  // Kept in state, not an effect-updated ref: sizing the new line re-renders before the frame
+  // paints, and the lines rolling away must still know which way to go.
+  const [lineChange, setLineChange] = useState({ line: effectiveCurrentLine, rows: [], direction: 0, jump: false });
+  const rowIndices = stageLyricRows.map((row) => row.index);
+  if (lineChange.line !== effectiveCurrentLine) {
+    setLineChange({
+      line: effectiveCurrentLine,
+      rows: rowIndices,
+      direction: lineChange.line === null || effectiveCurrentLine === null ? 0 : Math.sign(effectiveCurrentLine - lineChange.line),
+      jump: !lineChange.rows.some((index) => rowIndices.includes(index)),
+    });
+  } else if (lineChange.rows.join() !== rowIndices.join()) {
+    setLineChange({ ...lineChange, rows: rowIndices });
+  }
+
+  const [lyricsFit, setLyricsFit] = useState(FULL_STAGE_LYRICS_FIT);
   const lyricsAreaRef = useRef(null);
   const lyricsMeasureRef = useRef(null);
 
@@ -625,11 +688,11 @@ export function StageOutputFrame({
         align: prevAlign,
         bold: prevBold,
         color: prevColor,
-        fontSize: responsivePrevFontSize * fit,
+        fontSize: responsivePrevFontSize * fit.live * fit.support,
         italic: prevItalic,
         letterSpacing: prevLetterSpacing,
         lineSpacing: prevLineSpacing,
-        minHeight: responsivePrevFontSize * fit * 1.5,
+        minHeight: autoFit ? 0 : responsivePrevFontSize * fit.live * fit.support * 1.5,
         underline: prevUnderline,
         verticalAlign: 'center',
       };
@@ -640,11 +703,11 @@ export function StageOutputFrame({
         align: nextAlign,
         bold: nextBold,
         color: nextColor,
-        fontSize: responsiveNextFontSize * fit,
+        fontSize: responsiveNextFontSize * fit.live * fit.support,
         italic: nextItalic,
         letterSpacing: nextLetterSpacing,
         lineSpacing: nextLineSpacing,
-        minHeight: responsiveNextFontSize * fit * 1.5,
+        minHeight: autoFit ? 0 : responsiveNextFontSize * fit.live * fit.support * 1.5,
         underline: nextUnderline,
         verticalAlign: 'flex-start',
       };
@@ -654,11 +717,11 @@ export function StageOutputFrame({
       align: liveAlign,
       bold: liveBold,
       color: liveColor,
-      fontSize: responsiveLiveFontSize * fit,
+      fontSize: responsiveLiveFontSize * fit.live,
       italic: liveItalic,
       letterSpacing: liveLetterSpacing,
       lineSpacing: liveLineSpacing,
-      minHeight: responsiveLiveFontSize * fit * 1.5,
+      minHeight: autoFit ? 0 : responsiveLiveFontSize * fit.live * 1.5,
       underline: liveUnderline,
       verticalAlign: 'center',
     };
@@ -671,39 +734,46 @@ export function StageOutputFrame({
     lineHeight: config.lineSpacing ?? 1,
     textAlign: getTextAlign(config.align),
     textDecoration: config.underline ? 'underline' : 'none',
+    ...(autoFit ? { textWrap: 'balance', overflowWrap: 'break-word' } : {}),
   });
+
+  const lyricRowGapClass = shouldExpandCurrentLine || autoFit ? '' : 'gap-4 sm:gap-6 md:gap-8';
+  const lyricRowGapStyle = autoFit ? { gap: `${36 * scaleFactor}px` } : undefined;
 
   const stageLyricRowsKey = stageLyricRows.map((row) => `${row.role}:${row.index}`).join('|');
 
-  // Long or wrapped lines at large sizes can be taller than the lyrics area, which clipped the
-  // previous and next lines. Measure an unanimated copy of the rows (the visible ones are
-  // mid-transition) and shrink every row by one factor until they fit, before the frame paints.
+  // Size the rows to the lyrics area before the frame paints, on an unanimated copy of them (the
+  // visible ones are mid-transition). Auto-fit grows them to fill it, wrapping between words only;
+  // fixed sizes just shrink together when long lines would clip the previous and next ones.
   useLayoutEffect(() => {
     const area = lyricsAreaRef.current;
     const measure = lyricsMeasureRef.current;
     if (!isVisible || !area || !measure) return undefined;
 
     const fit = () => {
-      const available = area.clientHeight;
+      // Tall and hanging letters reach a little outside their line, so keep them clear of the edges.
+      const available = area.clientHeight * (autoFit ? 0.96 : 1);
       if (available <= 0) return;
-      const fitsAt = (factor) => {
-        measure.style.setProperty('--stage-lyrics-fit', String(factor));
-        return measure.offsetHeight <= available;
+      const applyFit = ({ live, support }) => {
+        measure.style.setProperty('--stage-lyrics-fit', String(live));
+        measure.style.setProperty('--stage-support-fit', String(support));
       };
-
-      let best = 1;
-      if (!fitsAt(1)) {
-        let low = MIN_STAGE_LYRICS_FIT;
-        let high = 1;
-        for (let step = 0; step < 8; step += 1) {
-          const mid = (low + high) / 2;
-          if (fitsAt(mid)) low = mid;
-          else high = mid;
-        }
-        best = low;
-      }
-      measure.style.setProperty('--stage-lyrics-fit', '1');
-      setLyricsFit((previous) => (Math.abs(previous - best) < 0.005 ? previous : best));
+      const texts = autoFit ? [...measure.querySelectorAll('[data-stage-fit-text]')] : [];
+      const best = resolveStageLyricsFit({
+        fitsAt: (candidate) => {
+          applyFit(candidate);
+          return measure.offsetHeight <= available
+            // A word wider than its row would otherwise be cut or split.
+            && texts.every((text) => text.scrollWidth <= text.clientWidth + 1);
+        },
+        minLive: autoFit ? MIN_STAGE_AUTO_FIT : MIN_STAGE_LYRICS_FIT,
+        maxLive: autoFit ? getStageLiveFontCap(area.clientWidth, available) / responsiveLiveFontSize : 1,
+        shrinkSupport: autoFit,
+      });
+      applyFit(FULL_STAGE_LYRICS_FIT);
+      setLyricsFit((previous) => (
+        Math.abs(previous.live - best.live) < 0.005 && previous.support === best.support ? previous : best
+      ));
     };
 
     fit();
@@ -717,9 +787,71 @@ export function StageOutputFrame({
     };
   }, [isVisible, stageLyricRowsKey, lyrics, stageSettings, scaleFactor, shouldExpandCurrentLine]);
 
-  useEffect(() => {
-    previousEffectiveLineRef.current = effectiveCurrentLine;
-  }, [effectiveCurrentLine]);
+  const stageWheelRef = useRef(null);
+  if (!stageWheelRef.current) stageWheelRef.current = createStageWheel();
+
+  // The Slide (Wheel) transition. Rows are laid out at their final size and wrapping straight away,
+  // then moved and scaled there from where they were, all on one progress. Animating the font size
+  // itself re-wrapped lines while they moved.
+  useLayoutEffect(() => {
+    const wheel = stageWheelRef.current;
+    const area = lyricsAreaRef.current;
+    const stop = () => {
+      wheel.animation?.stop();
+      wheel.animation = null;
+    };
+    if (!isVisible || !area || transitionAnimation !== 'slide') {
+      stop();
+      Object.assign(wheel, createStageWheel());
+      return undefined;
+    }
+
+    const measureRows = () => stageLyricRows
+      .map((row) => {
+        const { align, fontSize } = getStageLyricRowConfig(row.role);
+        return measureStageWheelRow(area, { index: row.index, align, fontSize });
+      })
+      .filter(Boolean);
+    const settle = () => {
+      stop();
+      wheel.rows = measureRows();
+      applyStageWheel(wheel, 1);
+    };
+
+    const lineChanged = wheel.line !== null && wheel.line !== effectiveCurrentLine;
+    if (lineChanged || wheel.animation) {
+      // A second pass before the first frame (the new fit) still rolls from the same place.
+      if (lineChanged || wheel.progress > 0) wheel.from = readStageWheel(wheel);
+      stop();
+      const rows = measureRows();
+      const starts = resolveStageWheelStarts({
+        rows,
+        previous: wheel.from,
+        direction: lineChange.direction,
+        travel: wheelTravelDistance,
+        maxWidth: lyricsMeasureRef.current?.firstElementChild?.clientWidth || area.clientWidth,
+      });
+      wheel.rows = rows.map((row, position) => ({ ...row, start: starts[position] }));
+      applyStageWheel(wheel, 0);
+      wheel.animation = animate(0, 1, {
+        duration: stageTransitionSeconds,
+        ease: STAGE_WHEEL_EASE,
+        onUpdate: (progress) => applyStageWheel(wheel, progress),
+        onComplete: settle,
+      });
+    } else {
+      settle();
+    }
+    wheel.line = effectiveCurrentLine;
+
+    const resizeObserver = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => { if (!wheel.animation) settle(); });
+    resizeObserver?.observe(area);
+    return () => resizeObserver?.disconnect();
+  }, [isVisible, stageLyricRowsKey, lyrics, lyricsFit, stageSettings, scaleFactor, shouldExpandCurrentLine]);
+
+  useEffect(() => () => stageWheelRef.current?.animation?.stop(), []);
 
   return (
     <div
@@ -733,7 +865,7 @@ export function StageOutputFrame({
       {/* Top Bar - Song Names */}
       {!shouldClearIdleScreen && !hasFullScreenStageContent && <div className="shrink-0 px-8 sm:px-12 md:px-16 py-6 sm:py-8 flex justify-between items-center gap-6 sm:gap-8">
         <div
-          className="min-w-0 truncate leading-none"
+          className="min-w-0 truncate leading-tight"
           style={{
             fontSize: `${responsiveCurrentSongSize}px`,
             color: currentSongColor,
@@ -743,7 +875,7 @@ export function StageOutputFrame({
           {lyricsFileName || 'No song loaded'}
         </div>
         <div
-          className="min-w-0 truncate leading-none"
+          className="min-w-0 truncate leading-tight"
           style={{
             fontSize: `${responsiveUpcomingSongSize}px`,
             color: upcomingSongColor,
@@ -763,7 +895,7 @@ export function StageOutputFrame({
                 className="leading-none font-bold absolute top-4 sm:top-6 md:top-8 left-1/2 -translate-x-1/2"
                 style={{
                   fontSize: fullScreenTimerLabelFontSize,
-                  color: '#FFA500',
+                  color: nextArrowColor,
                   textAlign: 'center',
                   opacity: 1,
                 }}
@@ -807,7 +939,7 @@ export function StageOutputFrame({
                 className="leading-none font-bold absolute top-4 sm:top-6 md:top-8 left-1/2 -translate-x-1/2"
                 style={{
                   fontSize: fullScreenTimerLabelFontSize,
-                  color: '#FFA500',
+                  color: nextArrowColor,
                   textAlign: 'center',
                   opacity: 1,
                 }}
@@ -817,8 +949,9 @@ export function StageOutputFrame({
 
               {/* Timer Display */}
               <div
-                className="leading-none font-bold font-mono w-full"
+                className="leading-none font-bold w-full"
                 style={{
+                  ...TABULAR_FIGURES,
                   color: '#FFFFFF',
                   textAlign: 'center',
                 }}
@@ -829,7 +962,7 @@ export function StageOutputFrame({
                   >
                     <div
                       ref={timerFullScreenTextRef}
-                      className="font-bold font-mono leading-[0.82] whitespace-nowrap"
+                      className="font-bold leading-[0.82] whitespace-nowrap"
                       style={{
                         textAlign: 'center',
                         paddingInline: '0.04em',
@@ -884,27 +1017,32 @@ export function StageOutputFrame({
             <div
               ref={lyricsMeasureRef}
               aria-hidden="true"
-              className={`pointer-events-none invisible absolute inset-x-0 top-0 flex flex-col px-8 sm:px-12 md:px-16 ${shouldExpandCurrentLine ? '' : 'gap-4 sm:gap-6 md:gap-8'}`}
+              className={`pointer-events-none invisible absolute inset-x-0 top-0 flex flex-col px-8 sm:px-12 md:px-16 ${lyricRowGapClass}`}
+              style={lyricRowGapStyle}
             >
               {stageLyricRows.map((row) => {
-                const config = getStageLyricRowConfig(row.role, 1);
+                const config = getStageLyricRowConfig(row.role, FULL_STAGE_LYRICS_FIT);
+                const fitScale = `var(--stage-lyrics-fit, 1)${row.role === 'live' ? '' : ' * var(--stage-support-fit, 1)'}`;
+                const inlineArrow = row.role === 'next' && showNextArrow && config.align !== 'left';
                 return (
                   <div
                     key={`stage-lyric-measure-${row.index}`}
                     className="flex w-full shrink-0"
                     style={{
                       alignItems: config.verticalAlign,
-                      fontSize: `calc(var(--stage-lyrics-fit, 1) * ${config.fontSize}px)`,
+                      fontSize: `calc(${fitScale} * ${config.fontSize}px)`,
                       justifyContent: getJustifyContent(config.align),
-                      minHeight: `calc(var(--stage-lyrics-fit, 1) * ${config.minHeight}px)`,
+                      minHeight: `calc(${fitScale} * ${config.minHeight}px)`,
                     }}
                   >
-                    <div className="flex min-w-0 items-start leading-none" style={getStageLyricTextStyle(config)}>
-                      {row.role === 'next' && showNextArrow && (
+                    <div className="flex min-w-0 items-start leading-none" style={{ ...getStageLyricTextStyle(config), overflowWrap: 'normal' }}>
+                      {row.role === 'next' && showNextArrow && !inlineArrow && (
                         <span className="shrink-0" style={{ width: 'calc(0.8em + 0.5rem)', height: '0.8em', paddingTop: '0.15em' }} />
                       )}
-                      <div className="min-w-0">
-                        {renderLineContent(getLineText(row.index), row.role, row.index)}
+                      <div className="min-w-0" data-stage-fit-text>
+                        {renderLineContent(getLineText(row.index), row.role, row.index, inlineArrow
+                          ? <span style={{ display: 'inline-block', width: 'calc(0.8em + 0.5rem)', height: '0.8em' }} />
+                          : null)}
                       </div>
                     </div>
                   </div>
@@ -917,44 +1055,43 @@ export function StageOutputFrame({
             >
               <motion.div
                 key={transitionAnimation === 'slide' ? 'stage-wheel-stack' : `stage-line-${effectiveCurrentLine}`}
-                className={`flex w-full flex-col items-stretch ${shouldExpandCurrentLine ? 'h-full' : 'gap-4 sm:gap-6 md:gap-8'}`}
+                className={`flex w-full flex-col items-stretch ${shouldExpandCurrentLine ? 'h-full' : ''} ${lyricRowGapClass}`}
+                style={lyricRowGapStyle}
                 initial={transitionAnimation === 'fade' ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
                 exit={transitionAnimation === 'fade' ? { opacity: 0 } : undefined}
                 transition={{ duration: transitionAnimation === 'fade' ? stageTransitionSeconds : 0, ease: 'easeInOut' }}
               >
-                <AnimatePresence initial={false} custom={lineChangeDirection} mode="popLayout">
+                <AnimatePresence initial={false} custom={lineChange} mode="popLayout">
                   {stageLyricRows.map((row) => {
                     const config = getStageLyricRowConfig(row.role);
+                    const inlineArrow = row.role === 'next' && showNextArrow && config.align !== 'left';
                     const wheelEnabled = transitionAnimation === 'slide';
+                    // The wheel effect places the rows; these fade them, and roll the leaving ones away.
                     const wheelRowVariants = {
-                      enter: (direction) => ({
+                      enter: ({ direction }) => ({
                         color: config.color,
                         filter: direction === 0 ? 'blur(0px)' : 'blur(3px)',
-                        fontSize: `${config.fontSize}px`,
                         opacity: direction === 0 ? 1 : 0,
-                        y: direction * wheelTravelDistance,
                       }),
                       center: {
                         color: config.color,
                         filter: 'blur(0px)',
-                        fontSize: `${config.fontSize}px`,
                         opacity: 1,
                         y: 0,
                       },
-                      exit: (direction) => ({
+                      exit: ({ direction, jump }) => ({
                         filter: direction === 0 ? 'blur(0px)' : 'blur(3px)',
                         opacity: 0,
-                        y: direction * -wheelTravelDistance,
+                        // Clear of the line taking its place, or together with the rest on a jump.
+                        y: jump ? direction * -wheelTravelDistance : `${direction * -100}%`,
                       }),
                     };
                     const rowTransition = wheelEnabled
                       ? {
-                        layout: { duration: stageTransitionSeconds, ease: [0.22, 1, 0.36, 1] },
-                        y: { duration: stageTransitionSeconds, ease: [0.22, 1, 0.36, 1] },
+                        y: { duration: stageTransitionSeconds, ease: STAGE_WHEEL_EASE },
                         opacity: { duration: stageTransitionSeconds * 0.75, ease: 'easeOut' },
                         filter: { duration: stageTransitionSeconds * 0.75, ease: 'easeOut' },
-                        fontSize: { duration: stageTransitionSeconds, ease: [0.22, 1, 0.36, 1] },
                         color: { duration: stageTransitionSeconds, ease: 'easeInOut' },
                       }
                       : { duration: 0 };
@@ -962,58 +1099,53 @@ export function StageOutputFrame({
                     return (
                       <motion.div
                         key={`stage-lyric-${row.index}`}
-                        layout={wheelEnabled ? 'position' : false}
+                        data-stage-row={row.index}
+                        custom={lineChange}
                         variants={wheelEnabled ? wheelRowVariants : undefined}
                         initial={wheelEnabled ? 'enter' : false}
                         animate={wheelEnabled ? 'center' : {
                           color: config.color,
-                          fontSize: `${config.fontSize}px`,
                           opacity: 1,
                         }}
                         exit={wheelEnabled ? 'exit' : { opacity: 0 }}
                         transition={rowTransition}
-                        className={`w-full ${row.role === 'live' && shouldExpandCurrentLine ? 'flex-1' : 'shrink-0'}`}
+                        className={`relative w-full ${row.role === 'live' && shouldExpandCurrentLine ? 'flex-1' : 'shrink-0'}`}
                         style={{
                           alignItems: config.verticalAlign,
                           display: 'flex',
+                          fontSize: `${config.fontSize}px`,
                           justifyContent: getJustifyContent(config.align),
                           minHeight: `${config.minHeight}px`,
                         }}
                       >
-                        <motion.div
-                          layout={wheelEnabled ? 'position' : false}
-                          transition={wheelEnabled
-                            ? { layout: { duration: stageTransitionSeconds, ease: [0.22, 1, 0.36, 1] } }
-                            : { duration: 0 }}
-                          className="flex min-w-0 items-start leading-none"
-                          style={getStageLyricTextStyle(config)}
-                        >
-                          <AnimatePresence initial={false}>
-                            {row.role === 'next' && showNextArrow && (
-                              <motion.span
-                                key="next-line-arrow"
-                                layout={wheelEnabled}
-                                initial={wheelEnabled ? { opacity: 0, x: -10 } : false}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: -10 }}
-                                transition={{ duration: Math.min(0.3, stageTransitionSeconds), ease: 'easeOut' }}
-                                className="shrink-0"
-                                style={{ paddingTop: '0.15em' }}
-                              >
-                                <ChevronRight
-                                  size={config.fontSize * 0.8}
-                                  style={{
-                                    color: nextArrowColor,
-                                    marginRight: '0.5rem',
-                                  }}
-                                />
-                              </motion.span>
-                            )}
-                          </AnimatePresence>
-                          <div className="min-w-0">
-                            {renderLineContent(getLineText(row.index), row.role, row.index)}
+                        <div className="flex min-w-0 items-start leading-none" style={getStageLyricTextStyle(config)}>
+                          {row.role === 'next' && showNextArrow && !inlineArrow && (
+                            <span data-stage-row-arrow className="shrink-0" style={{ paddingTop: '0.15em' }}>
+                              <ChevronRight
+                                size={config.fontSize * 0.8}
+                                style={{
+                                  color: nextArrowColor,
+                                  marginRight: '0.5rem',
+                                }}
+                              />
+                            </span>
+                          )}
+                          <div className="min-w-0" data-stage-row-text>
+                            {renderLineContent(getLineText(row.index), row.role, row.index, inlineArrow ? (
+                              <ChevronRight
+                                aria-hidden="true"
+                                style={{
+                                  color: nextArrowColor,
+                                  display: 'inline-block',
+                                  height: '0.8em',
+                                  marginRight: '0.5rem',
+                                  verticalAlign: '-0.08em',
+                                  width: '0.8em',
+                                }}
+                              />
+                            ) : null)}
                           </div>
-                        </motion.div>
+                        </div>
                       </motion.div>
                     );
                   })}
@@ -1047,13 +1179,13 @@ export function StageOutputFrame({
         {/* Left: Time and Timer */}
         <div className="flex shrink-0 items-center gap-4 leading-none">
           {showTime && (
-            <div className="font-mono leading-none">{formatTime(currentTime)}</div>
+            <div className="font-semibold leading-none" style={TABULAR_FIGURES}>{formatTime(currentTime)}</div>
           )}
           {timerDisplay && (
             <>
               <div className="opacity-50 leading-none">|</div>
-              <div className={`font-mono leading-none ${timerState.running && !timerState.paused ? 'text-green-400' : ''}`}>
-                Time Left: {timerDisplay}
+              <div className={`font-semibold leading-none ${timerState.running && !timerState.paused ? 'text-green-400' : ''}`} style={TABULAR_FIGURES}>
+                Time Left {timerDisplay}
               </div>
             </>
           )}
@@ -1068,7 +1200,7 @@ export function StageOutputFrame({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -20, opacity: 0 }}
               transition={{ duration: 0.5 }}
-              className="text-right leading-none"
+              className="text-right leading-tight"
             >
               {currentMessage.text || currentMessage}
             </motion.div>

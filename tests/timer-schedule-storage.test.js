@@ -57,6 +57,7 @@ test('schedule snapshots preserve all schedule controls without injecting manual
     scheduleEventDate: '2026-07-26',
     scheduleScheduledStartAt: 2_000_000,
     scheduleIdealEndTime: '11:45',
+    scheduleReceivedKey: 'as-received',
     scheduleShowGlobalTimeDuringManualItems: false,
     showGlobalClockDuringPause: false,
     scheduleNotificationsEnabled: false,
@@ -100,6 +101,7 @@ test('schedule snapshots preserve all schedule controls without injecting manual
     scheduleEventDate: '2026-07-26',
     scheduleScheduledStartAt: 2_000_000,
     scheduleIdealEndTime: '11:45',
+    scheduleReceivedKey: 'as-received',
     scheduleShowGlobalTimeDuringManualItems: false,
     showGlobalClockDuringPause: false,
     scheduleNotificationsEnabled: false,
@@ -156,6 +158,7 @@ test('clearing a schedule preserves the last-used automation options for the nex
     scheduleEventDate: '2026-09-06',
     scheduleScheduledStartAt: 2_000_000,
     scheduleIdealEndTime: '11:00',
+    scheduleReceivedKey: 'as-received',
     autoStartNext: false,
     scheduleShowGlobalTimeDuringManualItems: false,
     showGlobalClockDuringPause: true,
@@ -174,6 +177,8 @@ test('clearing a schedule preserves the last-used automation options for the nex
   assert.equal(cleared.scheduleEventDate, '');
   assert.equal(cleared.scheduleScheduledStartAt, null);
   assert.equal(cleared.scheduleIdealEndTime, '');
+  // A cleared schedule can be offered by its source again.
+  assert.equal(cleared.scheduleReceivedKey, '');
   assert.equal(cleared.autoStartNext, false);
   assert.equal(cleared.scheduleShowGlobalTimeDuringManualItems, false);
   assert.equal(cleared.showGlobalClockDuringPause, true);

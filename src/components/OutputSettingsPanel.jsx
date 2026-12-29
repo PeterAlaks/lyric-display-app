@@ -457,20 +457,35 @@ const OutputSettingsPanel = ({
           <CompactOutputHeader label="Stage" enabled={isOutputEnabled} onToggle={handleToggleOutput} />
 
           <div className="grid grid-cols-2 gap-2">
-            <CompactField label="Font Size">
+            <CompactField label="Auto-fit to screen">
+              <CompactToggleButton className="w-full" active={Boolean(settings.autoFit)} onClick={() => updateStage('autoFit', !settings.autoFit)}>
+                {settings.autoFit ? 'On' : 'Off'}
+              </CompactToggleButton>
+            </CompactField>
+            <CompactField label={settings.autoFit ? 'Live size (relative)' : 'Live size'}>
               <Input
                 type="number"
-                min="12"
-                max="300"
-                value={settings.fontSize ?? 48}
-                onChange={(e) => updateStage('fontSize', sanitizeIntegerInput(e.target.value, settings.fontSize ?? 48, { min: 12, max: 200, clampMin: false }))}
+                min="24"
+                max="200"
+                aria-label="Live line size"
+                value={settings.liveFontSize ?? 120}
+                onChange={(e) => updateStage('liveFontSize', sanitizeIntegerInput(e.target.value, settings.liveFontSize ?? 120, { min: 24, max: 200, clampMin: false }))}
                 className={compactInputClass}
               />
             </CompactField>
-            <CompactField label="Text">
+            <CompactField label="Live colour">
               <ColorPicker
-                value={settings.fontColor}
-                onChange={(val) => updateStage('fontColor', val)}
+                value={settings.liveColor}
+                onChange={(val) => updateStage('liveColor', val)}
+                darkMode={darkMode}
+                presentation="sheet"
+                className={compactInputClass}
+              />
+            </CompactField>
+            <CompactField label="Next colour">
+              <ColorPicker
+                value={settings.nextColor}
+                onChange={(val) => updateStage('nextColor', val)}
                 darkMode={darkMode}
                 presentation="sheet"
                 className={compactInputClass}

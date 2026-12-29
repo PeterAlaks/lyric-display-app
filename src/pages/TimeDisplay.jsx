@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import useSocket from '../hooks/useSocket';
 import useSharedTimer from '../hooks/useSharedTimer';
 import {
+  DEFAULT_TIMER_DISPLAY,
   formatGlobalClock,
   getRemainingMs,
   isTimerVisiblyActive,
@@ -47,7 +48,7 @@ const getDisplayUpdatedAt = (display) => {
 };
 
 const getFontFitKey = (display) => [
-  display.timerFontFamily || display.fontFamily || 'Bebas Neue',
+  display.timerFontFamily || display.fontFamily || DEFAULT_TIMER_DISPLAY.fontFamily,
   display.timerBold === false ? '400' : '700',
   display.timerItalic ? 'italic' : 'normal',
   display.timerUnderline ? 'underline' : 'none',
@@ -145,7 +146,7 @@ const TimeDisplayFrame = ({
             className="leading-none whitespace-nowrap"
             style={{
               color: textColor,
-              fontFamily: display.timerFontFamily || display.fontFamily || 'Bebas Neue',
+              fontFamily: display.timerFontFamily || display.fontFamily || DEFAULT_TIMER_DISPLAY.fontFamily,
               fontSize: `${mainFontSize}px`,
               fontWeight: display.timerBold === false ? 400 : 700,
               fontStyle: display.timerItalic ? 'italic' : 'normal',
@@ -185,10 +186,11 @@ const TimeDisplayFrame = ({
 
         {display.showProgress !== false && hasActiveTimer && !showPausedGlobalClock && !showManualItemGlobalTime && (
           <div
-            className="mx-auto mt-4 rounded-full overflow-hidden"
+            className="mx-auto rounded-full overflow-hidden"
             style={{
-              width: `min(${vw(82)}, 1400px)`,
-              height: `clamp(8px, ${vh(1.2)}, 18px)`,
+              marginTop: vh(1.5),
+              width: vw(76),
+              height: `max(6px, ${vh(1.1)})`,
               backgroundColor: 'rgba(255,255,255,0.16)',
             }}
           >
@@ -203,10 +205,10 @@ const TimeDisplayFrame = ({
         )}
 
         {showSecondaryText && hasActiveTimer && !showPausedGlobalClock && timerState.sets?.length > 1 && (
-          <div className="mt-8 flex justify-center">
+          <div className="flex justify-center" style={{ marginTop: vh(2.4) }}>
             <div
-              className="px-5 py-2 rounded bg-white/10 text-white/80 text-sm font-sans"
-              style={{ fontFamily: otherItemsFontFamily }}
+              className="font-medium leading-none text-white/60"
+              style={{ fontFamily: otherItemsFontFamily, fontSize: `${Math.max(14, otherItemsFontSize * 0.55)}px` }}
             >
               {timerState.phase === 'indicator'
                 ? `Next: ${timerState.sets[timerState.activeSetIndex + 1]?.label || 'Timer'}`
@@ -216,9 +218,10 @@ const TimeDisplayFrame = ({
         )}
         {showActiveSecondaryGlobalClock && (
           <div
-            className="mx-auto mt-2 flex w-full items-center justify-center gap-[0.65em] text-center font-semibold leading-none"
+            className="mx-auto flex w-full items-center justify-center gap-[0.65em] text-center font-semibold leading-none"
             style={{
               color: 'rgba(255,255,255,0.72)',
+              marginTop: vh(2.4),
               fontSize: `${otherItemsFontSize}px`,
               fontFamily: otherItemsFontFamily,
               fontVariantNumeric: 'tabular-nums',
@@ -234,7 +237,7 @@ const TimeDisplayFrame = ({
                 <span aria-hidden="true" style={{ color: 'rgba(255,255,255,0.28)' }}>&middot;</span>
               </>
             )}
-            <span className="font-mono"><ClockValue value={clockValue} /></span>
+            <span><ClockValue value={clockValue} /></span>
           </div>
         )}
       </div>
@@ -317,7 +320,7 @@ export function TimeOutputFrame({
     ? ''
     : shouldShowClock
     ? 'Current Time'
-    : (timerState.phase === 'indicator' ? timerState.indicatorLabel : (timerState.label || display.label || 'Time Left:'));
+    : (timerState.phase === 'indicator' ? timerState.indicatorLabel : (timerState.label || display.label || 'Time Left'));
 
   const accentColor = intensity === 'critical'
     ? (display.criticalColor || '#EF4444')
@@ -328,7 +331,7 @@ export function TimeOutputFrame({
   const textColor = intensity === 'critical'
     ? (display.criticalColor || '#EF4444')
     : (display.textColor || '#FFFFFF');
-  const otherItemsFontFamily = display.fontFamily || 'Bebas Neue';
+  const otherItemsFontFamily = display.fontFamily || DEFAULT_TIMER_DISPLAY.fontFamily;
   const alignItems = display.timerAlign === 'left'
     ? 'flex-start'
     : display.timerAlign === 'right'

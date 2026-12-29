@@ -290,7 +290,7 @@ export const StageDisplayHelp = ({ darkMode }) => (
         <HelpSection
             icon={Type}
             title="Live, Next & Previous Lines"
-            description="Customize font size, color, alignment, and emphasis (bold, italic, underline, ALL CAPS) independently for each line type. Toggle Next and Previous lines separately; when either is off, its settings are disabled and the current line uses the extra space."
+            description="With Auto-fit to screen on, lyrics grow to fill the display and wrap between words; font sizes then set how large each line is next to the others. Turn it off for fixed sizes. Customize font size, color, alignment, and emphasis (bold, italic, underline, ALL CAPS) independently for each line type. Toggle Next and Previous lines separately; when either is off, its settings are disabled and the current line uses the extra space."
             darkMode={darkMode}
         />
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { createGroupingPlan } from '../shared/lyricsParsing/groupingPlan.js';
+import { stageTemplates } from '../src/utils/outputTemplates.js';
 import {
   createDefaultOutputSettings,
   createOutputSlice,
@@ -10,6 +12,9 @@ import {
 import {
   defaultStageSettings,
   getStageScaleFactor,
+  normalizeStageSettings,
+  resolveStageLyricsFit,
+  resolveStageWheelStarts,
   hasSelectedStageLyricLine,
   shouldClearStageIdleScreen,
 } from '../src/context/lyricsStore/stageSlice.js';
@@ -1133,6 +1138,96 @@ test('stage text keeps its 1080p proportions on any screen shape', () => {
   // Phones keep readable text; the lyrics fit pass shrinks it further only if it overflows.
   assert.equal(getStageScaleFactor(390, 844), 0.35);
   assert.equal(getStageScaleFactor(0, 0), 1);
+});
+
+test('stage auto-fit fills the space with the live line and shrinks the other lines first', () => {
+  // Stand-in layout: the live line needs 200 units of height at full size, the others 300.
+  const fitIn = (available) => ({ live, support }) => live * (200 + 300 * support) <= available;
+
+  // Room to spare: grow up to the cap, never past it.
+  assert.deepEqual(resolveStageLyricsFit({ fitsAt: fitIn(5000), maxLive: 2 }), { live: 2, support: 1 });
+
+  const crowded = resolveStageLyricsFit({ fitsAt: fitIn(600), maxLive: 3 });
+  assert.ok(crowded.live > 600 / 500, 'the live line ends up larger than one shared size would allow');
+  assert.ok(crowded.support < 1 && crowded.support >= 0.6, 'the other lines give way, but stay readable');
+  assert.ok(fitIn(600)(crowded), 'the result always fits');
+
+  // Fixed sizes: nothing grows, and every line shrinks together only when it must.
+  assert.deepEqual(resolveStageLyricsFit({ fitsAt: fitIn(5000), maxLive: 1, shrinkSupport: false }), { live: 1, support: 1 });
+  const fixed = resolveStageLyricsFit({ fitsAt: fitIn(250), maxLive: 1, shrinkSupport: false });
+  assert.equal(fixed.support, 1);
+  assert.ok(Math.abs(fixed.live - 0.5) < 0.01);
+});
+
+test('the stage wheel rolls lines from where they were without letting them cross', () => {
+  const edges = (row, start) => {
+    const half = (row.height * start.scale) / 2;
+    return [row.centerY + start.y - half, row.centerY + start.y + half];
+  };
+  // Line 1 was live and line 2 next; now line 2 is live and line 3 comes in underneath.
+  const rows = [
+    { index: 1, anchorX: 0, centerY: 20, width: 600, height: 40, fontSize: 36 },
+    { index: 2, anchorX: 0, centerY: 240, width: 900, height: 360, fontSize: 108 },
+    { index: 3, anchorX: 30, centerY: 480, width: 300, height: 70, fontSize: 60 },
+  ];
+  const previous = new Map([
+    [1, { anchorX: 0, centerY: 200, fontSize: 108 }],
+    [2, { anchorX: 30, centerY: 430, fontSize: 54 }],
+  ]);
+  const starts = resolveStageWheelStarts({ rows, previous, direction: 1, travel: 50, maxWidth: 1200 });
+
+  assert.deepEqual(starts[1], { x: 30, y: 190, scale: 0.5, entering: false });
+  // A shrinking line that no longer wraps starts at the widest size the screen holds.
+  assert.equal(starts[0].scale, 2);
+  assert.equal(starts[0].y, 180);
+  assert.equal(starts[2].entering, true);
+  assert.ok(edges(rows[2], starts[2])[0] >= edges(rows[1], starts[1])[1], 'the new line starts clear of the one above');
+
+  // Going back, the new line comes in from above the same way.
+  const back = resolveStageWheelStarts({
+    rows: rows.slice(0, 2), previous: new Map([[2, { anchorX: 0, centerY: 100, fontSize: 108 }]]), direction: -1, travel: 50, maxWidth: 1200,
+  });
+  assert.ok(edges(rows[0], back[0])[1] <= edges(rows[1], back[1])[0]);
+
+  // Jumping to another part of the song shares no lines, so everything comes in together.
+  const jump = resolveStageWheelStarts({ rows, previous: new Map(), direction: -1, travel: 50, maxWidth: 1200 });
+  assert.deepEqual(jump.map(({ y, scale }) => [y, scale]), [[-50, 1], [-50, 1], [-50, 1]]);
+});
+
+test('compact stage controls edit settings the stage display reads', async () => {
+  const source = await readFile(new URL('../src/components/OutputSettingsPanel.jsx', import.meta.url), 'utf8');
+  const stagePanel = source.slice(source.indexOf("if (outputKey === 'stage')"), source.indexOf('<StageSettingsPanel'));
+  const keys = [...stagePanel.matchAll(/updateStage\('(\w+)'/g)].map((match) => match[1]);
+  assert.ok(keys.length > 0);
+  for (const key of keys) assert.ok(Object.hasOwn(defaultStageSettings, key), `${key} is a stage setting`);
+});
+
+test('stage auto-fit is the default, and only untouched older settings move to it', () => {
+  assert.equal(defaultStageSettings.autoFit, true);
+  assert.deepEqual(normalizeStageSettings(undefined), defaultStageSettings);
+
+  const untouched = {
+    fontStyle: 'Bebas Neue', backgroundColor: '#000000', backgroundPaint: { type: 'solid', color: '#000000' },
+    liveFontSize: 120, nextFontSize: 72, nextColor: '#808080', prevFontSize: 28, prevColor: '#404040',
+    currentSongSize: 24, upcomingSongSize: 18, bottomBarSize: 20, showTime: false, upcomingSongMode: 'custom',
+  };
+  const upgraded = normalizeStageSettings(untouched);
+  assert.equal(upgraded.autoFit, true);
+  assert.equal(upgraded.fontStyle, defaultStageSettings.fontStyle);
+  assert.equal(upgraded.showTime, false, 'choices that are not styling are kept');
+  assert.equal(upgraded.upcomingSongMode, 'custom');
+
+  const customised = { ...untouched, liveColor: '#FFFF00' };
+  assert.deepEqual(normalizeStageSettings(customised), { ...customised, autoFit: false });
+  // Once saved with the setting, going back to the old look is the operator's choice.
+  assert.deepEqual(normalizeStageSettings({ ...untouched, autoFit: false }), { ...untouched, autoFit: false });
+});
+
+test('every stage template auto-fits and shows the background it names', () => {
+  for (const { id, settings } of stageTemplates) {
+    assert.equal(settings.autoFit, true, id);
+    assert.deepEqual(settings.backgroundPaint, { type: 'solid', color: settings.backgroundColor }, id);
+  }
 });
 
 test('last output disconnect broadcasts zero active instances', () => {

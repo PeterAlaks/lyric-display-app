@@ -18,7 +18,7 @@ import {
 } from './lyricsStore/outputSlice.js';
 import { createPreferencesSlice } from './lyricsStore/preferencesSlice.js';
 import { createSetlistSlice } from './lyricsStore/setlistSlice.js';
-import { createStageSlice } from './lyricsStore/stageSlice.js';
+import { createStageSlice, normalizeStageSettings } from './lyricsStore/stageSlice.js';
 import { createTimerSlice } from './lyricsStore/timerSlice.js';
 import {
   createCoalescedPersistStorage,
@@ -265,6 +265,7 @@ const useLyricsStore = create(
         if (state) {
           rehydrateOutputState(state);
           state.previewSettings = normalizePreviewSettings(state.previewSettings);
+          state.stageSettings = normalizeStageSettings(state.stageSettings);
           state.timerDisplaySettings = normalizeTimerDisplaySettings(state.timerDisplaySettings);
           state.timerControlSettings = normalizeTimerControlSettings(state.timerControlSettings);
         }

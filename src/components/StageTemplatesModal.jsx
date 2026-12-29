@@ -25,15 +25,15 @@ const getAlignment = (alignment) => {
 };
 
 const StageTemplatePreview = ({ settings = {}, expanded = false }) => {
-  const liveSize = expanded
-    ? clamp((settings.liveFontSize || 72) / 3, 22, 38)
-    : clamp((settings.liveFontSize || 72) / 6, 10, 15);
-  const nextSize = expanded
-    ? clamp((settings.nextFontSize || 48) / 3, 15, 24)
-    : clamp((settings.nextFontSize || 48) / 6, 8, 11);
-  const prevSize = expanded
-    ? clamp((settings.prevFontSize || 32) / 3, 12, 18)
-    : clamp((settings.prevFontSize || 32) / 6, 7, 10);
+  // Auto-fit sizes are relative, so show the live line filling the card and the others beside it.
+  const autoFitLiveSize = settings.showPrevLine === false ? (expanded ? 62 : 22) : (expanded ? 54 : 19);
+  const lineSize = (size, fallback, [expandedMin, expandedMax], [min, max]) => {
+    if (settings.autoFit) return Math.max(expanded ? 14 : 7, autoFitLiveSize * ((size || fallback) / (settings.liveFontSize || 72)));
+    return expanded ? clamp((size || fallback) / 3, expandedMin, expandedMax) : clamp((size || fallback) / 6, min, max);
+  };
+  const liveSize = lineSize(settings.liveFontSize, 72, [22, 38], [10, 15]);
+  const nextSize = lineSize(settings.nextFontSize, 48, [15, 24], [8, 11]);
+  const prevSize = lineSize(settings.prevFontSize, 32, [12, 18], [7, 10]);
 
   const textStyle = (role) => {
     const prefix = role === 'live' ? 'live' : role === 'next' ? 'next' : 'prev';
@@ -66,11 +66,11 @@ const StageTemplatePreview = ({ settings = {}, expanded = false }) => {
         {settings.showPrevLine !== false && <div style={textStyle('prev')}>Previous lyric line</div>}
         <div style={textStyle('live')}>Current lyric line</div>
         {settings.showNextLine !== false && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5" style={{ justifyContent: getAlignment(settings.nextAlign) }}>
             {settings.showNextArrow !== false && (
               <span style={{ color: settings.nextArrowColor || '#FFA500', fontSize: nextSize }}>›</span>
             )}
-            <div className="min-w-0 flex-1" style={textStyle('next')}>Next lyric line</div>
+            <div className={`min-w-0 ${getAlignment(settings.nextAlign) === 'left' ? 'flex-1' : ''}`} style={textStyle('next')}>Next lyric line</div>
           </div>
         )}
       </div>
@@ -267,7 +267,7 @@ const StageTemplatesModal = ({ darkMode, onApplyTemplate, onClose }) => {
             >
               <span className="truncate font-medium">{settings.fontStyle || 'Default font'}</span>
               <span aria-hidden="true">·</span>
-              <span className="shrink-0">Live {settings.liveFontSize || 72}px</span>
+              <span className="shrink-0">{settings.autoFit ? 'Auto-fit' : `Live ${settings.liveFontSize || 72}px`}</span>
             </div>
           </div>
         </button>
@@ -500,9 +500,13 @@ const StageTemplatesModal = ({ darkMode, onApplyTemplate, onClose }) => {
             <div className={`mt-2 flex items-center gap-2 text-xs font-medium ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
               <span>{expandedTemplate.settings.fontStyle || 'Default font'}</span>
               <span aria-hidden="true">·</span>
-              <span>Live {expandedTemplate.settings.liveFontSize || 72}px</span>
-              <span aria-hidden="true">·</span>
-              <span>Next {expandedTemplate.settings.nextFontSize || 48}px</span>
+              {expandedTemplate.settings.autoFit ? <span>Auto-fits the screen</span> : (
+                <>
+                  <span>Live {expandedTemplate.settings.liveFontSize || 72}px</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Next {expandedTemplate.settings.nextFontSize || 48}px</span>
+                </>
+              )}
             </div>
           </div>
         </article>

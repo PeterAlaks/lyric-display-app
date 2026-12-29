@@ -314,6 +314,33 @@ test('timer display scale normalization preserves defaults, migrations, and cust
   assert.equal(state.display.globalClockScale, 0.1);
 });
 
+test('the timer look upgrades only where the old default was never changed', () => {
+  const fresh = normalizeTimerDisplaySettings({});
+  assert.notEqual(fresh.timerFontFamily, 'Bebas Neue');
+  assert.notEqual(fresh.accentColor, fresh.warningColor);
+
+  const oldDefault = {
+    fontFamily: 'Bebas Neue', timerFontFamily: 'Bebas Neue', textColor: '#FFFFFF', accentColor: '#FFA500',
+    warningColor: '#F59E0B', criticalColor: '#EF4444', backgroundColor: '#000000', timerBold: true,
+    otherItemsScale: 0.1, globalClockScale: 0.1,
+  };
+  // Using "Flash display" stamps the settings without restyling anything.
+  const flashed = normalizeTimerDisplaySettings({ ...oldDefault, displayUpdatedAt: 1_000_000, clockHour12: true });
+  assert.equal(flashed.timerFontFamily, fresh.timerFontFamily);
+  assert.equal(flashed.accentColor, fresh.accentColor);
+  assert.equal(flashed.clockHour12, true);
+  assert.equal(flashed.displayUpdatedAt, 1_000_000);
+
+  const customised = normalizeTimerDisplaySettings({ ...oldDefault, textColor: '#00FF00' });
+  assert.equal(customised.timerFontFamily, 'Bebas Neue');
+  assert.equal(customised.accentColor, '#FFA500');
+
+  // Choosing the old look again afterwards sticks.
+  const chosen = normalizeTimerDisplaySettings({ ...fresh, ...oldDefault });
+  assert.equal(chosen.timerFontFamily, 'Bebas Neue');
+  assert.deepEqual(normalizeTimerDisplaySettings(chosen), chosen);
+});
+
 test('timer display sync ignores equal timestamped settings', () => {
   const store = createTimerStoreHarness();
   const firstSettings = normalizeTimerDisplaySettings({

@@ -285,7 +285,7 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
           onColorChange={(val) => update(section.colorKey, val)}
           minSize={24}
           maxSize={200}
-          tooltip={section.tooltip}
+          tooltip={settings.autoFit ? `${section.tooltip}. With auto-fit on, the size is relative to the other lines` : section.tooltip}
           disabled={sectionDisabled}
         />
 
@@ -409,7 +409,8 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
       customLayout: true,
       actions: [],
       onApplyTemplate: (template) => {
-        applySettings(template.settings);
+        // Templates saved before auto-fit existed were designed with fixed sizes.
+        applySettings({ autoFit: false, ...template.settings });
         showToast({
           title: 'Template Applied',
           message: `${template.title} template has been applied successfully`,
@@ -492,6 +493,20 @@ const StageSettingsPanel = ({ settings, applySettings, update, darkMode, showMod
               darkMode={darkMode}
               triggerClassName={cn('w-full rounded-lg', outputTextClass)}
               containerClassName="relative w-full"
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Auto-fit to screen"
+            tooltip="Lyrics grow to fill the screen, wrapping between words. The line sizes below then set how large each line is next to the others."
+            darkMode={darkMode}
+          >
+            <Switch
+              checked={Boolean(settings.autoFit)}
+              onCheckedChange={(checked) => update('autoFit', checked)}
+              aria-label="Toggle auto-fit to screen"
+              size="small"
+              variant="control"
             />
           </SettingRow>
 

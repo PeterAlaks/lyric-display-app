@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   assignScheduleItemDuration,
+  compareSourceSchedule,
   buildScheduleTimeline,
   decodeScheduleLink,
   describeScheduleSourceCheck,
@@ -446,6 +447,25 @@ test('schedule content keys change with the running order, not with automation s
   assert.equal(scheduleContentKey(base), scheduleContentKey({ ...base, autoStartNext: false, updatedAt: 'later' }));
   assert.notEqual(scheduleContentKey(base), scheduleContentKey({ ...base, items: base.items.slice(0, 1) }));
   assert.notEqual(scheduleContentKey(base), scheduleContentKey({ ...base, eventStartTime: '09:00' }));
+});
+
+test('local edits to a loaded schedule do not make an unchanged source look updated', () => {
+  const source = normalizeScheduleDocument(linkedSchedule);
+  const receivedKey = scheduleContentKey(source);
+  const manualItem = source.items.find((item) => !item.timed);
+  const edited = { ...source, items: assignScheduleItemDuration(source.items, manualItem.id, 10 * 60_000) };
+
+  assert.equal(compareSourceSchedule(source, source, receivedKey), 'loaded');
+  assert.equal(compareSourceSchedule(source, edited, receivedKey), 'edited');
+  assert.equal(compareSourceSchedule(source, { ...edited, title: 'Renamed here' }, receivedKey), 'edited');
+
+  // The source itself changing is still an update, with or without local edits.
+  const republished = { ...source, eventStartTime: '09:00' };
+  assert.equal(compareSourceSchedule(republished, source, receivedKey), 'changed');
+  assert.equal(compareSourceSchedule(republished, edited, receivedKey), 'changed');
+  // Nothing received yet: only the loaded content can be compared.
+  assert.equal(compareSourceSchedule(source, source, ''), 'loaded');
+  assert.equal(compareSourceSchedule(source, { title: 'Made here', items: [] }, ''), 'changed');
 });
 
 test('schedule sources must be https, or http on this computer', () => {
