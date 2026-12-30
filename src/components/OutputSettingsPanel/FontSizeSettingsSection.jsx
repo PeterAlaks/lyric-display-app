@@ -5,6 +5,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { DisclosureSetting, SettingRow, outputFieldClass, outputMenuClass, outputTextClass, outputToggleButtonClass } from '../OutputSettingsShared';
 import { sanitizeIntegerInput } from '../../utils/numberInput';
+import { t } from '../../lib/i18n';
 
 // What the outputs are drawing while max lines shrinks a lyric, from their presence reports.
 // The font size field keeps showing (and editing) the preferred size; this is read-only.
@@ -27,10 +28,10 @@ const getFitReadout = (settings) => {
   const smallest = Math.min(...fittedSizes);
   const largest = Math.max(...fittedSizes);
   const label = smallest === largest ? `${smallest}` : `${smallest}–${largest}`;
-  const header = `Current line shrunk to fit ${settings.maxLines ?? 3} lines (preferred ${preferredSize}px)`;
+  const headline = `Current line shrunk to fit ${settings.maxLines ?? 3} lines (preferred ${preferredSize}px)`;
 
   if (instances.length === 1) {
-    return { label, tooltip: `${header}: ${smallest}px` };
+    return { label, tooltip: `${headline}: ${smallest}px` };
   }
 
   const displayLines = instances.map((instance, index) => {
@@ -38,9 +39,9 @@ const getFitReadout = (settings) => {
       ? ` (${instance.viewportWidth}x${instance.viewportHeight})`
       : '';
     const size = isFitting(instance) ? instance.adjustedFontSize : preferredSize;
-    return `Display ${index + 1}${viewport}: ${size}px`;
+    return t('Display {0}{1}: {2}px', [index + 1, viewport, size]);
   });
-  return { label, tooltip: [header, ...displayLines].join('\n') };
+  return { label, tooltip: [headline, ...displayLines].join('\n') };
 };
 
 const FontSizeSettingsSection = ({

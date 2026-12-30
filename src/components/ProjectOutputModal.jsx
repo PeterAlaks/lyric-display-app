@@ -12,6 +12,7 @@ import {
   PROJECTION_STATE_CHANGED_MESSAGE,
   PROJECTION_SYNC_CHANNEL,
 } from '../../shared/outputRegistry.js';
+import { t } from '../lib/i18n';
 
 const DESKTOP_TARGET = 'desktop';
 
@@ -35,7 +36,7 @@ const toDisplayId = (value) => {
 
 const displayLabel = (display, fallbackIndex = 0) => {
   if (!display) return `Display ${fallbackIndex + 1}`;
-  const baseName = display.name || display.label || `Display ${fallbackIndex + 1}`;
+  const baseName = display.name || display.label || t('Display {0}', [fallbackIndex + 1]);
   const width = display?.bounds?.width;
   const height = display?.bounds?.height;
   if (width && height) return `${baseName} (${width}×${height})`;
@@ -360,7 +361,7 @@ const ProjectOutputModal = ({
     const base = [{
       value: DESKTOP_TARGET,
       label: 'This Monitor',
-      name: 'This monitor',
+      name: t('This monitor'),
       detail: primaryResolution ? `${primaryResolution} · Esc to exit` : 'Fullscreen · Esc to exit',
       aspectRatio: displayAspectRatio(primaryDisplay),
     }];
@@ -369,7 +370,7 @@ const ProjectOutputModal = ({
       base.push({
         value: String(display.id),
         label: displayLabel(display, i),
-        name: display.name || display.label || `Display ${i + 1}`,
+        name: display.name || display.label || t('Display {0}', [i + 1]),
         detail: resolution ? `${resolution} · External` : 'External display',
         aspectRatio: displayAspectRatio(display),
       });
@@ -408,7 +409,7 @@ const ProjectOutputModal = ({
   const projectActionLabel = React.useMemo(() => {
     if (isProjecting) return 'Starting…';
     const ol = formatOutputLabel(selectedOutput);
-    const tl = selectedTargetInfo?.name || 'this screen';
+    const tl = selectedTargetInfo?.name || t('this screen');
     if (targetOccupant) return isLiveElsewhere ? `Also replace with ${ol}` : `Replace with ${ol}`;
     if (isLiveElsewhere) return `Also show on ${tl}`;
     return `Project to ${tl}`;
@@ -584,7 +585,7 @@ const ProjectOutputModal = ({
 
           <SettingsGroup
             title="Live now"
-            meta={activeProjections.length > 0 ? `${activeProjections.length} projecting` : null}
+            meta={activeProjections.length > 0 ? t('{0} projecting', [activeProjections.length]) : null}
             darkMode={d}
           >
             {activeProjections.length === 0 ? (

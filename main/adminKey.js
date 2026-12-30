@@ -56,7 +56,7 @@ function describePath(filePath) {
   try {
     const stats = fs.statSync(filePath);
     const mode = (stats.mode & 0o777).toString(8).padStart(3, '0');
-    const sizeInfo = typeof stats.size === 'number' ? `, size ${stats.size} bytes` : '';
+    const sizeInfo = typeof stats.size === 'number' ? `, size ${stats.size} bytes` : ''; // i18n-ignore
     return `${filePath} (mode ${mode}${sizeInfo})`;
   } catch (error) {
     return `${filePath} (stat failed: ${error.message})`;

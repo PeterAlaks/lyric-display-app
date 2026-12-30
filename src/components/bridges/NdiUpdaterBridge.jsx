@@ -3,6 +3,7 @@ import useToast from '@/hooks/useToast';
 import useModal from '@/hooks/useModal';
 import useNdiStore from '../../context/NdiStore';
 import { convertMarkdownToHTML, trimReleaseNotes, formatReleaseNotes } from '../../utils/markdownParser';
+import { getFormattingLocale } from '../../lib/i18n';
 
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const normalizeVersionText = (value = '') => String(value).trim().toLowerCase().replace(/^v/, '');
@@ -61,7 +62,7 @@ export default function NdiUpdaterBridge() {
       if (releaseDate) {
         try {
           const date = new Date(releaseDate);
-          const formattedDate = date.toLocaleDateString(undefined, {
+          const formattedDate = date.toLocaleDateString(getFormattingLocale(), {
             year: 'numeric', month: 'long', day: 'numeric'
           });
           descriptionParts.push(`Released: ${formattedDate}`);

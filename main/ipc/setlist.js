@@ -1,4 +1,5 @@
-import { ipcMain, dialog } from 'electron';
+import { ipcMain } from 'electron';
+import { nativeDialog } from '../modalBridge.js';
 import { exportSetlistToPDF, exportSetlistToTXT } from '../setlistExport.js';
 import {
   getLyricOpenDialogFilters,
@@ -36,7 +37,7 @@ export function registerSetlistHandlers({ getMainWindow }) {
       }
 
       const safeDefaultName = sanitizeSetlistDefaultName(defaultName);
-      const result = await dialog.showSaveDialog(win || undefined, {
+      const result = await nativeDialog.showSaveDialog(win || undefined, {
         title: 'Save Setlist',
         defaultPath: path.join(defaultPath, safeDefaultName),
         filters: [
@@ -76,7 +77,7 @@ export function registerSetlistHandlers({ getMainWindow }) {
       const separator = platform === 'win32' ? '\\' : '/';
       const defaultPath = `${userHome}${separator}Documents${separator}LyricDisplay${separator}Setlists`;
 
-      const result = await dialog.showOpenDialog(win || undefined, {
+      const result = await nativeDialog.showOpenDialog(win || undefined, {
         title: 'Load Setlist',
         defaultPath: defaultPath,
         filters: [
@@ -132,7 +133,7 @@ export function registerSetlistHandlers({ getMainWindow }) {
   ipcMain.handle('setlist:browse-files', async () => {
     try {
       const win = getMainWindow?.();
-      const result = await dialog.showOpenDialog(win || undefined, {
+      const result = await nativeDialog.showOpenDialog(win || undefined, {
         title: 'Add Files to Setlist',
         filters: getLyricOpenDialogFilters(),
         properties: ['openFile', 'multiSelections']
@@ -192,7 +193,7 @@ export function registerSetlistHandlers({ getMainWindow }) {
       const filterName = format === 'pdf' ? 'PDF Document' : 'Text File';
       const defaultFileName = `${title}.${extension}`;
 
-      const result = await dialog.showSaveDialog(win || undefined, {
+      const result = await nativeDialog.showSaveDialog(win || undefined, {
         title: `Export Setlist as ${format.toUpperCase()}`,
         defaultPath: path.join(defaultPath, defaultFileName),
         filters: [

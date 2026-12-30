@@ -23,6 +23,7 @@ import {
   getTransitionVariants,
   normalizeTransitionDuration,
 } from '../../shared/transitionSettings.js';
+import { t } from '../lib/i18n';
 
 const PERIOD_STYLE = {
   fontSize: '0.38em',
@@ -312,7 +313,7 @@ export function TimeOutputFrame({
     && !showPausedGlobalClock
     && !showManualItemGlobalTime;
 
-  const value = isWaitingForTime ? 'Waiting for time...' : (isFullScreenClock ? clockParts.time : displayValue);
+  const value = isWaitingForTime ? t('Waiting for time...') : (isFullScreenClock ? clockParts.time : displayValue);
   const displayModeKey = isWaitingForTime ? 'waiting' : (isFullScreenClock ? 'global-clock' : 'timer');
   const stateTransitionVariants = getTransitionVariants(display.stateTransitionAnimation);
   const stateTransitionDuration = normalizeTransitionDuration(display.stateTransitionDuration, 300) / 1000;

@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain, dialog } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
+import { nativeDialog } from '../modalBridge.js';
 import { readFile, stat } from 'fs/promises';
 import path from 'path';
 import { parseLyricImportContent } from '../../shared/documentTextExtraction.js';
@@ -54,7 +55,7 @@ export function registerFileHandlers({ getMainWindow }) {
     const win = senderWindow && !senderWindow.isDestroyed()
       ? senderWindow
       : getMainWindow?.();
-    const result = await dialog.showSaveDialog(win || undefined, options);
+    const result = await nativeDialog.showSaveDialog(win || undefined, options);
     if (!result.canceled && result.filePath) {
       grantLyricWritePath(result.filePath);
     }
@@ -125,7 +126,7 @@ export function registerFileHandlers({ getMainWindow }) {
         defaultPath = await getLastOpenedDirectory();
       }
 
-      const result = await dialog.showOpenDialog(win || undefined, {
+      const result = await nativeDialog.showOpenDialog(win || undefined, {
         properties: ['openFile'],
         filters: getLyricOpenDialogFilters(),
         defaultPath: defaultPath || undefined
@@ -145,7 +146,7 @@ export function registerFileHandlers({ getMainWindow }) {
   ipcMain.handle('lyric-video:select-audio', async () => {
     try {
       const win = getMainWindow?.();
-      const result = await dialog.showOpenDialog(win || undefined, {
+      const result = await nativeDialog.showOpenDialog(win || undefined, {
         properties: ['openFile'],
         filters: [
           { name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'aac'] },

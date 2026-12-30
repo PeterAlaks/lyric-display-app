@@ -1,4 +1,5 @@
-import { BrowserWindow, app, dialog, ipcMain, nativeImage } from 'electron';
+import { BrowserWindow, app, ipcMain, nativeImage } from 'electron';
+import { nativeDialog } from '../modalBridge.js';
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises';
@@ -839,7 +840,7 @@ export function registerLyricVideoExportHandlers() {
 
   ipcMain.handle('lyric-video:select-ffmpeg', async (event) => {
     const win = event.sender ? BrowserWindow.fromWebContents(event.sender) : null;
-    const result = await dialog.showOpenDialog(win || undefined, {
+    const result = await nativeDialog.showOpenDialog(win || undefined, {
       title: 'Choose FFmpeg Executable, Folder, or Zip',
       properties: ['openFile', 'openDirectory'],
       filters: process.platform === 'win32'
@@ -958,7 +959,7 @@ export function registerLyricVideoExportHandlers() {
     }
 
     const win = event.sender ? BrowserWindow.fromWebContents(event.sender) : null;
-    const saveResult = await dialog.showSaveDialog(win || undefined, {
+    const saveResult = await nativeDialog.showSaveDialog(win || undefined, {
       title: 'Export Lyric Video',
       defaultPath: ensureMp4FileName(sanitizeFileNamePart(normalized.title, 'lyric-video')),
       filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],

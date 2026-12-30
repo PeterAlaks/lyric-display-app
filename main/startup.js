@@ -1,4 +1,5 @@
-import { BrowserWindow, nativeTheme, dialog, app } from 'electron';
+import { BrowserWindow, nativeTheme, app } from 'electron';
+import { nativeDialog } from './modalBridge.js';
 import { registerLyricVideoMediaProtocol } from './lyricVideoMediaProtocol.js';
 import { prewarmCredentials } from './providerCredentials.js';
 import { isDev } from './paths.js';
@@ -9,6 +10,7 @@ import { getAdminKeyWithRetry } from './adminKey.js';
 import { initDisplayManager } from './displayManager.js';
 import { performStartupDisplayCheck } from './displayDetection.js';
 import { processPendingFile } from './fileHandler.js';
+import { t } from '../shared/i18n.js';
 import { updateLoadingStatus, closeLoadingWindow } from './loadingWindow.js';
 import { preloadSystemFonts } from './systemFonts.js';
 import { getSavedDarkMode } from './themePreferences.js';
@@ -32,7 +34,7 @@ export async function handleMissingAdminKey() {
   console.error('[Startup] Admin key unavailable after retries; keeping renderer hidden.');
 
   try {
-    dialog.showErrorBox('Admin Key Required', `${message}\n\nRestore the secure secrets store and restart the application.`);
+    nativeDialog.showErrorBox('Admin Key Required', `${message}\n\nRestore the secure secrets store and restart the application.`);
   } catch (error) {
     console.error('[Startup] Failed to present admin key error dialog:', error);
   }
@@ -123,7 +125,7 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
     );
 
     if (!app.isPackaged) {
-      dialog.showErrorBox(
+      nativeDialog.showErrorBox(
         'Server Port Unavailable',
         `LyricDisplay could not start because port ${occupiedPort} is already in use. Close the application or service using that port, then restart LyricDisplay.`,
       );
@@ -136,7 +138,7 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
       excludedPorts: [occupiedPort],
     });
     if (!recovery.success) {
-      dialog.showErrorBox(
+      nativeDialog.showErrorBox(
         'Server Port Unavailable',
         `LyricDisplay could not start because port ${occupiedPort} is already in use, and an available recovery port could not be found. Close the conflicting application or service, then restart LyricDisplay.`,
       );
@@ -145,7 +147,7 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
     }
 
     const recoveryPort = recovery.port;
-    const choice = await dialog.showMessageBox({
+    const choice = await nativeDialog.showMessageBox({
       type: 'warning',
       title: 'Configured Port Unavailable',
       message: `Port ${occupiedPort} is already in use.`,
@@ -159,7 +161,7 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
     if (choice.response === 1) {
       const saveResult = userPreferences.setPreference('advanced.serverPort', recoveryPort);
       if (!saveResult.success) {
-        dialog.showErrorBox(
+        nativeDialog.showErrorBox(
           'Port Recovery Failed',
           saveResult.error || `LyricDisplay could not save recovery port ${recoveryPort}.`,
         );
@@ -174,7 +176,7 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
 
   if (headless) {
     try {
-      dialog.showErrorBox(
+      nativeDialog.showErrorBox(
         'Startup Error',
         'LyricDisplay could not start its backend service in headless mode. Check the application logs and restart LyricDisplay.'
       );
@@ -196,12 +198,12 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
     ],
   }, {
     fallback: () => {
-      dialog.showErrorBox('Startup Error', 'There was an issue starting the backend server. Some features may not work properly.');
+      nativeDialog.showErrorBox('Startup Error', 'There was an issue starting the backend server. Some features may not work properly.');
       return { response: 0 };
     },
     timeout: 12000,
   }).catch(() => {
-    dialog.showErrorBox('Startup Error', 'There was an issue starting the backend server. Some features may not work properly.');
+    nativeDialog.showErrorBox('Startup Error', 'There was an issue starting the backend server. Some features may not work properly.');
   });
 
   return mainWindow;
@@ -223,7 +225,7 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
       console.warn('[Startup] Song library could not be loaded:', error?.message || error);
     });
   try {
-    updateLoadingStatus('Starting backend server');
+    updateLoadingStatus(t('Starting backend server'));
     await startBackend({
       allowLocalObsDockAuth: headless,
       parsingConfig: userPreferences.getParsingConfig(),
@@ -232,7 +234,7 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
     console.log('[Startup] Backend started successfully');
     await new Promise(resolve => setTimeout(resolve, 1000));
 
-    updateLoadingStatus('Loading security credentials');
+    updateLoadingStatus(t('Loading security credentials'));
     const adminKey = await getAdminKeyWithRetry();
     if (!adminKey) {
       closeLoadingWindow();
@@ -241,17 +243,17 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
     }
     console.log('[Startup] Admin key loaded and cached');
 
-    updateLoadingStatus('Loading lyrics providers');
+    updateLoadingStatus(t('Loading lyrics providers'));
     prewarmResources();
     await new Promise(resolve => setTimeout(resolve, 800));
 
-    updateLoadingStatus('Preparing control panel');
+    updateLoadingStatus(t('Preparing control panel'));
 
     const savedDarkMode = getSavedDarkMode();
     // Fresh installs start in dark mode; a saved choice is always respected.
     nativeTheme.themeSource = savedDarkMode === false ? 'light' : 'dark';
 
-    updateLoadingStatus('Initializing NDI manager');
+    updateLoadingStatus(t('Initializing NDI manager'));
     registerNdiIpcHandlers();
     registerExternalControlIPC();
 
@@ -267,14 +269,14 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
 
     setupMainWindowCloseHandler(mainWindow);
 
-    updateLoadingStatus('Detecting displays');
+    updateLoadingStatus(t('Detecting displays'));
     initDisplayManager(handleDisplayChange);
     await new Promise(resolve => setTimeout(resolve, 600));
 
     setupNativeTheme(mainWindow, menuAPI);
 
     // Initialize external control (MIDI/OSC)
-    updateLoadingStatus('Initializing external control');
+    updateLoadingStatus(t('Initializing external control'));
     initializeExternalControl({ getMainWindow: () => mainWindow }).catch(err => {
       console.warn('[Startup] External control initialization warning:', err.message);
     });
@@ -284,13 +286,13 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
     initializeNdiManager();
     await new Promise(resolve => setTimeout(resolve, 200));
 
-    updateLoadingStatus('Loading song library');
+    updateLoadingStatus(t('Loading song library'));
     await Promise.race([
       songLibraryReady,
       new Promise(resolve => setTimeout(resolve, SONG_LIBRARY_STARTUP_WAIT_MS)),
     ]);
 
-    updateLoadingStatus('Establishing secure session');
+    updateLoadingStatus(t('Establishing secure session'));
     await new Promise(resolve => setTimeout(resolve, 500));
 
     const rendererStartup = await rendererStartupPromise;
@@ -308,7 +310,7 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
       return null;
     }
 
-    updateLoadingStatus('Opening control panel');
+    updateLoadingStatus(t('Opening control panel'));
     try {
       if (typeof mainWindow.showInactive === 'function') {
         mainWindow.showInactive();

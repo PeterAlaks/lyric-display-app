@@ -21,6 +21,7 @@ import {
   stripLyricImportExtension,
 } from '../../shared/lyricImportRegistry.js';
 import { openFileNavigator } from '../utils/fileNavigatorEvents';
+import { getFormattingLocale } from '../lib/i18n';
 
 const SETLIST_DROP_ANIMATION = {
   duration: 180,
@@ -92,7 +93,7 @@ const SetlistModal = () => {
 
   const formatDate = (timestamp) => {
     const date = new Date(timestamp);
-    return date.toLocaleDateString('en-US', {
+    return date.toLocaleDateString(getFormattingLocale() || 'en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -692,7 +693,7 @@ const SetlistModal = () => {
                 <Button
                   onClick={() => {
                     const now = new Date();
-                    const dateStr = now.toLocaleDateString('en-US', {
+                    const dateStr = now.toLocaleDateString(getFormattingLocale() || 'en-US', {
                       month: 'short',
                       day: 'numeric',
                       year: 'numeric'

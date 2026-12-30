@@ -13,7 +13,10 @@ const SectionTagPhrasesPreferencesPage = (props) => (
     description="Standalone, bracketed, numbered, and colon-suffixed versions of these phrases are recognized as section headings."
     emptyDescription="Add a phrase to recognize it as a section heading."
     emptyTitle="No recognized phrases"
-    inputAriaNoun="section tag phrase"
+    emptyValueMessage="Enter a section tag phrase."
+    duplicateValueMessage="That section tag phrase is already in the list."
+    newInputLabel="New section tag phrase"
+    editInputLabel="Edit section tag phrase"
     inputPlaceholder="Enter a section phrase"
     invalidValueMessage={`Use up to ${MAX_SECTION_TAG_PHRASE_LENGTH} letters, numbers, spaces, apostrophes, ampersands, slashes, or hyphens.`}
     maxLength={MAX_SECTION_TAG_PHRASE_LENGTH}

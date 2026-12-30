@@ -25,14 +25,13 @@ export function registerPreferencesHandlers({ syncBackendParsingConfig, syncBack
 
     const availability = await probeBackendPort(targetPort);
     if (!availability.available) {
-      const reason = availability.code === 'EADDRINUSE'
-        ? 'is already in use by another application or service'
-        : 'could not be opened on this computer';
       return {
         success: false,
         code: 'PORT_UNAVAILABLE',
         port: targetPort,
-        error: `Port ${targetPort} ${reason}. Choose a different production port.`,
+        error: availability.code === 'EADDRINUSE'
+          ? `Port ${targetPort} is already in use by another application or service. Choose a different production port.`
+          : `Port ${targetPort} could not be opened on this computer. Choose a different production port.`,
       };
     }
 

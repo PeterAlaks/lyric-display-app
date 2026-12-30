@@ -55,9 +55,10 @@ export default function LyricRow({
   const timestamp = Array.isArray(lyricsTimestamps) ? lyricsTimestamps[index] : null;
   const isLive = index === selectedLine;
   const isPreview = index === previewLine && !isLive;
-  const tallyLabel = isPreview ? 'Preview' : isLive ? (isOutputOn ? 'Live' : 'Cued') : null;
+  const isOnAir = isLive && isOutputOn;
+  const tallyLabel = isPreview ? 'Preview' : isLive ? (isOnAir ? 'Live' : 'Cued') : null;
   const isUngroupHovered = isDesktopApp && currentLine?.type === 'normal-group' && hoveredLineIndex === index;
-  const showTally = Boolean(tallyLabel) && (!isUngroupHovered || tallyLabel === 'Live');
+  const showTally = Boolean(tallyLabel) && (!isUngroupHovered || isOnAir);
   const hasTimestamp = typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0;
 
   if (typeof currentLine === 'string' && isStructureTagLine(currentLine)) {
@@ -126,7 +127,7 @@ export default function LyricRow({
         </div>
 
         {showTally && (
-          tallyLabel === 'Live' ? (
+          isOnAir ? (
             <span
               className="pointer-events-none absolute right-2.5 top-2.5 z-10 h-1.5 w-1.5 rounded-full bg-red-500"
               role="img"

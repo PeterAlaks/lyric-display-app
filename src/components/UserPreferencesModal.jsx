@@ -42,6 +42,8 @@ import NdiTelemetryPreferencesPage from './UserPreferencesModal/NdiTelemetryPref
 import SectionTagPhrasesPreferencesPage from './UserPreferencesModal/SectionTagPhrasesPreferencesPage';
 import UserPreferencesLayout from './UserPreferencesModal/UserPreferencesLayout';
 import { SettingsGroup, SettingsLinkRow, SettingsNotice, SettingsRow } from '@/components/ui/settings-group';
+import { normalizeLanguage, SUPPORTED_LANGUAGES, SYSTEM_LANGUAGE } from '../../shared/i18n.js';
+import { getLanguage } from '../lib/i18n';
 import { normalizeLineSplittingConfig } from '../../shared/lyricsParsing/preferenceOptions.js';
 import { normalizeCcliNumber } from '../../shared/lyricsParsing/songMetadata.js';
 import { DEFAULT_PASTE_LINES_PER_SLIDE, MAX_PASTE_LINES_PER_SLIDE } from '../utils/songDocumentEditing.js';
@@ -200,6 +202,24 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
       </div>
     );
   }
+
+  const findLanguage = (code) => SUPPORTED_LANGUAGES.find((language) => language.code === normalizeLanguage(code));
+  const languagePreference = preferences?.general?.language || SYSTEM_LANGUAGE;
+  const systemLanguage = findLanguage(window.electronAPI?.systemLanguage);
+  const nextLanguage = languagePreference === SYSTEM_LANGUAGE ? systemLanguage : findLanguage(languagePreference);
+
+  const restartToChangeLanguage = async () => {
+    // Saving is delayed while someone is still changing settings, so make sure this one is stored first.
+    await window.electronAPI?.preferences?.set?.('general.language', languagePreference);
+    const result = await window.electronAPI?.restartApp?.();
+    if (result?.success === false) {
+      showToast({
+        title: 'Restart Failed',
+        message: result.error || 'LyricDisplay could not restart. Your language choice is saved.',
+        variant: 'error',
+      });
+    }
+  };
 
   const inputClass = darkMode
     ? 'border-white/10 bg-white/[0.04] text-gray-100'
@@ -538,6 +558,37 @@ const UserPreferencesModal = ({ darkMode, onClose, initialCategory }) => {
             </SettingsGroup>
 
             <SettingsGroup title="Application" darkMode={darkMode}>
+              <SettingsRow
+                label="Language"
+                description={nextLanguage.code === getLanguage()
+                  ? 'Used for menus, settings, and messages. Lyrics are never translated.'
+                  : (
+                    <span className={darkMode ? 'text-amber-300' : 'text-amber-700'}>
+                      LyricDisplay will switch to {nextLanguage.name} after a restart.{' '}
+                      <button
+                        type="button"
+                        className="font-medium underline underline-offset-2 hover:no-underline"
+                        onClick={restartToChangeLanguage}
+                      >
+                        Restart now
+                      </button>
+                    </span>
+                  )}
+                darkMode={darkMode}
+              >
+                <Select value={languagePreference} onValueChange={(value) => updatePreference('general', 'language', value)}>
+                  <SelectTrigger className={`w-64 ${inputClass}`} aria-label="Language">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className={selectContentClass}>
+                    <SelectItem value={SYSTEM_LANGUAGE}>System default ({systemLanguage.name})</SelectItem>
+                    {SUPPORTED_LANGUAGES.map(({ code, name }) => (
+                      <SelectItem key={code} value={code} lang={code}>{name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingsRow>
+
               <SettingsRow
                 label="Confirm on Close"
                 description="Show confirmation when closing with unsaved changes"

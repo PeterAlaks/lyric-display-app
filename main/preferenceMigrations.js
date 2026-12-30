@@ -17,7 +17,7 @@ import {
 import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
 import { normalizeCcliNumber } from '../shared/lyricsParsing/songMetadata.js';
 
-export const CURRENT_PREFERENCES_SCHEMA_VERSION = 12;
+export const CURRENT_PREFERENCES_SCHEMA_VERSION = 13;
 
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 
@@ -225,6 +225,19 @@ export function migratePreferences(input) {
         ],
       },
       _schemaVersion: 12,
+    };
+  }
+
+  if (sourceVersion < 13) {
+    const general = isPlainObject(migrated.general) ? migrated.general : {};
+    migrated = {
+      ...migrated,
+      general: {
+        ...general,
+        // An update must not change the language of an app someone already knows. New installs follow the system.
+        language: sourceVersion === 0 ? 'system' : 'en',
+      },
+      _schemaVersion: 13,
     };
   }
 

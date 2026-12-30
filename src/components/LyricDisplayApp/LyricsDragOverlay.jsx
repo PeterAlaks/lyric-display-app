@@ -32,8 +32,8 @@ export default function LyricsDragOverlay({
         <p className={`text-sm ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
           {dragFileCount === 1
             ? 'This file will be loaded into the app'
-            : hasLyrics
-              ? `These files will be added to your ${setlistFileCount > 0 ? 'current' : ''} setlist`
+            : hasLyrics && setlistFileCount > 0
+              ? 'These files will be added to your current setlist'
               : 'These files will be added to your setlist'}
         </p>
       </div>

@@ -67,14 +67,14 @@ export function getFolderSelectionNotice(selection) {
       variant: 'success',
     };
   }
-  const firstReason = skipped[0]?.reason || 'One or more folders could not be indexed.';
+  const reason = skipped[0]?.reason || 'One or more folders could not be indexed.';
   return {
     title: addedCount > 0
       ? `${addedCount} indexed, ${skipped.length} skipped`
       : 'No folders were added',
     message: skipped.length === 1
-      ? firstReason
-      : `${firstReason} ${skipped.length - 1} other ${skipped.length - 1 === 1 ? 'folder was' : 'folders were'} skipped.`,
+      ? reason
+      : `${reason} ${skipped.length - 1} other ${skipped.length - 1 === 1 ? 'folder was' : 'folders were'} skipped.`,
     variant: 'warning',
   };
 }

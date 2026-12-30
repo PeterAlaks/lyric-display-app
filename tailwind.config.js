@@ -7,8 +7,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Space Grotesk"', 'sans-serif'],
-        grotesk: ['"Space Grotesk"', 'sans-serif'],
+        sans: ['"Space Grotesk"', 'var(--font-script)', 'sans-serif'],
+        grotesk: ['"Space Grotesk"', 'var(--font-script)', 'sans-serif'],
       },
       borderRadius: {
         lg: 'var(--radius)',

@@ -19,14 +19,15 @@ import {
   resolveScheduleTime,
 } from '../../shared/scheduleUtils.js';
 import { formatDuration } from '../utils/timerUtils.js';
+import { getFormattingLocale } from '../lib/i18n';
 
-const formatClock = (timestamp) => new Intl.DateTimeFormat(undefined, {
+const formatClock = (timestamp) => new Intl.DateTimeFormat(getFormattingLocale(), {
   weekday: 'short',
   hour: 'numeric',
   minute: '2-digit',
 }).format(new Date(timestamp));
 
-const formatDateTime = (timestamp) => new Intl.DateTimeFormat(undefined, {
+const formatDateTime = (timestamp) => new Intl.DateTimeFormat(getFormattingLocale(), {
   dateStyle: 'medium',
   timeStyle: 'short',
 }).format(new Date(timestamp));

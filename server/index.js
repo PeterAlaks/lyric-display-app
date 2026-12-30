@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
@@ -34,6 +35,7 @@ import { emitControllerEvent, setCcliLicenseNumber } from './realtime/broadcast.
 import { notifyOutputPresenceChange } from './realtime/state.js';
 import { REALTIME_EVENTS } from '../shared/apiContractRegistry.js';
 import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
+import { DEFAULT_LANGUAGE, LANGUAGE_ENV, localizeIndexHtml, normalizeLanguage } from '../shared/i18n.js';
 import { isStorageCapacityError, toStorageWriteFailure } from '../shared/storageErrors.js';
 
 dotenv.config();
@@ -204,6 +206,16 @@ process.once('disconnect', () => {
 
 if (!isDev) {
   const frontendPath = path.join(__dirname, '..', 'dist');
+  const language = normalizeLanguage(process.env[LANGUAGE_ENV]);
+  const localizedIndex = language === DEFAULT_LANGUAGE
+    ? null
+    : localizeIndexHtml(fs.readFileSync(path.join(frontendPath, 'index.html'), 'utf8'), language);
+  const sendInterface = (res) => {
+    if (localizedIndex) return res.type('html').send(localizedIndex);
+    return res.sendFile('index.html', { root: frontendPath });
+  };
+
+  if (localizedIndex) app.get(['/', '/index.html'], (req, res) => sendInterface(res));
   app.use(express.static(frontendPath));
 
   app.get('/{*splat}', (req, res) => {
@@ -213,9 +225,9 @@ if (!isDev) {
     const customOutputMatch = req.path.match(/^\/(output[3-6])\/?$/);
     if (customOutputMatch && !hasOutput(customOutputMatch[1])) {
       res.set('Cache-Control', 'no-store');
-      return res.status(404).sendFile('index.html', { root: frontendPath });
+      return sendInterface(res.status(404));
     }
-    return res.sendFile('index.html', { root: frontendPath });
+    return sendInterface(res);
   });
 }
 

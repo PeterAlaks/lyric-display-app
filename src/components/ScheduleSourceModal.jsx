@@ -3,8 +3,9 @@ import { CloudDownload } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { ModalActionButton, ModalFooter } from '@/components/modal/modalActions';
 import { describeScheduleSourceCheck } from '../../shared/scheduleUtils.js';
+import { getFormattingLocale } from '../lib/i18n';
 
-const formatCheckTime = (timestamp) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(timestamp));
+const formatCheckTime = (timestamp) => new Intl.DateTimeFormat(getFormattingLocale(), { hour: 'numeric', minute: '2-digit' }).format(new Date(timestamp));
 
 const describeTest = (result) => {
   if (!result) return null;

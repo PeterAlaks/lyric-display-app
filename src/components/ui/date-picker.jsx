@@ -3,6 +3,7 @@ import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, X } from '
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { getFormattingLocale } from '../../lib/i18n';
 
 const DATE_VALUE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -25,7 +26,7 @@ export const formatDateValue = (date) => {
 export const formatDateLabel = (value, emptyLabel = 'Not set') => {
   const date = parseDateValue(value);
   if (!date) return emptyLabel;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(getFormattingLocale(), {
     weekday: 'short',
     year: 'numeric',
     month: 'short',
@@ -87,7 +88,7 @@ const DatePicker = React.forwardRef(({
     return Array.from({ length: 7 }, (_, index) => {
       const date = new Date(sunday);
       date.setDate(sunday.getDate() + index);
-      return new Intl.DateTimeFormat(undefined, { weekday: 'narrow' }).format(date);
+      return new Intl.DateTimeFormat(getFormattingLocale(), { weekday: 'narrow' }).format(date);
     });
   }, []);
 
@@ -139,7 +140,7 @@ const DatePicker = React.forwardRef(({
           <button type="button" onClick={() => changeMonth(-1)} className={cn('rounded-lg p-2 transition-colors', iconButtonClass)} aria-label="Previous month">
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <p className="text-xs font-semibold">{new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(visibleMonth)}</p>
+          <p className="text-xs font-semibold">{new Intl.DateTimeFormat(getFormattingLocale(), { month: 'long', year: 'numeric' }).format(visibleMonth)}</p>
           <button type="button" onClick={() => changeMonth(1)} className={cn('rounded-lg p-2 transition-colors', iconButtonClass)} aria-label="Next month">
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -149,7 +150,7 @@ const DatePicker = React.forwardRef(({
           <div className="grid grid-cols-7 gap-1" aria-hidden="true">
             {weekdayLabels.map((label, index) => <span key={`${label}-${index}`} className={cn('py-1 text-center text-[11px] font-semibold uppercase', mutedClass)}>{label}</span>)}
           </div>
-          <div className="mt-1 grid grid-cols-7 gap-1" role="grid" aria-label={new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(visibleMonth)}>
+          <div className="mt-1 grid grid-cols-7 gap-1" role="grid" aria-label={new Intl.DateTimeFormat(getFormattingLocale(), { month: 'long', year: 'numeric' }).format(visibleMonth)}>
             {days.map((date) => {
               const dateValue = formatDateValue(date);
               const selected = dateValue === value;

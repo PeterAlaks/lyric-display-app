@@ -16,6 +16,7 @@ import useDelayedCardPreview from '../hooks/useDelayedCardPreview';
 import useModal from '../hooks/useModal';
 import { getOutputPreviewPositionStyle } from '../utils/templateCardPreview';
 import { SlidingTabIndicator } from './ui/sliding-tab-indicator';
+import { getFormattingLocale } from '../lib/i18n';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, Number(value) || 0));
 
@@ -324,7 +325,7 @@ const OutputTemplatesModal = ({ darkMode, onApplyTemplate, onClose, outputKey = 
               <Clock className="h-3 w-3 shrink-0" />
               <span className="truncate">
                 {template.createdAt
-                  ? `Saved ${new Date(template.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+                  ? `Saved ${new Date(template.createdAt).toLocaleDateString(getFormattingLocale(), { month: 'short', day: 'numeric' })}`
                   : 'Saved template'}
               </span>
             </span>

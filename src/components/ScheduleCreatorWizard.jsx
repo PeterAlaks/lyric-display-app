@@ -43,6 +43,7 @@ import {
   resolveScheduleOccurrence,
 } from '../../shared/scheduleUtils.js';
 import { downloadScheduleFile, importScheduleFile } from '../utils/scheduleFiles.js';
+import { getFormattingLocale, t, translateMessage } from '../lib/i18n';
 
 const STEPS = [
   { label: 'Details', icon: CalendarClock },
@@ -91,7 +92,7 @@ const durationParts = (durationMs) => {
   return { hours, minutes: Math.round((totalMinutes - (hours * 60)) * 100) / 100 };
 };
 
-const formatClock = (timestamp) => new Intl.DateTimeFormat(undefined, {
+const formatClock = (timestamp) => new Intl.DateTimeFormat(getFormattingLocale(), {
   hour: 'numeric',
   minute: '2-digit',
 }).format(new Date(timestamp));
@@ -352,10 +353,10 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
         ? importedSchedule
         : { ...current, items: importedSchedule.items }
     ));
-    const sourceName = result.sourceName || 'Imported schedule';
+    const sourceName = result.sourceName || t('Imported schedule');
     const itemCount = result.stats?.itemCount || importedSchedule.items.length;
     const warningText = Array.isArray(result.warnings) && result.warnings.length > 0
-      ? ` ${result.warnings.join(' ')}`
+      ? ` ${result.warnings.map(translateMessage).join(' ')}`
       : '';
     showToast({
       title: result.sourceType === 'ldsch' ? 'Schedule imported' : 'Schedule items imported',
@@ -416,7 +417,7 @@ const ScheduleCreatorWizard = ({ initialSchedule, initialStep = 0, isEditing = f
     try {
       const result = parseScheduleText(pasteText, { title: draft.title });
       if (result.schedule.items.length === 0) throw new Error(result.warnings[0] || 'No schedule items were found');
-      applyImportResult({ ...result, sourceName: 'Pasted text', sourceType: 'text' });
+      applyImportResult({ ...result, sourceName: t('Pasted text'), sourceType: 'text' });
     } catch (parseError) {
       setError(parseError?.message || 'Could not identify a schedule in that text');
     }

@@ -16,6 +16,7 @@ import {
 } from '../../../shared/fileNavigatorSearch.js';
 import { stripLyricImportExtension } from '../../../shared/lyricImportRegistry.js';
 import { getNavigatorPathKey } from '../../utils/fileNavigatorEvents.js';
+import { getFormattingLocale } from '../../lib/i18n';
 
 const ROW_HEIGHT = 54;
 const FOLDER_ROW_HEIGHT = 38;
@@ -34,7 +35,7 @@ export const hairlineClass = (darkMode) => (darkMode ? 'border-white/[0.07]' : '
 export const formatModified = (value) => {
   if (!Number(value)) return '';
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(getFormattingLocale(), {
       month: 'short',
       day: 'numeric',
       year: new Date(value).getFullYear() === new Date().getFullYear() ? undefined : 'numeric',

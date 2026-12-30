@@ -1,4 +1,5 @@
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { BrowserWindow, ipcMain, shell } from 'electron';
+import { nativeDialog } from '../modalBridge.js';
 import path from 'path';
 import { stat } from 'fs/promises';
 import {
@@ -52,7 +53,7 @@ export function registerFileNavigatorHandlers({ getMainWindow }) {
         ? senderWindow
         : getMainWindow?.();
       const current = await getFileNavigatorState();
-      const result = await dialog.showOpenDialog(win || undefined, {
+      const result = await nativeDialog.showOpenDialog(win || undefined, {
         title: 'Add Lyrics Folders',
         buttonLabel: 'Index selected folders',
         properties: ['openDirectory', 'multiSelections'],

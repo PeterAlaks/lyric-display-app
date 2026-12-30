@@ -1,17 +1,23 @@
 // src/main.jsx
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
 import './styles/fonts.css';
 import './index.css';
-import useLyricsStore from './context/LyricsStore';
+import { loadInterfaceLanguage } from './lib/i18n';
 import { registerChunkLoadRecovery } from './utils/chunkLoadRecovery';
 import { installRuntimeDiagnostics } from './utils/runtimeDiagnostics';
 
 registerChunkLoadRecovery();
 installRuntimeDiagnostics();
 
-if (typeof window !== 'undefined' && window.electronAPI) {
+// Everything that renders is imported after this, because labels defined at the top of a module are read once.
+await loadInterfaceLanguage();
+const [{ default: App }, { default: useLyricsStore }] = await Promise.all([
+  import('./App'),
+  import('./context/LyricsStore'),
+]);
+
+if (window.electronAPI) {
   try {
     useLyricsStore.getState().setIsDesktopApp(true);
   } catch (error) {

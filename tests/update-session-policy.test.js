@@ -340,6 +340,11 @@ test('legacy preferences gain the default production backend port without overwr
   assert.equal(result.preferences.advanced.enableDebugLogging, true);
 });
 
+test('an update keeps existing installs in English while new installs follow the system language', () => {
+  assert.equal(migratePreferences({ _schemaVersion: 12, general: { confirmOnClose: false } }).preferences.general.language, 'en');
+  assert.equal(migratePreferences({ general: { language: 'system' } }).preferences.general.language, 'system');
+});
+
 test('future preference and session schemas are rejected without mutation', () => {
   const futurePreferences = { _schemaVersion: 99, general: { liveSafetyMode: true } };
   const preferencesResult = migratePreferences(futurePreferences);

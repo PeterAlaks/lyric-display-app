@@ -5,6 +5,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import useToast from '../hooks/useToast';
 import useModal from '../hooks/useModal';
 import { useActionLogBridge } from '../hooks/useActionLogBridge';
+import { getFormattingLocale, t, translateMessage } from '../lib/i18n';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -31,8 +32,8 @@ const typeTone = {
 };
 
 const formatTime = (timestamp) => {
-  if (!Number.isFinite(timestamp)) return 'Unknown time';
-  return new Date(timestamp).toLocaleString();
+  if (!Number.isFinite(timestamp)) return t('Unknown time');
+  return new Date(timestamp).toLocaleString(getFormattingLocale());
 };
 
 const formatActor = (actor = {}) => {
@@ -51,7 +52,7 @@ const formatMetadata = (metadata) => {
 const formatExport = (entries) => {
   const lines = [
     'LyricDisplay Operator Action Log',
-    `Exported: ${new Date().toLocaleString()}`,
+    `Exported: ${new Date().toLocaleString(getFormattingLocale())}`,
     '',
   ];
 
@@ -283,10 +284,10 @@ export default function OperatorActionLogModal({ darkMode }) {
                           {entry.type || 'system'}
                         </span>
                         <p className={`text-sm font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>
-                          {entry.label}
+                          {translateMessage(entry.label)}
                         </p>
                       </div>
-                      <p className={`mt-2 text-sm ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>{entry.detail}</p>
+                      <p className={`mt-2 text-sm ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>{translateMessage(entry.detail)}</p>
                     </div>
                     <p className={`text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>{formatTime(entry.createdAt)}</p>
                   </div>

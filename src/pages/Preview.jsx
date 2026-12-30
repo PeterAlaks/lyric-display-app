@@ -14,6 +14,7 @@ import {
   normalizePreviewSettings,
   resolvePreviewItemOrder,
 } from '../../shared/previewSettings.js';
+import { getFormattingLocale } from '../lib/i18n';
 
 const PREVIEW_SIZES = {
   '720p': { width: 1280, height: 720 },
@@ -195,10 +196,10 @@ const Preview = () => {
           <div className="ml-auto flex items-center gap-3">
             <time className="text-right tabular-nums">
               <div className="text-sm font-semibold text-slate-200">
-                {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                {now.toLocaleTimeString(getFormattingLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </div>
               <div className="text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+                {now.toLocaleDateString(getFormattingLocale(), { weekday: 'short', month: 'short', day: 'numeric' })}
               </div>
             </time>
           </div>

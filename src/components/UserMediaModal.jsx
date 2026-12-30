@@ -10,6 +10,7 @@ import useToast from '../hooks/useToast';
 import useModal from '../hooks/useModal';
 import { ModalActionButton, ModalFooter } from '@/components/modal/modalActions';
 import { MAX_MEDIA_UPLOAD_BYTES, MAX_USER_MEDIA_FILES } from '../../shared/apiContractRegistry.js';
+import { getFormattingLocale } from '../lib/i18n';
 
 const mediaTabs = [
   { value: 'image', label: 'Image', icon: Image, accept: 'image/*' },
@@ -188,8 +189,8 @@ const UserMediaModal = ({
       showToast({
         title: 'Media library limit',
         message: mediaUsage.remaining > 0
-          ? `The library can hold ${mediaUsage.max.toLocaleString()} files. You can add ${mediaUsage.remaining.toLocaleString()} more, but selected ${files.length.toLocaleString()}.`
-          : `The library already contains ${mediaUsage.max.toLocaleString()} files. Delete an item before uploading another.`,
+          ? `The library can hold ${mediaUsage.max.toLocaleString(getFormattingLocale())} files. You can add ${mediaUsage.remaining.toLocaleString(getFormattingLocale())} more, but selected ${files.length.toLocaleString(getFormattingLocale())}.`
+          : `The library already contains ${mediaUsage.max.toLocaleString(getFormattingLocale())} files. Delete an item before uploading another.`,
         variant: 'warn',
       });
       return;

@@ -166,7 +166,6 @@ const startingDocument = () => addEditorSection(createEditorDocument(), { label:
 
 const MULTILINE_REGEX = /[\r\n]/;
 const slideText = (slide) => slide.lines.map((line) => line.text.trim()).filter(Boolean).join('\n');
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 const SongEditor = () => {
   const navigate = useNavigate();
@@ -363,7 +362,7 @@ const SongEditor = () => {
 
       showToast({
         title: replacesStarter ? 'Song laid out' : 'Lyrics added',
-        message: [`${plural(summary.sections, 'section')}, ${plural(summary.slides, 'slide')}`, ...summary.notes].join(' · '),
+        message: [`${summary.sections} section${summary.sections === 1 ? '' : 's'}, ${summary.slides} slide${summary.slides === 1 ? '' : 's'}`, ...summary.notes].join(' · '),
         variant: 'success',
         duration: 8000,
         dedupeKey: 'song-editor-paste',
@@ -843,11 +842,17 @@ const SongEditor = () => {
   }, [document, getSlideIssues, isContentEmpty, ldsongDocument]);
 
   const isTitleEmpty = !isUsableLyricsTitle(title);
-  const saveTooltip = (action) => {
-    if (isContentEmpty && isTitleEmpty) return `Choose a song title and add lyrics content to ${action}`;
-    if (isTitleEmpty) return `Replace Untitled Lyrics with a song title to ${action}`;
-    if (isContentEmpty) return `Add lyrics content to ${action}`;
-    return action === 'save' ? 'Save as a LyricDisplay Song (.ldsong)' : 'Save and load into the control panel';
+  const saveTooltip = () => {
+    if (isContentEmpty && isTitleEmpty) return 'Choose a song title and add lyrics content to save';
+    if (isTitleEmpty) return 'Replace Untitled Lyrics with a song title to save';
+    if (isContentEmpty) return 'Add lyrics content to save';
+    return 'Save as a LyricDisplay Song (.ldsong)';
+  };
+  const saveAndLoadTooltip = () => {
+    if (isContentEmpty && isTitleEmpty) return 'Choose a song title and add lyrics content to load';
+    if (isTitleEmpty) return 'Replace Untitled Lyrics with a song title to load';
+    if (isContentEmpty) return 'Add lyrics content to load';
+    return 'Save and load into the control panel';
   };
   const toolbarGhostClass = darkMode
     ? 'bg-transparent text-gray-300 hover:bg-blue-500/10 hover:text-blue-300 active:bg-blue-500/15 focus-visible:bg-blue-500/10 focus-visible:text-blue-300 focus-visible:ring-1 focus-visible:ring-blue-500/60'
@@ -873,8 +878,8 @@ const SongEditor = () => {
         composeMode={false}
         darkMode={darkMode}
         editMode={editMode}
-        getSaveAndLoadButtonTooltip={() => saveTooltip('load')}
-        getSaveButtonTooltip={() => saveTooltip('save')}
+        getSaveAndLoadButtonTooltip={saveAndLoadTooltip}
+        getSaveButtonTooltip={saveTooltip}
         handleAddTranslationAtActiveLine={() => activeLine && handleAddLine(activeLine.id, 'translation')}
         handleBack={handleBack}
         handleCleanup={handleCleanup}

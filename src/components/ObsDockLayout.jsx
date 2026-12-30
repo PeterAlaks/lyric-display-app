@@ -36,6 +36,7 @@ import {
   getLyricsAcceptAttribute,
   normalizeLyricFileType,
 } from '../../shared/lyricImportRegistry.js';
+import { t } from '../lib/i18n';
 
 const lyricLineToText = (line) => {
   if (typeof line === 'string') return line;
@@ -140,8 +141,8 @@ export default function ObsDockLayout() {
   const maxSetlistFiles = getMaxSetlistFiles();
   const canControl = isConnected && isAuthenticated && ready;
   const lineStatus = !hasLyrics
-    ? 'Load a song to begin'
-    : Number.isInteger(selectedLine) ? `Line ${selectedLine + 1} of ${lyrics.length}` : `${lyrics.length} lines`;
+    ? t('Load a song to begin')
+    : Number.isInteger(selectedLine) ? t('Line {0} of {1}', [selectedLine + 1, lyrics.length]) : t('{0} lines', [lyrics.length]);
 
   const resync = React.useCallback(() => {
     if (socket?.connected) socket.emit('requestCurrentState');

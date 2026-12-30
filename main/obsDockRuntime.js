@@ -1,9 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getLanguage, localizeIndexHtml, lookupMessage } from '../shared/i18n.js';
 
 const DOCK_FILE_NAME = 'obs-dock.html';
 const DOCK_ICON_NAME = 'LyricDisplay-icon.png';
 const DOCK_PORT_META = /(<meta name="lyricdisplay-port" content=")\d*(")/;
+const DOCK_TRANSLATIONS = /(<script type="application\/json" id="translations">)\{\}(<\/script>)/;
+/** The launcher page runs without the app, so it receives its own text when it is published. */
+const DOCK_PAGE_MESSAGES = [
+  'Looking for LyricDisplay...',
+  'Opening the controller...',
+  'Open Controller',
+  'Dock Mode is not running',
+  'Run npm run electron-dev:headless from the app folder.',
+  'LyricDisplay is open in desktop mode',
+  'Continue to switch it to Dock Mode, or switch from LyricDisplay.',
+  'Continue',
+  'Waiting for LyricDisplay',
+  'Start LyricDisplay Dock Mode from the Start menu, or open LyricDisplay and switch to Dock Mode. This page continues by itself.',
+  'Open LyricDisplay and switch to Dock Mode. This page continues by itself.',
+];
 const RESUME_SESSION_ENV = 'LYRICDISPLAY_RESUME_SESSION_ID';
 const UUID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TRAY_COMMAND_PATTERN = /^LYRICDISPLAY_TRAY:(open|quit|ready)$/;
@@ -54,14 +70,21 @@ const writeIfChanged = (filePath, content) => {
   }
 };
 
-/** Copy the launcher page to its lasting address, stamped with the port the backend uses now. */
+/** Copy the launcher page to its lasting address, stamped with the current port and interface language. */
 export function publishDockLauncher({ sourceDirectory, targetDirectory, port }) {
   const page = fs.readFileSync(path.join(sourceDirectory, DOCK_FILE_NAME), 'utf8');
   if (!DOCK_PORT_META.test(page)) throw new Error('The dock launcher page has no port setting');
 
+  const translations = JSON.stringify(Object.fromEntries(
+    DOCK_PAGE_MESSAGES.map((message) => [message, lookupMessage(message)]),
+  )).replace(/</g, '\\u003c');
+  const publishedPage = localizeIndexHtml(page, getLanguage())
+    .replace(DOCK_PORT_META, `$1${port}$2`)
+    .replace(DOCK_TRANSLATIONS, (_match, open, close) => `${open}${translations}${close}`);
+
   fs.mkdirSync(targetDirectory, { recursive: true });
   const dockFilePath = path.join(targetDirectory, DOCK_FILE_NAME);
-  writeIfChanged(dockFilePath, Buffer.from(page.replace(DOCK_PORT_META, `$1${port}$2`), 'utf8'));
+  writeIfChanged(dockFilePath, Buffer.from(publishedPage, 'utf8'));
   try {
     writeIfChanged(
       path.join(targetDirectory, DOCK_ICON_NAME),

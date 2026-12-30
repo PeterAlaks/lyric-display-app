@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLyricsState } from '../hooks/useStoreSelectors';
 import { getLyricImportFormatForType } from '../../shared/lyricImportRegistry.js';
+import { translateMessage } from '../lib/i18n';
 
 const SongInfoModal = ({ darkMode }) => {
   const { songMetadata, lyrics, lyricsSource } = useLyricsState();
@@ -39,7 +40,7 @@ const SongInfoModal = ({ darkMode }) => {
       <InfoRow label="CCLI Song #" value={songMetadata.ccliSongNumber} />
       <InfoRow label="Lyric Lines" value={lyrics.length || null} />
       <InfoRow label="Source Format" value={sourceFormatLabel} />
-      <InfoRow label="Origin" value={songMetadata.origin} isLast={true} />
+      <InfoRow label="Origin" value={translateMessage(songMetadata.origin)} isLast={true} />
     </div>
   );
 };

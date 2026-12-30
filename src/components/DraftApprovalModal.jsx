@@ -11,6 +11,7 @@ import { prepareLyricTextImport } from '../../shared/documentTextExtraction.js';
 import useLyricsStore from '../context/LyricsStore.js';
 import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { ModalActionButton, ModalFooter } from '@/components/modal/modalActions';
+import { getFormattingLocale, t } from '../lib/i18n';
 
 const animationDuration = 220;
 
@@ -232,9 +233,9 @@ const DraftApprovalModal = ({ darkMode }) => {
     }, [handleDismiss, visible]);
 
     const formatTimestamp = (timestamp) => {
-        if (!timestamp) return 'Unknown time';
+        if (!timestamp) return t('Unknown time');
         const date = new Date(timestamp);
-        return date.toLocaleTimeString('en-US', {
+        return date.toLocaleTimeString(getFormattingLocale() || 'en-US', {
             hour: 'numeric',
             minute: '2-digit',
             hour12: true

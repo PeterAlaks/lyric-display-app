@@ -1,5 +1,6 @@
 import { app, BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import path from 'path';
+import { getLanguage, t, translateMessage } from '../shared/i18n.js';
 import { isDev, resolveProductionPath, appRoot } from './paths.js';
 import { getLogPaths, writeLog } from './logging.js';
 import { requestRendererModal } from './modalBridge.js';
@@ -234,7 +235,7 @@ function showRendererRecoveryFallback(parent, route, details, attemptCount) {
     height: 360,
     minWidth: 460,
     minHeight: 300,
-    title: 'LyricDisplay Recovery',
+    title: t('LyricDisplay Recovery'),
     parent: parent && !parent.isDestroyed() ? parent : undefined,
     modal: false,
     autoHideMenuBar: true,
@@ -252,11 +253,12 @@ function showRendererRecoveryFallback(parent, route, details, attemptCount) {
     }
   });
 
+  const unknown = t('unknown');
   const html = `<!doctype html>
-<html>
+<html lang="${getLanguage()}">
 <head>
   <meta charset="utf-8">
-  <title>LyricDisplay Recovery</title>
+  <title>${t('LyricDisplay Recovery')}</title>
   <style>
     body {
       margin: 0;
@@ -296,15 +298,15 @@ function showRendererRecoveryFallback(parent, route, details, attemptCount) {
 </head>
 <body>
   <main>
-    <h1>LyricDisplay stopped auto-reloading this window</h1>
-    <p>The <strong>${escapeHtml(route || 'unknown')}</strong> window renderer crashed repeatedly, so LyricDisplay stopped automatic reloads to avoid a crash loop.</p>
-    <p>This can happen under severe memory or GPU pressure. If OBS, capture devices, or recording are active, reduce the load or restart LyricDisplay before continuing the workflow.</p>
-    <p>The timer/projection windows may still be running if their renderer processes are healthy.</p>
+    <h1>${t('LyricDisplay stopped auto-reloading this window')}</h1>
+    <p>${t('The {0} window crashed repeatedly, so LyricDisplay stopped reloading it automatically.', [`<strong>${escapeHtml(route || unknown)}</strong>`])}</p>
+    <p>${t('This can happen under severe memory or GPU pressure. If OBS, capture devices, or recording are active, reduce the load or restart LyricDisplay before continuing.')}</p>
+    <p>${t('The timer and projection windows may still be running.')}</p>
     <div class="meta">
-      Reason: ${escapeHtml(details?.reason || 'unknown')}<br>
-      Exit code: ${escapeHtml(details?.exitCode ?? 'unknown')}<br>
-      Reload attempts: ${escapeHtml(attemptCount)} in ${Math.round(RECOVERY_WINDOW_MS / 60000)} minutes<br>
-      Log: ${escapeHtml(logFilePath || logDir || 'Log path unavailable')}
+      ${t('Reason: {0}', [escapeHtml(details?.reason || unknown)])}<br>
+      ${t('Exit code: {0}', [escapeHtml(details?.exitCode ?? unknown)])}<br>
+      ${t('Reload attempts: {0} in {1} minutes', [escapeHtml(attemptCount), Math.round(RECOVERY_WINDOW_MS / 60000)])}<br>
+      ${t('Log: {0}', [escapeHtml(logFilePath || logDir || unknown)])}
     </div>
   </main>
 </body>
@@ -518,7 +520,7 @@ export function createWindow(route = '/', options = {}) {
     focusable: projection ? Boolean(projectionFocusable) : true,
     movable: projection ? false : true,
     resizable: projection ? false : true,
-    title: windowTitle,
+    title: translateMessage(windowTitle),
   });
 
   if (isControlWindow) {

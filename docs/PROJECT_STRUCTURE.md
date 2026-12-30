@@ -65,7 +65,7 @@ lyric-display-app/
 |-- main/                    # Electron main-process implementation
 |-- preloads/                # Restricted preloads for non-control windows
 |-- public/                  # Static images, icons, backgrounds, and logos
-|-- scripts/                 # Static checks, release/version, build metadata, protocol helpers
+|-- scripts/                 # Static checks, release/version, build metadata, protocol helpers, interface translation
 |-- server/                  # Express/Socket.IO backend (separate npm package)
 |-- shared/                  # Cross-runtime contracts, parsing, validation, and bundled data
 |-- src/                     # Vite/React renderer application
@@ -371,6 +371,7 @@ This store is both UI state and a local persistence cache. The backend remains a
 | `stageMessages.js` | Stage message count/length limits and normalization used by the server, stage display, and stage settings |
 | `timerAuthority.js` | Revisioned timer validation, clock localization, boundary advancement |
 | `sessionReconciliation.js` | Desktop persisted-state vs backend-session bootstrap policy |
+| `i18n.js`, `locales/` | Interface languages, translation runtime, and catalogs; see [`LOCALIZATION.md`](LOCALIZATION.md) |
 | `commandSafetyPolicy.js` | Focus/live-safety policy for operator commands, including the Ctrl/Cmd+C copy-versus-clear rule |
 | `apiContractRegistry.js` | Audited REST/realtime names and permissions |
 | `productionReadiness.js` | Output, projection, and NDI pre-service health evaluation |
@@ -480,6 +481,7 @@ Desktop credentials cross from backend child to Electron over process IPC and ar
 | Change OBS integration | `src/integrations/obs/`, `pages/ObsSetup.jsx` | integration route URLs, OBS Dock route/startup, app-control routes |
 | Change lyric video export | video studio components/pages | video utilities, media protocol, export IPC, preload surface, timeline tests |
 | Change preferences | `main/userPreferences.js` | migrations, preference IPC/preload, renderer loaders/slices/modal hooks |
+| Change interface text or languages | the component itself, `shared/locales/` | `docs/LOCALIZATION.md`, `scripts/i18n/`, `tests/i18n.test.js` |
 | Change updater/release | `main/updater.js` | IPC/preload bridges, session policy, electron-builder config, scripts/workflows/recovery doc |
 
 ## API and Contract Discipline
@@ -498,6 +500,7 @@ The project uses Node's built-in test runner. Test filenames generally mirror th
 | --- | --- |
 | Any source change | `npm run check:static`, `npm run test:unit` |
 | REST/realtime contract | `npm run check:contracts`, `tests/api-contracts.test.js` |
+| Interface text or translations | `npm run i18n:check`, `tests/i18n.test.js` |
 | Parsing/imports/providers | parsing/import/provider/search tests; optional `npm run test:lyrics-canary` makes live provider requests |
 | Auth/IPC/preload/security | auth, information-exposure, IPC sender, preload-boundary, secret-storage, security-hardening tests |
 | Outputs/displays/session | display-recovery, setlist-output-state, session-reconciliation, state-diagnostics tests |

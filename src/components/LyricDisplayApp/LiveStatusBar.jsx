@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import useLiveLines from '../../hooks/LyricDisplayApp/useLiveLines';
+import { getFormattingLocale } from '../../lib/i18n';
 
 const useWallClock = () => {
   const [now, setNow] = useState(() => new Date());
@@ -67,7 +68,7 @@ export default function LiveStatusBar({ darkMode }) {
         dateTime={now.toISOString()}
         className={`shrink-0 font-mono text-[13px] font-semibold tabular-nums ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}
       >
-        {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+        {now.toLocaleTimeString(getFormattingLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
       </time>
     </div>
   );

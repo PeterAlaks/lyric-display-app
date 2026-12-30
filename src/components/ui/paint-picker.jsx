@@ -14,6 +14,7 @@ import {
   normalizePaint,
   paintToCss,
 } from "@/utils/paint";
+import { t } from '../../lib/i18n';
 
 const STOP_LABELS = ['Start', 'End'];
 
@@ -69,7 +70,7 @@ const GradientAngleDial = ({ value, onChange, darkMode }) => {
       aria-valuemin={0}
       aria-valuemax={360}
       aria-valuenow={angle}
-      aria-valuetext={`${angle} degrees`}
+      aria-valuetext={t('{0} degrees', [angle])}
       onKeyDown={handleKeyDown}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

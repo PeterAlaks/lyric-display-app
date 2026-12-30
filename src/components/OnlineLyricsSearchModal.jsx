@@ -14,6 +14,7 @@ import { useKeyboardShortcuts } from '../hooks/OnlineLyricsSearchModal/useKeyboa
 import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { SlidingTabIndicator } from '@/components/ui/sliding-tab-indicator';
 import { readPersistentStorageItem, writePersistentStorageItem } from '../utils/persistentStorage';
+import { t } from '../lib/i18n';
 
 const DEFAULT_TAB = 'libraries';
 const NO_PROGRESS = { pending: [], failed: [] };
@@ -232,7 +233,7 @@ const OnlineLyricsSearchModal = ({ isOpen, onClose, darkMode, onImportLyrics }) 
         if (!isCurrent) return;
         console.warn('Failed to load lyrics suggestions:', error);
         setSuggestionResults([]);
-        setSearchProgress({ pending: [], failed: ['Lyrics search'] });
+        setSearchProgress({ pending: [], failed: [t('Lyrics search')] });
       } finally {
         unsubscribe?.();
         if (isCurrent) setLoadingSuggestions(false);

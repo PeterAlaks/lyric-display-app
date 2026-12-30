@@ -1,4 +1,5 @@
 import { BrowserWindow, BrowserView, ipcMain, shell, nativeTheme } from 'electron';
+import { getLanguage, t } from '../shared/i18n.js';
 import { isDev, resolveProductionPath } from './paths.js';
 import { isExpectedWindowSender, normalizeBrowserUrl } from './ipc/senderValidation.js';
 
@@ -20,7 +21,7 @@ export function openInAppBrowser(initialUrl) {
       width: 1100,
       height: 800,
       show: true,
-      title: 'Lyrics Browser',
+      title: t('Lyrics Browser'),
       webPreferences: { nodeIntegration: false, contextIsolation: true, preload: resolveProductionPath('preloads', 'browser.cjs') },
     });
 
@@ -70,10 +71,10 @@ export function openInAppBrowser(initialUrl) {
     const borderColor = darkMode ? '#1f2937' : '#e5e7eb';
 
     const html = `<!DOCTYPE html>
-<html>
+<html lang="${getLanguage()}">
 <head>
   <meta charset="utf-8" />
-  <title>Lyrics Browser</title>
+  <title>${t('Lyrics Browser')}</title>
   <style>
     * { box-sizing: border-box; }
     html, body { 
@@ -146,25 +147,25 @@ export function openInAppBrowser(initialUrl) {
 </head>
 <body>
   <div class="toolbar">
-    <button id="back" class="btn" title="Back">
+    <button id="back" class="btn" title="${t('Back')}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="15 18 9 12 15 6"></polyline>
       </svg>
     </button>
-    <button id="fwd" class="btn" title="Forward">
+    <button id="fwd" class="btn" title="${t('Forward')}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="9 18 15 12 9 6"></polyline>
       </svg>
     </button>
-    <button id="reload" class="btn" title="Reload">
+    <button id="reload" class="btn" title="${t('Reload')}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="23 4 23 10 17 10"></polyline>
         <polyline points="1 20 1 14 7 14"></polyline>
         <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
       </svg>
     </button>
-    <input id="addr" class="addr" type="text" placeholder="Enter URL or search..." />
-    <button id="openExt" class="btn" title="Open in external browser">
+    <input id="addr" class="addr" type="text" placeholder="${t('Enter URL or search...')}" />
+    <button id="openExt" class="btn" title="${t('Open in external browser')}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
         <polyline points="15 3 21 3 21 9"></polyline>

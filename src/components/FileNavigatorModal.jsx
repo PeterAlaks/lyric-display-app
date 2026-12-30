@@ -41,6 +41,7 @@ import { Tooltip } from './ui/tooltip';
 import { SlidingTabIndicator } from './ui/sliding-tab-indicator';
 import { FILE_NAVIGATOR_LIMITS } from '../../shared/fileNavigatorLimits.js';
 import { createNavigatorPreview } from '../../shared/fileNavigatorSearch.js';
+import { getFormattingLocale } from '../lib/i18n';
 
 const MODAL_ANIMATION_DURATION = 220;
 const SEARCH_LIMIT = 100;
@@ -101,7 +102,7 @@ const filterByType = (entries, types) => (
 );
 
 const pathName = (value = '') => String(value || '').split(/[\\/]/).filter(Boolean).pop() || value;
-const songCountLabel = (count) => `${count.toLocaleString()} ${count === 1 ? 'song' : 'songs'}`;
+const songCountLabel = (count) => `${count.toLocaleString(getFormattingLocale())} ${count === 1 ? 'song' : 'songs'}`;
 
 export default function FileNavigatorModal() {
   const location = useLocation();
@@ -432,7 +433,13 @@ export default function FileNavigatorModal() {
       return undefined;
     }
     if (!previewEntry.previewAvailable) {
-      setPreview({ ...NO_PREVIEW, reason: `${previewEntry.fileType?.toUpperCase() || 'These'} files are not shown here, but they can still be opened.` });
+      const fileType = previewEntry.fileType?.toUpperCase();
+      setPreview({
+        ...NO_PREVIEW,
+        reason: fileType
+          ? `${fileType} files are not shown here, but they can still be opened.`
+          : 'These files are not shown here, but they can still be opened.',
+      });
       return undefined;
     }
 

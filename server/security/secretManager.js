@@ -150,7 +150,7 @@ function persistEncryptedSecrets(configDir, secretsPath, secrets) {
     fs.writeFileSync(secretsPath, JSON.stringify(wrapped, null, 2), { mode: 0o600 });
     const stats = fs.existsSync(secretsPath) ? fs.statSync(secretsPath) : null;
     const modeOctal = stats ? (stats.mode & 0o777).toString(8).padStart(3, '0') : 'n/a';
-    const sizeInfo = stats ? `, size ${stats.size} bytes` : '';
+    const sizeInfo = stats ? `, size ${stats.size} bytes` : ''; // i18n-ignore
     console.log(`Encrypted secrets backup refreshed at ${secretsPath} (mode ${modeOctal}${sizeInfo}); key path ${keyPath}`);
     return { success: true, path: secretsPath, stats };
   } catch (error) {

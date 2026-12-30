@@ -13,6 +13,7 @@ import {
   publishDockLauncher,
   takeCarriedSessionId,
 } from '../main/obsDockRuntime.js';
+import { setLanguage } from '../shared/i18n.js';
 import { readDockRuntime, resolveDockSignIn, shouldReconnectDock } from '../src/utils/lyricDisplayDock.js';
 
 test('the bundled dock launcher is found where each platform packages it', () => {
@@ -67,6 +68,28 @@ test('publishing the dock launcher keeps its address and follows port changes', 
     publishDockLauncher({ sourceDirectory, targetDirectory, port: 4000 });
     assert.match(await readFile(moved, 'utf8'), /<meta name="lyricdisplay-port" content="4000"/);
   } finally {
+    await rm(path.dirname(targetDirectory), { recursive: true, force: true });
+  }
+});
+
+test('the published dock launcher speaks the interface language', async () => {
+  const targetDirectory = path.join(await mkdtemp(path.join(os.tmpdir(), 'lyricdisplay-dock-')), 'obs-dock');
+  const sourceDirectory = path.resolve(import.meta.dirname, '..');
+  const readTexts = (page) => JSON.parse(page.match(/<script type="application\/json" id="translations">([\s\S]*?)<\/script>/)[1]);
+
+  try {
+    setLanguage('fr', { 'Waiting for LyricDisplay': 'En attente </script> de LyricDisplay' });
+    const page = await readFile(publishDockLauncher({ sourceDirectory, targetDirectory, port: 4000 }), 'utf8');
+    assert.match(page, /<html lang="fr"/);
+    const texts = readTexts(page);
+    assert.equal(texts['Waiting for LyricDisplay'], 'En attente </script> de LyricDisplay');
+
+    // Every text the page shows must be one the app sends a translation for.
+    const shown = [...page.matchAll(/\btext\('([^']+)'\)/g)].map((match) => match[1]);
+    assert.ok(shown.length > 5);
+    assert.deepEqual(shown.filter((message) => !(message in texts)), []);
+  } finally {
+    setLanguage('en');
     await rm(path.dirname(targetDirectory), { recursive: true, force: true });
   }
 });
@@ -166,7 +189,7 @@ test('a switch confirmation asked for while the desktop window is loading still 
   globalThis.__modalBridgeIpc = { handle: (channel, handler) => handlers.set(channel, handler) };
   const hooks = registerHooks({
     resolve: (specifier, context, nextResolve) => (specifier === 'electron'
-      ? { url: 'data:text/javascript,export const ipcMain = globalThis.__modalBridgeIpc;', shortCircuit: true }
+      ? { url: 'data:text/javascript,export const ipcMain = globalThis.__modalBridgeIpc; export const dialog = {};', shortCircuit: true }
       : nextResolve(specifier, context)),
   });
   t.after(() => { hooks.deregister(); delete globalThis.__modalBridgeIpc; });

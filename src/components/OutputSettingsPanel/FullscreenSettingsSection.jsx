@@ -19,7 +19,7 @@ import {
 } from '../OutputSettingsShared';
 import { sanitizeIntegerInput, sanitizeNumberInput } from '../../utils/numberInput';
 
-const FULLSCREEN_ELEMENT_POSITIONS = [
+const FULLSCREEN_POSITION_LABELS = [
   ['top-left', 'Top left'],
   ['top-center', 'Top centre'],
   ['top-right', 'Top right'],
@@ -247,7 +247,7 @@ const FullscreenSettingsSection = ({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className={outputMenuClass(darkMode)}>
-                {FULLSCREEN_ELEMENT_POSITIONS.map(([value, label]) => (
+                {FULLSCREEN_POSITION_LABELS.map(([value, label]) => (
                   <SelectItem key={value} value={value}>{label}</SelectItem>
                 ))}
               </SelectContent>

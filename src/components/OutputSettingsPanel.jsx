@@ -46,6 +46,7 @@ import { sanitizeIntegerInput, sanitizeNumberInput } from '../utils/numberInput'
 import { outputTemplates } from '../utils/outputTemplates';
 import { cn } from '@/lib/utils';
 import { resolveBackendUrl } from '../utils/network';
+import { getFormattingLocale } from '../lib/i18n';
 
 // The dock shows the same rows as the desktop panel, always dark, with its pickers opening as sheets.
 const DockSettingsCard = ({ children, note }) => (
@@ -748,7 +749,7 @@ const OutputSettingsPanel = ({
     const formatTemplateDate = (timestamp) => {
       if (!timestamp) return '';
       try {
-        return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        return new Date(timestamp).toLocaleDateString(getFormattingLocale(), { month: 'short', day: 'numeric' });
       } catch {
         return '';
       }

@@ -43,6 +43,20 @@
 
 /* ==== Colour & Theme Variables ==== */
 @layer base {
+  /* Space Grotesk has no Chinese or Japanese glyphs. Each language names its own fallback, because the two
+     share characters that are drawn differently. */
+  :root {
+    --font-script: sans-serif;
+  }
+
+  :root:lang(zh) {
+    --font-script: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC";
+  }
+
+  :root:lang(ja) {
+    --font-script: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Meiryo";
+  }
+
   :root {
     --background: 0 0% 100%;
     --foreground: 0 0% 3.9%;

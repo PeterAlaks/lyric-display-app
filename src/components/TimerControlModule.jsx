@@ -47,6 +47,7 @@ import {
   resolveScheduleTime,
   SCHEDULE_START_GRACE_MS,
 } from '../../shared/scheduleUtils.js';
+import { getFormattingLocale } from '../lib/i18n';
 
 const PERIOD_STYLE = {
   fontSize: '0.42em',
@@ -55,7 +56,7 @@ const PERIOD_STYLE = {
   lineHeight: 1,
 };
 
-const formatScheduleClock = (timestamp) => new Intl.DateTimeFormat(undefined, {
+const formatScheduleClock = (timestamp) => new Intl.DateTimeFormat(getFormattingLocale(), {
   hour: 'numeric',
   minute: '2-digit',
 }).format(new Date(timestamp));

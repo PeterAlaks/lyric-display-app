@@ -7,14 +7,17 @@ const EditablePhraseListPreferencesPage = ({
   darkMode,
   deleteDescription,
   description,
+  duplicateValueMessage,
+  editInputLabel,
   emptyDescription,
   emptyTitle,
-  inputAriaNoun = 'phrase',
+  emptyValueMessage,
   inputPlaceholder,
   invalidValueMessage,
   labelClass,
   maxLength,
   mutedClass,
+  newInputLabel,
   normalizeValue,
   normalizeValues,
   onBack,
@@ -60,7 +63,7 @@ const EditablePhraseListPreferencesPage = ({
 
   const saveDraft = () => {
     if (!draft.trim()) {
-      setDraftError(`Enter a ${inputAriaNoun}.`);
+      setDraftError(emptyValueMessage);
       return;
     }
 
@@ -74,7 +77,7 @@ const EditablePhraseListPreferencesPage = ({
       index !== editingIndex && value.toLocaleLowerCase() === normalized.toLocaleLowerCase()
     ));
     if (duplicateIndex !== -1) {
-      setDraftError(`That ${inputAriaNoun} is already in the list.`);
+      setDraftError(duplicateValueMessage);
       return;
     }
 
@@ -124,7 +127,7 @@ const EditablePhraseListPreferencesPage = ({
           ref={inputRef}
           value={draft}
           maxLength={maxLength}
-          aria-label={`${isNew ? 'New' : 'Edit'} ${inputAriaNoun}`}
+          aria-label={isNew ? newInputLabel : editInputLabel}
           aria-invalid={Boolean(draftError)}
           title={draftError || undefined}
           onChange={(event) => {

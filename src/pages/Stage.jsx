@@ -23,6 +23,7 @@ import {
 } from '../context/lyricsStore/stageSlice';
 import ProjectionExitHint from '../components/ProjectionExitHint';
 import useLyricsStore from '../context/LyricsStore';
+import { getFormattingLocale, t } from '../lib/i18n';
 
 const MIN_AUTO_FIT_FONT_SIZE = 12;
 
@@ -425,7 +426,7 @@ export function StageOutputFrame({
   };
 
   const formatTime = (date) => {
-    return date.toLocaleTimeString('en-US', {
+    return date.toLocaleTimeString(getFormattingLocale() || 'en-US', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false
@@ -561,11 +562,11 @@ export function StageOutputFrame({
     }
 
     if (!setlistFiles || setlistFiles.length === 0) {
-      return 'Not Available';
+      return t('Not Available');
     }
 
     if (!lyricsFileName && !activeSetlistItemId) {
-      return 'Not Available';
+      return t('Not Available');
     }
 
     const { currentIndex, item: nextSong, atBoundary } = getAdjacentSetlistItem(
@@ -576,14 +577,14 @@ export function StageOutputFrame({
 
     if (atBoundary) return 'End of setlist';
     if (currentIndex === -1 || !nextSong) {
-      return 'Not Available';
+      return t('Not Available');
     }
 
-    return nextSong.displayName || nextSong.originalName || 'Not Available';
+    return nextSong.displayName || nextSong.originalName || t('Not Available');
   }, [setlistFiles, lyricsFileName, activeSetlistItemId, upcomingSongMode, upcomingSongUpdateTrigger]);
 
   const upcomingSongName = getUpcomingSongName();
-  const upcomingSong = `Upcoming Song: ${upcomingSongName}`;
+  const upcomingSong = t('Upcoming Song: {0}', [upcomingSongName]);
   const currentMessage = customMessages.length > 0 ? customMessages[currentMessageIndex] : null;
   const currentMessageText = currentMessage?.text || currentMessage || '';
   const hasTimerCountdown = Boolean(timerDisplay) && isTimerVisiblyActive(timerState, currentTime.getTime());

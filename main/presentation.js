@@ -1,5 +1,5 @@
-import { dialog } from 'electron';
 import { promises as fs } from 'fs';
+import { nativeDialog } from './modalBridge.js';
 import path from 'path';
 import JSZip from 'jszip';
 import { createLdsongFromSlides } from '../shared/lyricsParsing/ldsong.js';
@@ -254,7 +254,7 @@ export async function importPresentation({ presentation, destinationPath, duplic
 }
 
 export async function browseForPresentationPath(parentWindow) {
-    const result = await dialog.showOpenDialog(parentWindow, {
+    const result = await nativeDialog.showOpenDialog(parentWindow, {
         properties: ['openDirectory'],
         title: 'Select Folder with .pptx Files',
         buttonLabel: 'Select Folder'
@@ -268,7 +268,7 @@ export async function browseForPresentationPath(parentWindow) {
 }
 
 export async function browseForDestinationPath(parentWindow) {
-    const result = await dialog.showOpenDialog(parentWindow, {
+    const result = await nativeDialog.showOpenDialog(parentWindow, {
         properties: ['openDirectory', 'createDirectory'],
         title: 'Select Destination Folder for Imported Lyrics',
         buttonLabel: 'Select Folder'

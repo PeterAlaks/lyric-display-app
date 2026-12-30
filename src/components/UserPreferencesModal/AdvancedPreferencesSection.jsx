@@ -7,6 +7,7 @@ import useIsPackagedApp from '../../hooks/useIsPackagedApp';
 import { SettingsGroup, SettingsNotice, SettingsRow } from '@/components/ui/settings-group';
 import { setDebugLogging } from '../../utils/logger';
 import { confirmAndLaunchHeadlessMode, createLyricDisplayDockSetupActions } from '../../utils/lyricDisplayDock';
+import { t } from '../../lib/i18n';
 
 const AdvancedPreferencesSection = ({
   darkMode,
@@ -205,14 +206,14 @@ const AdvancedPreferencesSection = ({
     {
       label: 'Age',
       value: Number.isFinite(securityStatus?.daysSinceRotation)
-        ? `${securityStatus.daysSinceRotation} days of ${securityStatus.rotationMaxAgeDays || 180}`
-        : 'Not available',
+        ? t('{0} days of {1}', [securityStatus.daysSinceRotation, securityStatus.rotationMaxAgeDays || 180])
+        : t('Not available'),
     },
     {
       label: 'Grace period',
-      value: securityStatus?.graceActive ? `Active until ${formatSecurityDate(securityStatus.previousSecretExpiry)}` : 'Inactive',
+      value: securityStatus?.graceActive ? t('Active until {0}', [formatSecurityDate(securityStatus.previousSecretExpiry)]) : t('Inactive'),
     },
-    { label: 'Storage', value: securityStatus?.storageBackend || 'Not available' },
+    { label: 'Storage', value: securityStatus?.storageBackend || t('Not available') },
   ];
 
   return (

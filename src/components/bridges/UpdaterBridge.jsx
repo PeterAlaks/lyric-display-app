@@ -5,6 +5,7 @@ import useModal from '@/hooks/useModal';
 import { convertMarkdownToHTML, trimReleaseNotes, formatReleaseNotes } from '../../utils/markdownParser';
 import { useLiveSafetyBridge } from '../../hooks/useLiveSafetyBridge';
 import { MAX_OLDER_RELEASES } from '../../../shared/updateReleaseHistory.js';
+import { getFormattingLocale } from '../../lib/i18n';
 
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const normalizeVersionText = (value = '') => String(value).trim().toLowerCase().replace(/^v/, '');
@@ -31,7 +32,7 @@ const formatReleaseDate = (value) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
 
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(getFormattingLocale(), {
     year: 'numeric',
     month: 'long',
     day: 'numeric',

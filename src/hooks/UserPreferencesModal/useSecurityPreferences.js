@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getFormattingLocale } from '../../lib/i18n';
 
 export const useSecurityPreferences = ({ activeCategory, showModal, showToast }) => {
   const [securityStatus, setSecurityStatus] = useState(null);
@@ -43,7 +44,7 @@ export const useSecurityPreferences = ({ activeCategory, showModal, showToast })
     if (!value) return 'Not available';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return 'Not available';
-    return date.toLocaleString(undefined, {
+    return date.toLocaleString(getFormattingLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

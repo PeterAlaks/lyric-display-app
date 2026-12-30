@@ -3,6 +3,7 @@ import { useDarkModeState } from '../../hooks/useStoreSelectors';
 import useModal from '../../hooks/useModal';
 import { Button } from '../ui/button';
 import { SegmentGroup, SettingsGroup, SettingsNotice, SettingsRow, segmentButtonClass } from '../ui/settings-group';
+import { t } from '../../lib/i18n';
 
 const PERFORMANCE_MODES = [
   { value: 'faster', label: 'Faster' },
@@ -22,9 +23,9 @@ const formatMp4Name = (name) => {
 };
 
 const getMissingRequirement = ({ audioAttached, audioExportable, hasTimedLyrics }) => {
-  if (!audioAttached) return 'Add the song audio before exporting.';
-  if (!audioExportable) return 'Choose the audio file again from this computer so it can be exported.';
-  if (!hasTimedLyrics) return 'Add lyrics with timings (LRC) before exporting.';
+  if (!audioAttached) return t('Add the song audio before exporting.');
+  if (!audioExportable) return t('Choose the audio file again from this computer so it can be exported.');
+  if (!hasTimedLyrics) return t('Add lyrics with timings (LRC) before exporting.');
   return null;
 };
 

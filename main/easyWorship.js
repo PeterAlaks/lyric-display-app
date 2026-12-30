@@ -1,5 +1,5 @@
-import { dialog } from 'electron';
 import Database from 'better-sqlite3';
+import { nativeDialog } from './modalBridge.js';
 import { promises as fs } from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
@@ -1034,7 +1034,7 @@ export async function openFolder(folderPath) {
  * @returns {Promise<{path?: string, canceled: boolean}>}
  */
 export async function browseForDatabasePath(parentWindow) {
-    const result = await dialog.showOpenDialog(parentWindow, {
+    const result = await nativeDialog.showOpenDialog(parentWindow, {
         properties: ['openDirectory'],
         title: 'Select EasyWorship Database Folder',
         buttonLabel: 'Select Folder'
@@ -1053,7 +1053,7 @@ export async function browseForDatabasePath(parentWindow) {
  * @returns {Promise<{path?: string, canceled: boolean}>}
  */
 export async function browseForDestinationPath(parentWindow) {
-    const result = await dialog.showOpenDialog(parentWindow, {
+    const result = await nativeDialog.showOpenDialog(parentWindow, {
         properties: ['openDirectory', 'createDirectory'],
         title: 'Select Destination Folder for Imported Songs',
         buttonLabel: 'Select Folder'

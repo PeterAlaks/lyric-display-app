@@ -106,6 +106,7 @@ NDI development uses the separate [lyricdisplay-ndi](https://github.com/PeterAla
 | [Realtime API](docs/asyncapi.yaml) | Socket.IO events and payloads |
 | [LyricDisplay Song format](docs/LDSONG_FORMAT.md) | The `.ldsong` structured song file specification |
 | [LyricDisplay Schedule format](docs/LDSCH_FORMAT.md) | The `.ldsch` timer schedule specification, schedule links and schedule sources |
+| [Interface languages](docs/LOCALIZATION.md) | Writing translatable text, updating translations, and adding a language |
 | [Cross-platform builds](docs/crossplatformbuilds.md) | Platform packaging notes |
 | [Release recovery](docs/RELEASE_RECOVERY.md) | Update rehearsal, schema compatibility, and rollback |
 

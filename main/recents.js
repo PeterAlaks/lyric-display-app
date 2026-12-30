@@ -1,5 +1,5 @@
-import { app, dialog } from 'electron';
-import { requestRendererModal } from './modalBridge.js';
+import { app } from 'electron';
+import { requestRendererModal, nativeDialog } from './modalBridge.js';
 import path from 'path';
 import { promises as fs } from 'fs';
 import * as userPreferences from './userPreferences.js';
@@ -57,12 +57,12 @@ async function persist() {
         ],
       }, {
         fallback: () => {
-          dialog.showErrorBox(title, description);
+          nativeDialog.showErrorBox(title, description);
           return { response: 0 };
         },
       });
     } catch {
-      try { dialog.showErrorBox(title, description); } catch { }
+      try { nativeDialog.showErrorBox(title, description); } catch { }
     }
   }
 }

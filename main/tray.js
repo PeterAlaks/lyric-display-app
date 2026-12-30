@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { appRoot } from './paths.js';
 import { createTrayOutputReader } from './obsDockRuntime.js';
+import { t } from '../shared/i18n.js';
 
 let appTray = null;
 let appTrayMenu = null;
@@ -11,6 +12,10 @@ let windowsTrayHostProcess = null;
 let trayHostRestartTimer = null;
 let trayHostFailures = 0;
 let trayStopped = false;
+
+const getTrayText = (isHeadlessMode) => (isHeadlessMode
+  ? { tooltip: t('LyricDisplay Dock Mode'), open: t('Open LyricDisplay Desktop'), quit: t('Quit LyricDisplay Dock Mode') }
+  : { tooltip: 'LyricDisplay', open: t('Open LyricDisplay'), quit: t('Quit LyricDisplay') });
 
 const MAX_TRAY_HOST_FAILURES = 3;
 const TRAY_HOST_RESTART_DELAY_MS = 2000;
@@ -139,6 +144,8 @@ function startWindowsTrayHost(options) {
   if (trayStopped || windowsTrayHostProcess) return;
   const { isHeadlessMode, openMainWindow, quitApp } = options;
 
+  const text = getTrayText(isHeadlessMode);
+
   let child;
   try {
     child = spawn(getWindowsPowerShellPath(), [
@@ -149,7 +156,9 @@ function startWindowsTrayHost(options) {
       '-File', prepareWindowsTrayHostScript(),
       '-ParentPid', String(process.pid),
       '-ExePath', process.execPath,
-      '-Tooltip', isHeadlessMode ? 'LyricDisplay Dock Mode' : 'LyricDisplay',
+      '-Tooltip', text.tooltip,
+      '-OpenLabel', text.open,
+      '-QuitLabel', text.quit,
       '-Mode', isHeadlessMode ? 'dock' : 'desktop',
     ], {
       windowsHide: true,
@@ -214,9 +223,10 @@ export function createAppTray({
 function createElectronTray({ isHeadlessMode, openMainWindow, quitApp }) {
   if (appTray) return;
 
+  const text = getTrayText(isHeadlessMode);
   const icon = createTrayIcon();
   appTray = new Tray(icon);
-  appTray.setToolTip(isHeadlessMode ? 'LyricDisplay Dock Mode' : 'LyricDisplay');
+  appTray.setToolTip(text.tooltip);
 
   console.log('[Tray] Creating tray', { isHeadlessMode });
 
@@ -239,12 +249,12 @@ function createElectronTray({ isHeadlessMode, openMainWindow, quitApp }) {
 
   appTrayMenu = Menu.buildFromTemplate([
     {
-      label: isHeadlessMode ? 'Open LyricDisplay Desktop' : 'Open LyricDisplay',
+      label: text.open,
       click: showMainWindow,
     },
     { type: 'separator' },
     {
-      label: isHeadlessMode ? 'Quit LyricDisplay Dock Mode' : 'Quit LyricDisplay',
+      label: text.quit,
       click: handleQuit,
     },
   ]);

@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 export const LDSCH_FORMAT = 'lyricdisplay-schedule';
 export const LDSCH_VERSION = 1;
 export const MAX_SCHEDULE_ITEMS = 100;
@@ -983,7 +985,7 @@ export function scheduleSourceHost(url) {
  */
 export function describeScheduleSourceCheck(check, formatTime) {
   if (!check) return { tone: 'idle', text: 'Not checked yet' };
-  const when = `Last checked ${formatTime(check.at)}`;
+  const when = t('Last checked {0}', [formatTime(check.at)]);
   if (check.status === 'ok') {
     const count = Number(check.itemCount) || 0;
     return { tone: 'ok', text: `${when} · ${check.title} (${count} ${count === 1 ? 'item' : 'items'})` };

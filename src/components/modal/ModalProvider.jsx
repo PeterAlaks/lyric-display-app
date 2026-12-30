@@ -111,6 +111,7 @@ const ModalContentFallback = () => (
     <span className="h-5 w-5 animate-spin rounded-full border-2 border-gray-300 border-t-transparent dark:border-gray-600 dark:border-t-transparent" />
   </div>
 );
+import { translateMessage } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { ModalActionButton, ModalFooter } from './modalActions';
@@ -172,6 +173,7 @@ const resolveModalDedupeKey = (config = {}) => {
   return null;
 };
 
+// Dialogs can also be opened by the main process, which sends its text in English.
 const buildModalConfig = (id, config = {}) => {
   const normalizedVariant = (config.variant || 'info').toLowerCase();
   const hasExplicitActions = Array.isArray(config.actions);
@@ -179,14 +181,14 @@ const buildModalConfig = (id, config = {}) => {
     id,
     dedupeKey: resolveModalDedupeKey(config),
     variant: normalizedVariant,
-    title: config.title || '',
-    description: config.description ?? config.message ?? '',
-    headerDescription: config.headerDescription ?? '',
-    body: config.body,
+    title: translateMessage(config.title || ''),
+    description: translateMessage(config.description ?? config.message ?? ''),
+    headerDescription: translateMessage(config.headerDescription ?? ''),
+    body: translateMessage(config.body),
     component: config.component,
     dismissible: config.dismissible !== false,
     actions: hasExplicitActions
-      ? config.actions.map((action) => ({ ...action }))
+      ? config.actions.map((action) => ({ ...action, label: translateMessage(action.label) }))
       : [],
     entering: true,
     exiting: false,

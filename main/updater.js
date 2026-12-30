@@ -1,6 +1,6 @@
-import { app, dialog, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import https from 'node:https';
-import { requestRendererModal } from './modalBridge.js';
+import { requestRendererModal, nativeDialog } from './modalBridge.js';
 import updaterPkg from 'electron-updater';
 import {
   createProgressWindow,
@@ -123,11 +123,11 @@ const showNoUpdateDialog = () => {
       { label: 'OK', value: { response: 0 } },
     ],
   }, {
-    fallback: () => dialog
+    fallback: () => nativeDialog
       .showMessageBox({ type: 'info', buttons: ['OK'], message: "You're running the latest version of LyricDisplay." })
       .then((res) => ({ response: res.response })),
   }).catch(() => {
-    dialog.showMessageBox({ type: 'info', buttons: ['OK'], message: "You're running the latest version of LyricDisplay." });
+    nativeDialog.showMessageBox({ type: 'info', buttons: ['OK'], message: "You're running the latest version of LyricDisplay." });
   });
 };
 

@@ -7,7 +7,8 @@
  * NDI® is a registered trademark of Vizrt NDI AB. https://ndi.video
  */
 
-import { app, ipcMain, BrowserWindow, dialog, net } from 'electron';
+import { app, ipcMain, BrowserWindow, net } from 'electron';
+import { nativeDialog } from './modalBridge.js';
 import Store from 'electron-store';
 import {
   NDI_FOLDER_NAME,
@@ -902,7 +903,7 @@ export function registerNdiIpcHandlers() {
   ipcMain.handle('ndi:install-from-zip', async () => {
     try {
       const focusedWindow = BrowserWindow.getFocusedWindow();
-      const result = await dialog.showOpenDialog(focusedWindow || undefined, {
+      const result = await nativeDialog.showOpenDialog(focusedWindow || undefined, {
         title: 'Install NDI Companion from ZIP',
         properties: ['openFile'],
         filters: [

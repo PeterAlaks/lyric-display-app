@@ -1,4 +1,5 @@
 import { app, BrowserWindow, nativeTheme } from 'electron';
+import { getLanguage, t, translateMessage } from '../shared/i18n.js';
 import { resolveProductionPath } from './paths.js';
 
 let progressWindow = null;
@@ -8,9 +9,9 @@ const safeJSONStringify = (value) => JSON.stringify(value ?? {}).replace(/</g, '
 
 const getProgressHTML = ({ initialState = null } = {}) => `
   <!DOCTYPE html>
-  <html>
+  <html lang="${getLanguage()}">
   <head>
-    <title>LyricDisplay Update</title>
+    <title>${t('LyricDisplay Update')}</title>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
@@ -306,29 +307,29 @@ const getProgressHTML = ({ initialState = null } = {}) => `
               </svg>
             </div>
             <div>
-              <h1 id="title">Preparing update</h1>
-              <div class="subtitle" id="subtitle">LyricDisplay is preparing the download.</div>
+              <h1 id="title">${t('Preparing update')}</h1>
+              <div class="subtitle" id="subtitle">${t('LyricDisplay is preparing the download.')}</div>
             </div>
           </div>
 
           <div class="progress-block">
             <div class="progress-meta">
-              <span class="progress-label">Download progress</span>
+              <span class="progress-label">${t('Download progress')}</span>
               <span class="progress-percent" id="progressPercent">0%</span>
             </div>
             <div class="progress-container" id="progressTrack" role="progressbar" aria-label="Update download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div class="progress-bar" id="progressBar"></div>
             </div>
-            <div class="details" id="details">Waiting for download progress…</div>
+            <div class="details" id="details">${t('Waiting for download progress…')}</div>
           </div>
         </section>
 
         <footer class="footer">
-          <p class="footer-hint" id="footerHint">You can keep using LyricDisplay while the update downloads.</p>
+          <p class="footer-hint" id="footerHint">${t('You can keep using LyricDisplay while the update downloads.')}</p>
           <div class="actions">
-            <button type="button" id="hideBtn">Hide</button>
-            <button type="button" id="retryBtn" class="primary" hidden>Try again</button>
-            <button type="button" id="installBtn" class="success" hidden>Install &amp; restart</button>
+            <button type="button" id="hideBtn">${t('Hide')}</button>
+            <button type="button" id="retryBtn" class="primary" hidden>${t('Try again')}</button>
+            <button type="button" id="installBtn" class="success" hidden>${t('Install and restart')}</button>
           </div>
         </footer>
       </main>
@@ -358,13 +359,13 @@ const getProgressHTML = ({ initialState = null } = {}) => `
 
       const formatSpeed = (bytesPerSecond) => {
         const value = Number(bytesPerSecond) || 0;
-        if (value <= 0) return 'Calculating speed';
+        if (value <= 0) return ${JSON.stringify(t('Calculating speed'))};
         return (value / 1024 / 1024).toFixed(1) + ' MB/s';
       };
 
       const versionLabel = (state) => {
         const version = state && state.updateInfo && state.updateInfo.version;
-        return version ? 'LyricDisplay v' + version : 'LyricDisplay update';
+        return version ? 'LyricDisplay v' + version : ${JSON.stringify(t('LyricDisplay Update'))};
       };
 
       const setProgress = (percent, tone) => {
@@ -392,58 +393,58 @@ const getProgressHTML = ({ initialState = null } = {}) => `
         setTone('active');
 
         if (status === 'downloading') {
-          els.title.textContent = 'Downloading update';
+          els.title.textContent = ${JSON.stringify(t('Downloading update'))};
           els.subtitle.textContent = updateName;
-          els.footerHint.textContent = 'You can keep using LyricDisplay while the update downloads.';
+          els.footerHint.textContent = ${JSON.stringify(t('You can keep using LyricDisplay while the update downloads.'))};
           setProgress(percent, 'active');
           const total = Number(progress.total) || 0;
           const transferred = Number(progress.transferred) || 0;
           const sizeText = total > 0
-            ? formatBytes(transferred) + ' of ' + formatBytes(total)
-            : formatBytes(transferred) + ' downloaded';
+            ? ${JSON.stringify(t('{0} of {1}'))}.replace('{0}', formatBytes(transferred)).replace('{1}', formatBytes(total))
+            : ${JSON.stringify(t('{0} downloaded'))}.replace('{0}', formatBytes(transferred));
           els.details.textContent = formatSpeed(progress.bytesPerSecond) + '  ·  ' + sizeText;
           return;
         }
 
         if (status === 'downloaded') {
-          els.title.textContent = 'Update ready to install';
-          els.subtitle.textContent = updateName + ' has finished downloading.';
+          els.title.textContent = ${JSON.stringify(t('Update ready to install'))};
+          els.subtitle.textContent = ${JSON.stringify(t('{0} has finished downloading.'))}.replace('{0}', updateName);
           setTone('success');
           setProgress(100, 'success');
-          els.details.textContent = 'Install when you are ready to restart LyricDisplay.';
-          els.footerHint.textContent = 'Save any open work before restarting the app.';
+          els.details.textContent = ${JSON.stringify(t('Install when you are ready to restart LyricDisplay.'))};
+          els.footerHint.textContent = ${JSON.stringify(t('Save any open work before restarting the app.'))};
           els.installBtn.hidden = false;
           return;
         }
 
         if (status === 'installing') {
-          els.title.textContent = 'Restarting to install';
+          els.title.textContent = ${JSON.stringify(t('Restarting to install'))};
           els.subtitle.textContent = updateName;
           setTone('success');
           setProgress(100, 'success');
-          els.details.textContent = 'LyricDisplay is closing and installing the update.';
-          els.footerHint.textContent = 'Keep LyricDisplay open while installation begins.';
+          els.details.textContent = ${JSON.stringify(t('LyricDisplay is closing and installing the update.'))};
+          els.footerHint.textContent = ${JSON.stringify(t('Keep LyricDisplay open while installation begins.'))};
           els.hideBtn.disabled = true;
           return;
         }
 
         if (status === 'error') {
-          const message = state.error && state.error.message ? state.error.message : 'The update could not be downloaded.';
-          els.title.textContent = 'Update download failed';
+          const message = state.error && state.error.message ? state.error.message : ${JSON.stringify(t('The update could not be downloaded.'))};
+          els.title.textContent = ${JSON.stringify(t('Update download failed'))};
           els.subtitle.textContent = updateName;
           setTone('error');
           setProgress(percent, 'error');
           els.details.textContent = message;
-          els.footerHint.textContent = 'Check your connection, then try the download again.';
+          els.footerHint.textContent = ${JSON.stringify(t('Check your connection, then try the download again.'))};
           els.retryBtn.hidden = false;
           return;
         }
 
-        els.title.textContent = 'Preparing update';
+        els.title.textContent = ${JSON.stringify(t('Preparing update'))};
         els.subtitle.textContent = updateName;
         setProgress(percent, 'active');
-        els.details.textContent = 'Waiting for download progress…';
-        els.footerHint.textContent = 'You can keep using LyricDisplay while the update downloads.';
+        els.details.textContent = ${JSON.stringify(t('Waiting for download progress…'))};
+        els.footerHint.textContent = ${JSON.stringify(t('You can keep using LyricDisplay while the update downloads.'))};
       };
 
       window.addEventListener('DOMContentLoaded', () => {
@@ -498,7 +499,7 @@ const getProgressWindowState = (state) => {
     progress: source.progress ? { ...source.progress } : null,
     error: source.error
       ? {
-        message: source.error.message || 'Unknown error',
+        message: translateMessage(source.error.message) || t('Unknown error'),
         phase: source.error.phase || source.status || 'update',
         retryable: Boolean(source.error.retryable)
       }
@@ -509,7 +510,7 @@ const getProgressWindowState = (state) => {
 
 const createUpdaterBrowserWindow = ({ parent, initialState }) => {
   const win = new BrowserWindow({
-    title: 'LyricDisplay Update',
+    title: t('LyricDisplay Update'),
     width: 560,
     height: 260,
     useContentSize: true,

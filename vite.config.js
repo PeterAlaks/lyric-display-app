@@ -1,9 +1,16 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { translateInterfaceText } from './scripts/i18n/compiler.js';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    translateInterfaceText({
+      root: import.meta.dirname,
+      runtime: path.resolve(import.meta.dirname, 'src/lib/i18n.js'),
+    }),
+    react(),
+  ],
   base: '/',
   build: {
     outDir: 'dist',

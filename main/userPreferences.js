@@ -3,6 +3,8 @@
  * Centralized storage for all user-configurable application settings
  */
 
+import fs from 'node:fs';
+import { app } from 'electron';
 import Store from 'electron-store';
 import './appIdentity.js';
 import { DEFAULT_SETLIST_ITEMS, normalizeSetlistItemLimit } from '../shared/setlistLimits.js';
@@ -17,9 +19,17 @@ import {
 import { toStorageWriteFailure } from '../shared/storageErrors.js';
 import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
 import { normalizeCcliNumber } from '../shared/lyricsParsing/songMetadata.js';
+import {
+  DEFAULT_LANGUAGE,
+  LANGUAGE_ENV,
+  resolveLanguagePreference,
+  setLanguage,
+  SYSTEM_LANGUAGE,
+  SYSTEM_LANGUAGE_ENV,
+} from '../shared/i18n.js';
 
 const preferenceWriteFailure = (error) => toStorageWriteFailure(error, {
-  subject: 'preferences',
+  subject: 'your preferences',
   fallback: 'Preferences could not be saved.',
 });
 
@@ -28,6 +38,7 @@ const preferencesStore = new Store({
   defaults: {
     // General Settings
     general: {
+      language: SYSTEM_LANGUAGE,
       autoCheckForUpdates: true,
       confirmOnClose: true,
       liveSafetyMode: false,
@@ -134,6 +145,25 @@ if (preferenceMigration.success && preferenceMigration.changed) {
   console.log(`[UserPreferences] Migrated schema ${preferenceMigration.sourceVersion} to ${CURRENT_PREFERENCES_SCHEMA_VERSION}`);
 } else if (!preferenceMigration.success) {
   console.warn(`[UserPreferences] ${preferenceMigration.error}; existing preferences were left unchanged`);
+}
+
+/**
+ * Sets the interface language for this run. The backend and every window inherit it through the environment,
+ * so all of them agree until the next restart.
+ */
+export function applyLanguagePreference() {
+  const systemLanguages = app.getPreferredSystemLanguages();
+  const language = resolveLanguagePreference(getPreference('general.language'), systemLanguages);
+  process.env[LANGUAGE_ENV] = language;
+  process.env[SYSTEM_LANGUAGE_ENV] = resolveLanguagePreference(SYSTEM_LANGUAGE, systemLanguages);
+  if (language === DEFAULT_LANGUAGE) return;
+  try {
+    const catalog = new URL(`../shared/locales/${language}.json`, import.meta.url);
+    setLanguage(language, JSON.parse(fs.readFileSync(catalog, 'utf8')));
+  } catch (error) {
+    console.error(`[UserPreferences] Could not load the ${language} translation; using English:`, error);
+    process.env[LANGUAGE_ENV] = DEFAULT_LANGUAGE;
+  }
 }
 
 /**

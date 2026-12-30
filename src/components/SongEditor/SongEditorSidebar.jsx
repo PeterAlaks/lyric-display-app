@@ -137,7 +137,7 @@ function SlidePreview({ slide, outputSettings, resolution, zoom, onZoomChange, d
           </div>
         )}
         {!hasText && (
-          <span className={`absolute inset-0 flex items-center justify-center text-xs ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
+          <span className={`absolute inset-0 flex items-center justify-center px-4 text-center text-xs ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>
             Select a line to preview its slide
           </span>
         )}

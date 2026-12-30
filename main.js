@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, Menu } from 'electron';
+import { app, BrowserWindow, Menu } from 'electron';
 import { getAppDataResetResult, migrateLegacyWindowsShortcuts } from './main/appIdentity.js';
 import { registerLyricVideoMediaScheme } from './main/lyricVideoMediaProtocol.js';
-import { initModalBridge, requestRendererModal } from './main/modalBridge.js';
+import { initModalBridge, requestRendererModal, nativeDialog } from './main/modalBridge.js';
 import { appRoot, isDev } from './main/paths.js';
 import { createWindow } from './main/windows.js';
 import { checkForUpdates } from './main/updater.js';
@@ -50,6 +50,8 @@ if (!isDev && process.env.FORCE_COMPATIBILITY) {
   app.commandLine.appendSwitch('--disable-software-rasterizer');
   app.commandLine.appendSwitch('--disable-features', 'VizDisplayCompositor');
 }
+
+userPreferences.applyLanguagePreference();
 
 const disableHwAccel = userPreferences.getPreference('advanced.disableHardwareAcceleration') ?? false;
 if (disableHwAccel) {
@@ -166,7 +168,7 @@ function attachMainWindowLifecycle(win) {
           {
             timeout: false,
             fallback: async () => {
-              const fallbackChoice = await dialog.showMessageBox(win, {
+              const fallbackChoice = await nativeDialog.showMessageBox(win, {
                 type: 'question',
                 buttons: ['Cancel', 'Close'],
                 defaultId: 0,
@@ -281,7 +283,7 @@ const openMainWindow = () => {
 const switchToDesktopMode = async (options) => {
   const result = await relaunchInDesktopMode(options);
   if (!result.success) {
-    dialog.showErrorBox('Could Not Open LyricDisplay', result.error || 'LyricDisplay is still running in Dock Mode.');
+    nativeDialog.showErrorBox('Could Not Open LyricDisplay', result.error || 'LyricDisplay is still running in Dock Mode.');
   }
 };
 
@@ -291,7 +293,7 @@ const offerDesktopMode = async ({ filePath = null } = {}) => {
   desktopModeOfferOpen = true;
   try {
     await app.whenReady();
-    const choice = await dialog.showMessageBox({
+    const choice = await nativeDialog.showMessageBox({
       type: 'question',
       title: 'LyricDisplay',
       message: 'LyricDisplay is running in Dock Mode.',
@@ -338,7 +340,7 @@ const confirmHeadlessRelaunchFromProtocol = async () => {
     }, {
       timeout: false,
       fallback: async () => {
-        const fallbackChoice = await dialog.showMessageBox({
+        const fallbackChoice = await nativeDialog.showMessageBox({
           type: 'warning',
           buttons: ['Cancel', 'Switch to Dock Mode'],
           defaultId: 0,
@@ -354,7 +356,7 @@ const confirmHeadlessRelaunchFromProtocol = async () => {
     if (choice?.data === 'start-headless') {
       const result = await relaunchInObsDockHeadlessMode();
       if (!result.success) {
-        dialog.showErrorBox('Dock Mode Could Not Start', result.error || 'LyricDisplay could not switch to Dock Mode.');
+        nativeDialog.showErrorBox('Dock Mode Could Not Start', result.error || 'LyricDisplay could not switch to Dock Mode.');
       }
       return;
     }
@@ -500,7 +502,7 @@ setBackendMessageHandler(async (message) => {
       dismissible: true,
       actions: [{ label: 'Dismiss', value: 'dismiss', variant: 'outline' }],
     }, {
-      fallback: () => dialog.showMessageBox({
+      fallback: () => nativeDialog.showMessageBox({
         type: 'error',
         title: 'Storage is full',
         message: message.error || 'LyricDisplay cannot save changes because the drive is full.',
@@ -552,7 +554,7 @@ setBackendStatusHandler((status) => {
   if (status?.state !== 'failed') return;
 
   if (isHeadlessMode) {
-    dialog.showMessageBox({
+    nativeDialog.showMessageBox({
       type: 'error',
       title: 'LyricDisplay Dock Mode',
       message: 'LyricDisplay stopped working and could not recover.',
@@ -598,7 +600,7 @@ setBackendStatusHandler((status) => {
 app.whenReady().then(async () => {
   const appDataResetResult = getAppDataResetResult();
   if (appDataResetResult?.requested && appDataResetResult.error) {
-    await dialog.showMessageBox({
+    await nativeDialog.showMessageBox({
       type: 'error',
       title: 'LyricDisplay Reset Failed',
       message: 'LyricDisplay could not clear its user-data folder.',

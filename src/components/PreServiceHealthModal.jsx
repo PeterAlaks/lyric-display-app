@@ -27,6 +27,7 @@ import {
   evaluateOutputReadiness,
   evaluateProjectionReadiness,
 } from '../../shared/productionReadiness';
+import { getFormattingLocale } from '../lib/i18n';
 
 const statusIcon = {
   pass: CheckCircle2,
@@ -277,7 +278,7 @@ export default function PreServiceHealthModal({ darkMode }) {
   const DashboardIcon = statusIcon[dashboardState.status] || AlertTriangle;
   const initialLoading = loading && checks.length === 0;
   const checkedAtLabel = lastCheckedAt
-    ? lastCheckedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    ? lastCheckedAt.toLocaleTimeString(getFormattingLocale(), { hour: '2-digit', minute: '2-digit' })
     : 'Pending';
 
   return (

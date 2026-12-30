@@ -1,5 +1,30 @@
-import { ipcMain } from 'electron';
+import { dialog, ipcMain } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { translateMessage } from '../shared/i18n.js';
+
+const translateDialogOptions = (options = {}) => ({
+  ...options,
+  ...Object.fromEntries(['title', 'message', 'detail', 'buttonLabel']
+    .filter((key) => typeof options[key] === 'string')
+    .map((key) => [key, translateMessage(options[key])])),
+  ...(options.buttons ? { buttons: options.buttons.map(translateMessage) } : {}),
+  ...(options.filters ? { filters: options.filters.map((filter) => ({ ...filter, name: translateMessage(filter.name) })) } : {}),
+});
+
+const withTranslatedOptions = (method) => (...args) => (
+  dialog[method](...args.slice(0, -1), translateDialogOptions(args.at(-1)))
+);
+
+/** Electron's dialogs, shown in the interface language. Callers write English, like the rest of the main process. */
+export const nativeDialog = {
+  showMessageBox: withTranslatedOptions('showMessageBox'),
+  showOpenDialog: withTranslatedOptions('showOpenDialog'),
+  showSaveDialog: withTranslatedOptions('showSaveDialog'),
+  showErrorBox: (title, content) => dialog.showErrorBox(
+    translateMessage(title),
+    String(content).split('\n\n').map(translateMessage).join('\n\n'),
+  ),
+};
 
 let getWindow = () => null;
 let handlersRegistered = false;

@@ -41,6 +41,7 @@ import CanvasSearchPanel from './NewSongCanvas/CanvasSearchPanel';
 import SongCanvasHeader from './NewSongCanvas/SongCanvasHeader';
 import EditorModeSwitcher from './SongEditor/EditorModeSwitcher';
 import { writePreferredSongEditor } from '../utils/songDocumentEditing.js';
+import { t } from '../lib/i18n';
 
 const NewSongCanvas = () => {
   const navigate = useNavigate();
@@ -599,8 +600,8 @@ const NewSongCanvas = () => {
     ? 'bg-transparent text-gray-300 hover:bg-blue-500/10 hover:text-blue-300 active:bg-blue-500/15 focus-visible:bg-blue-500/10 focus-visible:text-blue-300 focus-visible:ring-1 focus-visible:ring-blue-500/60'
     : 'bg-transparent text-gray-600 hover:bg-blue-50 hover:text-blue-600 active:bg-blue-100 focus-visible:bg-blue-50 focus-visible:text-blue-600 focus-visible:ring-1 focus-visible:ring-blue-500/30';
   const editorStatus = composeMode
-    ? 'Draft workspace'
-    : (hasUnsavedChanges ? 'Unsaved changes' : (editMode ? 'All changes saved' : 'Ready to create'));
+    ? t('Draft workspace')
+    : (hasUnsavedChanges ? t('Unsaved changes') : (editMode ? t('All changes saved') : t('Ready to create')));
   const editorStatusDot = hasUnsavedChanges ? 'bg-amber-400' : 'bg-emerald-400';
 
   useKeyboardShortcuts({

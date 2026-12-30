@@ -6,6 +6,8 @@ param(
   [string] $ExePath,
 
   [string] $Tooltip = 'LyricDisplay Dock Mode',
+  [string] $OpenLabel = 'Open LyricDisplay Desktop',
+  [string] $QuitLabel = 'Quit LyricDisplay Dock Mode',
   [string] $Mode = 'dock'
 )
 
@@ -53,9 +55,9 @@ $script:notifyIcon.Visible = $true
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = New-Object System.Windows.Forms.ToolStripMenuItem
-$openItem.Text = if ($Mode -eq 'dock') { 'Open LyricDisplay Desktop' } else { 'Open LyricDisplay' }
+$openItem.Text = $OpenLabel
 $quitItem = New-Object System.Windows.Forms.ToolStripMenuItem
-$quitItem.Text = if ($Mode -eq 'dock') { 'Quit LyricDisplay Dock Mode' } else { 'Quit LyricDisplay' }
+$quitItem.Text = $QuitLabel
 
 $openItem.add_Click({ Send-TrayCommand -Command 'open' })
 $quitItem.add_Click({ Send-TrayCommand -Command 'quit' })

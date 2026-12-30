@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState, useEffect } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 import useLyricsStore from '../../context/LyricsStore';
+import { translateMessage } from '../../lib/i18n';
 
 export const ToastContext = createContext(null);
 export const globalToastRef = { current: null };
@@ -43,7 +44,7 @@ export function ToastProvider({ children, position = 'bottom-right', offset = 20
 
   const show = useCallback(({ title, message, variant = 'info', duration = 4000, actions = [], playSound, dedupeKey }) => {
     const id = idSeq++;
-    const toast = { id, title, message, variant, actions, createdAt: Date.now(), entering: true, exiting: false, dedupeKey: dedupeKey || null };
+    const toast = { id, title: translateMessage(title), message: translateMessage(message), variant, actions, createdAt: Date.now(), entering: true, exiting: false, dedupeKey: dedupeKey || null };
     setToasts((prev) => {
       const next = dedupeKey
         ? prev.filter((t) => {

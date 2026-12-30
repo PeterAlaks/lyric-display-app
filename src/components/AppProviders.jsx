@@ -58,7 +58,7 @@ const ScheduleAlertBridge = () => {
     timerState.sets,
   ]);
 
-  const surfaceNotice = React.useCallback((title, message, variant = 'warning') => {
+  const surfaceNotice = React.useCallback(({ title, message, variant = 'warning' }) => {
     const appWindowActive = document.visibilityState !== 'hidden' && document.hasFocus();
     showToast({ title, message, variant });
     if (!appWindowActive && typeof window.Notification === 'function' && window.Notification.permission === 'granted') {
@@ -80,7 +80,11 @@ const ScheduleAlertBridge = () => {
     if (lastManualItemNoticeRef.current === noticeKey) return;
     lastManualItemNoticeRef.current = noticeKey;
     if (joinedCurrentItemInProgress) return;
-    surfaceNotice('Manual schedule item', `${currentItem.label} has no duration. Select Next when it is complete.`, 'info');
+    surfaceNotice({
+      title: 'Manual schedule item',
+      message: `${currentItem.label} has no duration. Select Next when it is complete.`,
+      variant: 'info',
+    });
   }, [activeSchedule, currentItem, joinedCurrentItemInProgress, scheduleRunKey, surfaceNotice, timerState.phase, timerState.scheduleNotificationsEnabled]);
 
   React.useEffect(() => {
@@ -101,11 +105,10 @@ const ScheduleAlertBridge = () => {
     const bucket = Math.floor(varianceMs / (5 * 60_000));
     if (lastBehindNoticeRef.current.bucket >= bucket) return;
     lastBehindNoticeRef.current.bucket = bucket;
-    const qualifier = projection.isEstimate ? 'at least ' : '';
-    surfaceNotice(
-      'Schedule running behind',
-      `${timerState.scheduleTitle || 'The schedule'} is ${qualifier}${formatScheduleVariance(varianceMs)} behind the ideal end time.`
-    );
+    surfaceNotice({
+      title: 'Schedule running behind',
+      message: `${timerState.scheduleTitle || 'The schedule'} is ${projection.isEstimate ? 'at least ' : ''}${formatScheduleVariance(varianceMs)} behind the ideal end time.`,
+    });
   }, [activeSchedule, joinedCurrentItemInProgress, projection, scheduleRunKey, surfaceNotice, timerState.scheduleNotificationsEnabled, timerState.scheduleTitle]);
 
   React.useEffect(() => {
@@ -122,11 +125,11 @@ const ScheduleAlertBridge = () => {
     criticalTimerAlertKeysRef.current.add(alertKey);
     if (joinedCurrentItemInProgress) return;
     const remainingSeconds = Math.max(0, Math.ceil((getRemainingMs(timerState, now) || 0) / 1000));
-    surfaceNotice(
-      'Timer critical',
-      `${currentItem.label} has ${remainingSeconds} ${remainingSeconds === 1 ? 'second' : 'seconds'} remaining.`,
-      'error'
-    );
+    surfaceNotice({
+      title: 'Timer critical',
+      message: `${currentItem.label} has ${remainingSeconds} ${remainingSeconds === 1 ? 'second' : 'seconds'} remaining.`,
+      variant: 'error',
+    });
   }, [activeSchedule, currentItem, joinedCurrentItemInProgress, now, scheduleRunKey, surfaceNotice, timerState]);
 
   React.useEffect(() => {

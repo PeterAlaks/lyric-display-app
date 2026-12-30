@@ -104,6 +104,8 @@ const persistentStorage = {
 };
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  language: process.env.LYRICDISPLAY_LANGUAGE || 'en',
+  systemLanguage: process.env.LYRICDISPLAY_SYSTEM_LANGUAGE || 'en',
   persistentStorage: {
     getItem: (key) => persistentStorage.getItem(key),
     setItem: (key, value) => persistentStorage.setItem(key, value),

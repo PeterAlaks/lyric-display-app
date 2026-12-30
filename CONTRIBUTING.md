@@ -28,6 +28,7 @@ For process boundaries, file ownership, runtime flows, the route map, and a feat
 - Styling: Tailwind utility classes and the small UI kit in `components/ui`. Reuse shared components (e.g., `Switch`, `Tabs`, tooltip) instead of ad-hoc DOM.
 - State: Pull selectors from `hooks/useStoreSelectors` to avoid redundant subscription logic. Keep persistence-friendly shapes (avoid storing transient DOM data).
 - Sockets: Use `useSocket` / `useControlSocket` emitters. Never bypass permission checks on the server—mirror existing event names/payload shapes in `server/realtime/handlers/` and `docs/asyncapi.yaml`.
+- Interface text: Write plain English whole sentences in place; the build makes them translatable. Never compare displayed text in code, and run `npm run i18n:sync` after changing it. See [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).
 - Parsing: Import from the owning module in `shared/lyricsParsing/` (such as `txtParser.js`, `lrcParser.js`, or `lineSplitting.js`) and use `shared/documentTextExtraction.js`/`shared/lyricImportRegistry.js` for document imports to keep desktop, backend, and renderer in sync.
 - File I/O and dialogs: Go through the domain handlers in `main/ipc/` and the preload bridge; avoid accessing Node APIs directly from the renderer.
 - Logging: Use `utils/logger.js` helpers. Avoid logging tokens, admin keys, or raw JWTs.

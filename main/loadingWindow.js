@@ -1,5 +1,6 @@
 import { BrowserWindow, shell } from 'electron';
 import path from 'path';
+import { getLanguage, t } from '../shared/i18n.js';
 import { resolveProductionPath, appRoot } from './paths.js';
 import { readFileSync } from 'fs';
 
@@ -69,10 +70,10 @@ export function createLoadingWindow() {
 
   const loadingHTML = `
     <!DOCTYPE html>
-    <html>
+    <html lang="${getLanguage()}">
     <head>
       <meta charset="UTF-8">
-      <title>Loading LyricDisplay</title>
+      <title>${t('Loading LyricDisplay')}</title>
       <style>
         @font-face {
           font-family: 'Space Grotesk';
@@ -284,13 +285,13 @@ export function createLoadingWindow() {
           <div class="center-content">
             <div class="logo-group">
               <img src="${logoUrl}" alt="LyricDisplay Logo" class="logo">
-              <div class="tagline">Powering worship experiences worldwide...</div>
+              <div class="tagline">${t('Powering worship experiences worldwide...')}</div>
             </div>
             
             <div class="meta-stack">
               <div class="status-container">
                 <div class="status-text" id="statusText">
-                  Initializing<span class="loading-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+                  ${t('Initializing')}<span class="loading-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
                 </div>
               </div>
             </div>

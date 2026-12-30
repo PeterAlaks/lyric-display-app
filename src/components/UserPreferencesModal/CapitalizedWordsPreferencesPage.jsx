@@ -13,7 +13,10 @@ const CapitalizedWordsPreferencesPage = (props) => (
     description="These words and phrases are title-cased when Capitalize Religious Terms is enabled."
     emptyDescription="Add a word or phrase to use it during lyric cleanup."
     emptyTitle="No capitalized words"
-    inputAriaNoun="word or phrase"
+    emptyValueMessage="Enter a word or phrase."
+    duplicateValueMessage="That word or phrase is already in the list."
+    newInputLabel="New word or phrase"
+    editInputLabel="Edit word or phrase"
     inputPlaceholder="Enter a word or phrase"
     invalidValueMessage={`Use up to ${MAX_CAPITALIZED_WORD_LENGTH} letters, numbers, spaces, apostrophes, or hyphens.`}
     maxLength={MAX_CAPITALIZED_WORD_LENGTH}

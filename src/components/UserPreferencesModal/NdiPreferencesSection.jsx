@@ -6,6 +6,13 @@ import { Switch } from '@/components/ui/switch';
 import useIsPackagedApp from '../../hooks/useIsPackagedApp';
 import { SettingsGroup, SettingsLinkRow, SettingsNotice, SettingsRow } from '@/components/ui/settings-group';
 
+const DOWNLOAD_STATUS_LABELS = {
+  downloading: 'Downloading',
+  copying: 'Preparing local ZIP',
+  verifying: 'Verifying integrity',
+  extracting: 'Extracting',
+};
+
 const CopyErrorButton = ({ darkMode, text }) => {
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef(null);
@@ -170,12 +177,7 @@ const NdiPreferencesSection = ({
             </div>
             <div className="flex items-center justify-between">
               <p className={`text-xs ${mutedClass}`}>
-                {{
-                  downloading: 'Downloading',
-                  copying: 'Preparing local ZIP',
-                  verifying: 'Verifying integrity',
-                  extracting: 'Extracting',
-                }[downloadProgress.status] || 'Preparing'}… {downloadProgress.percent || 0}%
+                {DOWNLOAD_STATUS_LABELS[downloadProgress.status] || 'Preparing'}… {downloadProgress.percent || 0}%
               </p>
               <Button
                 size="sm"

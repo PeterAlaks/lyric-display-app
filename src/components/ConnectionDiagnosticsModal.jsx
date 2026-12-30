@@ -3,6 +3,7 @@ import { Activity, Clock, Users, AlertCircle, CheckCircle, RefreshCw, RefreshCcw
 import { resolveBackendUrl } from '../utils/network';
 import { useSyncTimer } from '../hooks/useSyncTimer';
 import { readPersistentStorageItem } from '../utils/persistentStorage';
+import { getFormattingLocale, t } from '../lib/i18n';
 
 const CLIENT_TYPE_LABELS = {
     desktop: 'Desktop Control Panel',
@@ -169,18 +170,19 @@ const ConnectionDiagnosticsModal = ({ darkMode }) => {
     const formatRelativeTime = (timestamp) => {
         if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
         const delta = Date.now() - timestamp;
-        if (delta < 0) return "just now";
+        if (delta < 0) return t("just now");
         const seconds = Math.round(delta / 1000);
-        if (seconds < 45) return `${seconds}s ago`;
+        const relativeTime = new Intl.RelativeTimeFormat(getFormattingLocale(), { style: 'narrow' });
+        if (seconds < 45) return relativeTime.format(-seconds, 'second');
         const minutes = Math.round(seconds / 60);
-        if (minutes < 60) return `${minutes}m ago`;
+        if (minutes < 60) return relativeTime.format(-minutes, 'minute');
         const hours = Math.round(minutes / 60);
-        if (hours < 48) return `${hours}h ago`;
+        if (hours < 48) return relativeTime.format(-hours, 'hour');
         const days = Math.round(hours / 24);
-        if (days < 14) return `${days}d ago`;
+        if (days < 14) return relativeTime.format(-days, 'day');
         const weeks = Math.round(days / 7);
-        if (weeks < 8) return `${weeks}w ago`;
-        return new Date(timestamp).toLocaleString();
+        if (weeks < 8) return relativeTime.format(-weeks, 'week');
+        return new Date(timestamp).toLocaleString(getFormattingLocale());
     };
 
     if (loading && !connectionStats && connectedClients.length === 0) {
@@ -256,13 +258,8 @@ const ConnectionDiagnosticsModal = ({ darkMode }) => {
                         </span>
                     </div>
                     <p className={`text-xl font-bold leading-none ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                        {lastSyncTime ? `${secondsAgo}s` : 'Never'}
+                        {lastSyncTime ? `${secondsAgo}s ago` : 'Never'}
                     </p>
-                    {lastSyncTime && (
-                        <p className={`mt-1 text-xs ${darkMode ? 'text-gray-500' : 'text-gray-600'}`}>
-                            ago
-                        </p>
-                    )}
                 </div>
             </div>
 

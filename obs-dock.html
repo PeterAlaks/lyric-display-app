@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- LyricDisplay writes its current port here when it publishes this page for OBS. -->
     <meta name="lyricdisplay-port" content="4000" />
+    <!-- LyricDisplay fills in the interface language here when it publishes this page. -->
+    <script type="application/json" id="translations">{}</script>
     <title>LyricDisplay Dock</title>
     <style>
       :root {
@@ -97,6 +99,8 @@
       const openLink = document.getElementById('openLink');
       const iconEl = document.getElementById('appIcon');
       const params = new URLSearchParams(window.location.search);
+      const translations = JSON.parse(document.getElementById('translations').textContent);
+      const text = (message) => translations[message] || message;
       const isPort = (value) => /^\d{2,5}$/.test(value || '');
 
       const publishedPort = document.querySelector('meta[name="lyricdisplay-port"]').content;
@@ -137,6 +141,8 @@
         openLink.href = controllerUrl;
       };
 
+      show(text('Looking for LyricDisplay...'));
+
       const check = async () => {
         const health = await request(`${backendOrigin}/api/health/ready`);
         const running = health?.status === 'ready' && health.serverListening;
@@ -144,25 +150,25 @@
         const pageReady = !devMode || await request(controllerUrl, { mode: 'no-cors' });
 
         if (capabilities?.obsDockLocalAuth && pageReady) {
-          show('Opening the controller...', '', 'Open Controller');
+          show(text('Opening the controller...'), '', text('Open Controller'));
           window.location.assign(controllerUrl);
           return true;
         }
 
         if (devMode) {
-          show('Dock Mode is not running', 'Run npm run electron-dev:headless from the app folder.');
+          show(text('Dock Mode is not running'), text('Run npm run electron-dev:headless from the app folder.'));
         } else if (running) {
           show(
-            'LyricDisplay is open in desktop mode',
-            'Continue to switch it to Dock Mode, or switch from LyricDisplay.',
-            'Continue'
+            text('LyricDisplay is open in desktop mode'),
+            text('Continue to switch it to Dock Mode, or switch from LyricDisplay.'),
+            text('Continue')
           );
         } else {
           show(
-            'Waiting for LyricDisplay',
+            text('Waiting for LyricDisplay'),
             isWindows
-              ? 'Start LyricDisplay Dock Mode from the Start menu, or open LyricDisplay and switch to Dock Mode. This page continues by itself.'
-              : 'Open LyricDisplay and switch to Dock Mode. This page continues by itself.'
+              ? text('Start LyricDisplay Dock Mode from the Start menu, or open LyricDisplay and switch to Dock Mode. This page continues by itself.')
+              : text('Open LyricDisplay and switch to Dock Mode. This page continues by itself.')
           );
         }
         return false;

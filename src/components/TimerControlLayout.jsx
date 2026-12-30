@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils';
 import FontSelect from './FontSelect';
 import useHasActiveProjection from '../hooks/useHasActiveProjection';
 import { describeScheduleSourceCheck, isTimedScheduleItem } from '../../shared/scheduleUtils.js';
+import { getFormattingLocale, t } from '../lib/i18n';
 
 const QUICK_MINUTES = [1, 3, 5, 10, 15, 30];
 const SOURCE_ICON_TONES = { ok: 'text-emerald-500', warn: 'text-amber-500', error: 'text-rose-500' };
@@ -41,7 +42,7 @@ const ALIGN_OPTIONS = [
   { value: 'right', label: 'Align timer right', icon: AlignRight },
 ];
 
-const formatScheduleClock = (timestamp) => new Intl.DateTimeFormat(undefined, {
+const formatScheduleClock = (timestamp) => new Intl.DateTimeFormat(getFormattingLocale(), {
   hour: 'numeric',
   minute: '2-digit',
 }).format(new Date(timestamp));
@@ -57,11 +58,12 @@ const formatScheduleVariance = (varianceMs) => {
 const describeScheduleVariance = (projection) => {
   if (!Number.isFinite(projection.varianceMs)) return null;
   if (projection.varianceMs > 0) {
-    return `${projection.isEstimate ? 'At least ' : ''}${formatScheduleVariance(projection.varianceMs)} behind the ideal end.`;
+    const variance = [formatScheduleVariance(projection.varianceMs)];
+    return projection.isEstimate ? t('At least {0} behind the ideal end.', variance) : t('{0} behind the ideal end.', variance);
   }
   return projection.varianceMs < -60_000
-    ? `${formatScheduleVariance(projection.varianceMs)} available before the ideal end.`
-    : 'Aligned with the ideal end time.';
+    ? t('{0} available before the ideal end.', [formatScheduleVariance(projection.varianceMs)])
+    : t('Aligned with the ideal end time.');
 };
 
 const getTimerStatus = (timerState) => {
@@ -143,7 +145,7 @@ const TimerControlLayout = ({
   const hasActiveProjection = useHasActiveProjection();
   // The saved schedule source's latest check, for the header icon (none when no source is saved).
   const sourceStatus = scheduleSourceStatus?.url
-    ? describeScheduleSourceCheck(scheduleSourceStatus.lastCheck, (at) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(at)))
+    ? describeScheduleSourceCheck(scheduleSourceStatus.lastCheck, (at) => new Intl.DateTimeFormat(getFormattingLocale(), { hour: 'numeric', minute: '2-digit' }).format(new Date(at)))
     : null;
   const { dividerClass, mutedText, outlineButtonClass, headerIconButtonClass } = theme;
   const status = getTimerStatus(timerState);

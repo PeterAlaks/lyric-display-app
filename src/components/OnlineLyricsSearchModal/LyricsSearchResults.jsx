@@ -1,5 +1,6 @@
 import { BookOpen, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { getFormattingLocale } from '../../lib/i18n';
 
 const VERSION_LABELS = {
   live: 'Live',
@@ -13,7 +14,7 @@ const VERSION_LABELS = {
   extended: 'Extended',
 };
 
-const nameList = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+const nameList = new Intl.ListFormat(getFormattingLocale() || 'en', { style: 'long', type: 'conjunction' });
 
 const formatDuration = (duration) => {
   const numeric = Number(duration);

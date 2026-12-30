@@ -16,6 +16,7 @@ import {
   isLyricsFileNamePayload,
   shouldBootstrapDesktopSession,
 } from '../../shared/sessionReconciliation.js';
+import { t } from '../lib/i18n';
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -580,9 +581,9 @@ const useSocketEvents = (role, clientPurpose = role) => {
         setLineToSection(derived.lineToSection || {});
       }
 
-      let computedOrigin = 'Setlist';
+      let computedOrigin = t('Setlist');
       if (fileType === 'draft' || origin === 'draft') {
-        computedOrigin = 'Secondary Controller Draft';
+        computedOrigin = t('Secondary Controller Draft');
       }
 
       let finalMetadata;
