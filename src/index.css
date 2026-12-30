@@ -244,6 +244,76 @@
   }
 }
 
+/* ==== Top menu panels ====
+   Each panel mounts when its menu opens, so the pop also plays when moving between menus.
+   The blur sits on a layer behind the panel rather than on the panel itself: a panel with its
+   own backdrop-filter would stop the submenus nested in it from blurring the page. Fading the
+   panel would disable the blur the same way, so the pop only scales. */
+.top-menu-panel {
+  isolation: isolate;
+  background-color: var(--top-menu-surface);
+  transform-origin: top left;
+  animation: top-menu-pop 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes top-menu-pop {
+  from {
+    transform: scale(0.97);
+  }
+}
+
+/* Closing fades the surface and the items separately, not the panel, so the blur holds to the end. */
+.top-menu-panel[data-closing] {
+  animation: top-menu-dismiss 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.top-menu-panel[data-closing]::before,
+.top-menu-panel[data-closing] > * {
+  animation: top-menu-fade 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes top-menu-dismiss {
+  to {
+    transform: scale(0.99);
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+
+@keyframes top-menu-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .top-menu-panel {
+    background-color: transparent;
+  }
+
+  .top-menu-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: calc(0.75rem - 1px);
+    pointer-events: none;
+    background-color: color-mix(in srgb, var(--top-menu-surface) 92%, transparent);
+    backdrop-filter: blur(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-menu-panel {
+    animation: none;
+  }
+
+  .top-menu-panel[data-closing] {
+    display: none;
+  }
+}
+
 /* ==== iOS-style switch ====
    Pressing stretches the thumb toward the side it will travel to; releasing springs it
    across while the track colour fades in step. Everything is a transition on state, so

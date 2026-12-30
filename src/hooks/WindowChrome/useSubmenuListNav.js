@@ -69,10 +69,11 @@ const useSubMenuListNav = ({
   }, []);
 
   const closeSubmenuToParent = useCallback(() => {
-    setOpenMenu(parentMenuId);
+    // Runs from delayed mouse-leave timers too, so never reopen the parent of a menu that has since closed.
+    setOpenMenu((current) => (current === submenuId ? parentMenuId : current));
     setShouldFocusSubmenu(false);
     resetSubmenuIndex();
-  }, [parentMenuId, setOpenMenu, resetSubmenuIndex]);
+  }, [parentMenuId, setOpenMenu, submenuId, resetSubmenuIndex]);
 
   const openSubmenu = useCallback((focusFirst = false, reason) => {
     setOpenMenu(submenuId);

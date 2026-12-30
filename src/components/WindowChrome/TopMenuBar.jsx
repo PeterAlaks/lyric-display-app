@@ -84,6 +84,34 @@ const CaptionGlyph = ({ kind }) => (
   </svg>
 );
 
+// Matches the top-menu-dismiss duration in index.css.
+const MENU_CLOSE_MS = 150;
+
+// Stays mounted briefly after closing so it can fade out, inert so it cannot take clicks or keys.
+// When another menu takes over it leaves at once instead of fading underneath the new one.
+const MenuPanel = ({ id, openMenu, children, ...rest }) => {
+  const isOpen = openMenu === id || Boolean(openMenu?.startsWith(`${id}:`));
+  const canFade = !openMenu || id.startsWith(`${openMenu}:`);
+  const [isPresent, setIsPresent] = useState(isOpen);
+
+  if (isOpen && !isPresent) setIsPresent(true);
+  if (!isOpen && isPresent && !canFade) setIsPresent(false);
+
+  useEffect(() => {
+    if (isOpen || !isPresent) return undefined;
+    const timer = setTimeout(() => setIsPresent(false), MENU_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [isOpen, isPresent]);
+
+  if (!isOpen && !(isPresent && canFade)) return null;
+
+  return (
+    <div {...rest} inert={!isOpen} data-closing={isOpen ? undefined : ''}>
+      {children}
+    </div>
+  );
+};
+
 const Separator = () => <div className="my-1 border-t border-gray-200/70 dark:border-slate-800" />;
 
 const TopMenuBar = () => {
@@ -178,8 +206,10 @@ const TopMenuBar = () => {
 
   const menuHandlers = useMenuHandlers(closeMenu);
 
-  const menuBg = darkMode ? 'bg-slate-900/95 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900';
-  const menuPanelExtra = 'backdrop-blur-md';
+  const menuBg = darkMode
+    ? '[--top-menu-surface:var(--color-slate-900)] border-slate-800 text-slate-100'
+    : '[--top-menu-surface:var(--color-white)] border-slate-200 text-slate-900';
+  const menuPanelExtra = 'top-menu-panel'; // Blur and open/close motion live in index.css
 
   const clearRecentsCloseTimer = useCallback(() => {
     if (recentsCloseTimerRef.current) {
@@ -449,145 +479,139 @@ const TopMenuBar = () => {
             >
               File
             </button>
-            {openMenu && openMenu.startsWith('file') && (
+            <MenuPanel id="file" openMenu={openMenu}
+              className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              onKeyDown={getMenuKeyDown('file')}
+              role="menu"
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['file'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('file')}
+            >
+              <MenuItem ref={(el) => registerItemRef('file', 0, el)} label="New Lyrics" shortcut="Ctrl/Cmd + N" onClick={menuHandlers.handleNewLyrics} active={openMenu?.startsWith('file') && activeIndex === 0} />
+              <MenuItem ref={(el) => registerItemRef('file', 1, el)} label="Load Lyrics" shortcut="Ctrl/Cmd + O" onClick={menuHandlers.handleOpenLyrics} active={openMenu?.startsWith('file') && activeIndex === 1} />
               <div
-                className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                onKeyDown={getMenuKeyDown('file')}
-                role="menu"
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['file'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('file')}
+                className="relative"
+                onMouseEnter={() => {
+                  clearRecentsCloseTimer();
+                  clearImportCloseTimer();
+                }}
+                onMouseLeave={closeRecentsAfterDelay}
               >
-                <MenuItem ref={(el) => registerItemRef('file', 0, el)} label="New Lyrics" shortcut="Ctrl/Cmd + N" onClick={menuHandlers.handleNewLyrics} active={openMenu?.startsWith('file') && activeIndex === 0} />
-                <MenuItem ref={(el) => registerItemRef('file', 1, el)} label="Load Lyrics" shortcut="Ctrl/Cmd + O" onClick={menuHandlers.handleOpenLyrics} active={openMenu?.startsWith('file') && activeIndex === 1} />
-                <div
-                  className="relative"
+                <MenuItem
+                  ref={(el) => registerItemRef('file', 2, el)}
+                  label="Open Recent"
+                  shortcut=">"
+                  onClick={() => { }}
+                  disabled={isLyricVideoStudio}
+                  active={openMenu?.startsWith('file') && activeIndex === 2}
+                  title={isLyricVideoStudio ? controlPanelOnlyTitle : undefined}
                   onMouseEnter={() => {
+                    if (isLyricVideoStudio) return;
+                    clearCloseTimer();
                     clearRecentsCloseTimer();
                     clearImportCloseTimer();
+                    openRecentsSubmenu(false, 'hover');
                   }}
                   onMouseLeave={closeRecentsAfterDelay}
+                />
+                <MenuPanel id="file:recent" openMenu={openMenu}
+                  className={`absolute left-full top-0 ml-1 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+                  role="menu"
+                  tabIndex={0}
+                  ref={(el) => { menuContainerRefs.current['file:recent'] = el; }}
+                  onKeyDown={handleRecentsKeyDown}
+                  onMouseEnter={() => { clearCloseTimer(); clearRecentsCloseTimer(); clearImportCloseTimer(); openRecentsSubmenu(false, 'hover'); }}
+                  onMouseLeave={closeRecentsAfterDelay}
                 >
-                  <MenuItem
-                    ref={(el) => registerItemRef('file', 2, el)}
-                    label="Open Recent"
-                    shortcut=">"
-                    onClick={() => { }}
-                    disabled={isLyricVideoStudio}
-                    active={openMenu?.startsWith('file') && activeIndex === 2}
-                    title={isLyricVideoStudio ? controlPanelOnlyTitle : undefined}
-                    onMouseEnter={() => {
-                      if (isLyricVideoStudio) return;
-                      clearCloseTimer();
-                      clearRecentsCloseTimer();
-                      clearImportCloseTimer();
-                      openRecentsSubmenu(false, 'hover');
-                    }}
-                    onMouseLeave={closeRecentsAfterDelay}
-                  />
-                  {openMenu === 'file:recent' && (
-                    <div
-                      className={`absolute left-full top-0 ml-1 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                      role="menu"
-                      tabIndex={0}
-                      ref={(el) => { menuContainerRefs.current['file:recent'] = el; }}
-                      onKeyDown={handleRecentsKeyDown}
-                      onMouseEnter={() => { clearCloseTimer(); clearRecentsCloseTimer(); clearImportCloseTimer(); openRecentsSubmenu(false, 'hover'); }}
-                      onMouseLeave={closeRecentsAfterDelay}
-                    >
-                      {resetRecentsRefs()}
-                      {recents && recents.length > 0 ? (
-                        recents.map((r, idx) => (
-                          <MenuItem
-                            key={r}
-                            ref={registerRecentItemRef(idx)}
-                            label={stripLyricImportExtension(r.split(/[\\/]/).pop())}
-                            active={openMenu === 'file:recent' && recentsIndex === idx}
-                            onClick={() => menuHandlers.handleOpenRecent(r)}
-                          />
-                        ))
-                      ) : (
-                        <div className="px-3 py-2 text-xs text-gray-400">No recent files</div>
-                      )}
-                      <Separator />
+                  {resetRecentsRefs()}
+                  {recents && recents.length > 0 ? (
+                    recents.map((r, idx) => (
                       <MenuItem
-                        ref={registerRecentItemRef(recents.length)}
-                        label="Clear Recent Files"
-                        onClick={handleClearRecents}
-                        disabled={!recents || recents.length === 0}
-                        active={openMenu === 'file:recent' && recentsIndex === recents.length}
+                        key={r}
+                        ref={registerRecentItemRef(idx)}
+                        label={stripLyricImportExtension(r.split(/[\\/]/).pop())}
+                        active={openMenu === 'file:recent' && recentsIndex === idx}
+                        onClick={() => menuHandlers.handleOpenRecent(r)}
                       />
-                    </div>
+                    ))
+                  ) : (
+                    <div className="px-3 py-2 text-xs text-gray-400">No recent files</div>
                   )}
-                </div>
-                <Separator />
-                <div
-                  className="relative"
+                  <Separator />
+                  <MenuItem
+                    ref={registerRecentItemRef(recents.length)}
+                    label="Clear Recent Files"
+                    onClick={handleClearRecents}
+                    disabled={!recents || recents.length === 0}
+                    active={openMenu === 'file:recent' && recentsIndex === recents.length}
+                  />
+                </MenuPanel>
+              </div>
+              <Separator />
+              <div
+                className="relative"
+                onMouseEnter={() => {
+                  clearRecentsCloseTimer();
+                  clearImportCloseTimer();
+                }}
+                onMouseLeave={closeImportAfterDelay}
+              >
+                <MenuItem
+                  ref={(el) => registerItemRef('file', 3, el)}
+                  label="Import Lyrics"
+                  shortcut=">"
+                  onClick={() => { }}
+                  disabled={!isControlPanelRoute}
+                  active={openMenu?.startsWith('file') && activeIndex === 3}
+                  title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined}
                   onMouseEnter={() => {
+                    if (!isControlPanelRoute) return;
+                    clearCloseTimer();
                     clearRecentsCloseTimer();
                     clearImportCloseTimer();
+                    openImportSubmenu(false, 'hover');
+                  }}
+                  onMouseLeave={closeImportAfterDelay}
+                />
+                <MenuPanel id="file:import" openMenu={openMenu}
+                  className={`absolute left-full top-0 ml-1 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+                  role="menu"
+                  tabIndex={0}
+                  ref={(el) => { menuContainerRefs.current['file:import'] = el; }}
+                  onKeyDown={handleImportKeyDown}
+                  onMouseEnter={() => {
+                    clearCloseTimer();
+                    clearRecentsCloseTimer();
+                    clearImportCloseTimer();
+                    openImportSubmenu(false, 'hover');
                   }}
                   onMouseLeave={closeImportAfterDelay}
                 >
+                  {resetImportRefs()}
                   <MenuItem
-                    ref={(el) => registerItemRef('file', 3, el)}
-                    label="Import Lyrics"
-                    shortcut=">"
-                    onClick={() => { }}
-                    disabled={!isControlPanelRoute}
-                    active={openMenu?.startsWith('file') && activeIndex === 3}
-                    title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined}
-                    onMouseEnter={() => {
-                      if (!isControlPanelRoute) return;
-                      clearCloseTimer();
-                      clearRecentsCloseTimer();
-                      clearImportCloseTimer();
-                      openImportSubmenu(false, 'hover');
-                    }}
-                    onMouseLeave={closeImportAfterDelay}
+                    ref={registerImportItemRef(0)}
+                    label="Search Online Lyrics"
+                    active={openMenu === 'file:import' && importIndex === 0}
+                    onClick={menuHandlers.handleOpenOnlineLyricsSearch}
                   />
-                  {openMenu === 'file:import' && (
-                    <div
-                      className={`absolute left-full top-0 ml-1 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                      role="menu"
-                      tabIndex={0}
-                      ref={(el) => { menuContainerRefs.current['file:import'] = el; }}
-                      onKeyDown={handleImportKeyDown}
-                      onMouseEnter={() => {
-                        clearCloseTimer();
-                        clearRecentsCloseTimer();
-                        clearImportCloseTimer();
-                        openImportSubmenu(false, 'hover');
-                      }}
-                      onMouseLeave={closeImportAfterDelay}
-                    >
-                      {resetImportRefs()}
-                      <MenuItem
-                        ref={registerImportItemRef(0)}
-                        label="Search Online Lyrics"
-                        active={openMenu === 'file:import' && importIndex === 0}
-                        onClick={menuHandlers.handleOpenOnlineLyricsSearch}
-                      />
-                      <MenuItem
-                        ref={registerImportItemRef(1)}
-                        label="Import from EasyWorship"
-                        active={openMenu === 'file:import' && importIndex === 1}
-                        onClick={menuHandlers.handleEasyWorship}
-                      />
-                      <MenuItem
-                        ref={registerImportItemRef(2)}
-                        label="Import from PowerPoint"
-                        active={openMenu === 'file:import' && importIndex === 2}
-                        onClick={menuHandlers.handlePresentationImport}
-                      />
-                    </div>
-                  )}
-                </div>
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('file', 4, el)} label="Quit" shortcut="Alt + F4" onClick={menuHandlers.handleQuit} active={openMenu?.startsWith('file') && activeIndex === 4} />
+                  <MenuItem
+                    ref={registerImportItemRef(1)}
+                    label="Import from EasyWorship"
+                    active={openMenu === 'file:import' && importIndex === 1}
+                    onClick={menuHandlers.handleEasyWorship}
+                  />
+                  <MenuItem
+                    ref={registerImportItemRef(2)}
+                    label="Import from PowerPoint"
+                    active={openMenu === 'file:import' && importIndex === 2}
+                    onClick={menuHandlers.handlePresentationImport}
+                  />
+                </MenuPanel>
               </div>
-            )}
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('file', 4, el)} label="Quit" shortcut="Alt + F4" onClick={menuHandlers.handleQuit} active={openMenu?.startsWith('file') && activeIndex === 4} />
+            </MenuPanel>
           </div>
 
           <div
@@ -603,27 +627,25 @@ const TopMenuBar = () => {
             >
               Edit
             </button>
-            {openMenu === 'edit' && (
-              <div className={`absolute left-0 top-full mt-0 w-64 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                role="menu"
-                onKeyDown={getMenuKeyDown('edit')}
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['edit'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('edit')}
-              >
-                <MenuItem ref={(el) => registerItemRef('edit', 0, el)} label="Undo" shortcut="Ctrl/Cmd + Z" onClick={menuHandlers.handleUndo} active={openMenu === 'edit' && activeIndex === 0} />
-                <MenuItem ref={(el) => registerItemRef('edit', 1, el)} label="Redo" shortcut="Ctrl/Cmd + Shift + Z" onClick={menuHandlers.handleRedo} active={openMenu === 'edit' && activeIndex === 1} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('edit', 2, el)} label="Cut" shortcut="Ctrl/Cmd + X" onClick={() => menuHandlers.handleClipboardAction('cut')} active={openMenu === 'edit' && activeIndex === 2} />
-                <MenuItem ref={(el) => registerItemRef('edit', 3, el)} label="Copy" shortcut="Ctrl/Cmd + C" onClick={() => menuHandlers.handleClipboardAction('copy')} active={openMenu === 'edit' && activeIndex === 3} />
-                <MenuItem ref={(el) => registerItemRef('edit', 4, el)} label="Paste" shortcut="Ctrl/Cmd + V" onClick={() => menuHandlers.handleClipboardAction('paste')} active={openMenu === 'edit' && activeIndex === 4} />
-                <MenuItem ref={(el) => registerItemRef('edit', 5, el)} label="Delete" shortcut="Del" onClick={() => menuHandlers.handleClipboardAction('delete')} active={openMenu === 'edit' && activeIndex === 5} />
-                <MenuItem ref={(el) => registerItemRef('edit', 6, el)} label="Select All" shortcut="Ctrl/Cmd + A" onClick={() => menuHandlers.handleClipboardAction('selectAll')} active={openMenu === 'edit' && activeIndex === 6} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('edit', 7, el)} label="Preferences" shortcut="Ctrl/Cmd + I" onClick={menuHandlers.handlePreferences} active={openMenu === 'edit' && activeIndex === 7} />
-              </div>
-            )}
+            <MenuPanel id="edit" openMenu={openMenu} className={`absolute left-0 top-full mt-0 w-64 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              role="menu"
+              onKeyDown={getMenuKeyDown('edit')}
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['edit'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('edit')}
+            >
+              <MenuItem ref={(el) => registerItemRef('edit', 0, el)} label="Undo" shortcut="Ctrl/Cmd + Z" onClick={menuHandlers.handleUndo} active={openMenu === 'edit' && activeIndex === 0} />
+              <MenuItem ref={(el) => registerItemRef('edit', 1, el)} label="Redo" shortcut="Ctrl/Cmd + Shift + Z" onClick={menuHandlers.handleRedo} active={openMenu === 'edit' && activeIndex === 1} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('edit', 2, el)} label="Cut" shortcut="Ctrl/Cmd + X" onClick={() => menuHandlers.handleClipboardAction('cut')} active={openMenu === 'edit' && activeIndex === 2} />
+              <MenuItem ref={(el) => registerItemRef('edit', 3, el)} label="Copy" shortcut="Ctrl/Cmd + C" onClick={() => menuHandlers.handleClipboardAction('copy')} active={openMenu === 'edit' && activeIndex === 3} />
+              <MenuItem ref={(el) => registerItemRef('edit', 4, el)} label="Paste" shortcut="Ctrl/Cmd + V" onClick={() => menuHandlers.handleClipboardAction('paste')} active={openMenu === 'edit' && activeIndex === 4} />
+              <MenuItem ref={(el) => registerItemRef('edit', 5, el)} label="Delete" shortcut="Del" onClick={() => menuHandlers.handleClipboardAction('delete')} active={openMenu === 'edit' && activeIndex === 5} />
+              <MenuItem ref={(el) => registerItemRef('edit', 6, el)} label="Select All" shortcut="Ctrl/Cmd + A" onClick={() => menuHandlers.handleClipboardAction('selectAll')} active={openMenu === 'edit' && activeIndex === 6} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('edit', 7, el)} label="Preferences" shortcut="Ctrl/Cmd + I" onClick={menuHandlers.handlePreferences} active={openMenu === 'edit' && activeIndex === 7} />
+            </MenuPanel>
           </div>
 
           <div
@@ -639,37 +661,35 @@ const TopMenuBar = () => {
             >
               View
             </button>
-            {openMenu === 'view' && (
-              <div className={`absolute left-0 top-full mt-0 w-80 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                role="menu"
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['view'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('view')}
-                onKeyDown={getMenuKeyDown('view')}
-              >
-                <MenuItem
-                  ref={(el) => registerItemRef('view', 0, el)}
-                  label={
-                    useLyricsStore.getState().themeMode === 'system'
-                      ? `App theme is system managed`
-                      : darkMode ? 'Light Mode' : 'Dark Mode'
-                  }
-                  onClick={menuHandlers.handleToggleDarkMode}
-                  disabled={useLyricsStore.getState().themeMode === 'system'}
-                  active={openMenu === 'view' && activeIndex === 0}
-                  title={useLyricsStore.getState().themeMode === 'system' ? 'Theme is managed by system preferences. Change in Preferences -> Appearance.' : undefined}
-                />
-                <MenuItem ref={(el) => registerItemRef('view', 1, el)} label="Reload" shortcut="Ctrl/Cmd + R" onClick={menuHandlers.handleReload} active={openMenu === 'view' && activeIndex === 1} />
-                <MenuItem ref={(el) => registerItemRef('view', 2, el)} label="Toggle Developer Tools" shortcut="Ctrl/Cmd + Shift + I" onClick={menuHandlers.handleToggleDevTools} active={openMenu === 'view' && activeIndex === 2} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('view', 3, el)} label="Zoom In" shortcut="Ctrl/Cmd +" onClick={() => menuHandlers.handleZoom('in')} active={openMenu === 'view' && activeIndex === 3} />
-                <MenuItem ref={(el) => registerItemRef('view', 4, el)} label="Zoom Out" shortcut="Ctrl/Cmd -" onClick={() => menuHandlers.handleZoom('out')} active={openMenu === 'view' && activeIndex === 4} />
-                <MenuItem ref={(el) => registerItemRef('view', 5, el)} label="Reset Zoom" shortcut="Ctrl/Cmd 0" onClick={() => menuHandlers.handleZoom('reset')} active={openMenu === 'view' && activeIndex === 5} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('view', 6, el)} label="Toggle Fullscreen" shortcut="F11" onClick={handleFullscreenToggle} active={openMenu === 'view' && activeIndex === 6} />
-              </div>
-            )}
+            <MenuPanel id="view" openMenu={openMenu} className={`absolute left-0 top-full mt-0 w-80 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              role="menu"
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['view'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('view')}
+              onKeyDown={getMenuKeyDown('view')}
+            >
+              <MenuItem
+                ref={(el) => registerItemRef('view', 0, el)}
+                label={
+                  useLyricsStore.getState().themeMode === 'system'
+                    ? `App theme is system managed`
+                    : darkMode ? 'Light Mode' : 'Dark Mode'
+                }
+                onClick={menuHandlers.handleToggleDarkMode}
+                disabled={useLyricsStore.getState().themeMode === 'system'}
+                active={openMenu === 'view' && activeIndex === 0}
+                title={useLyricsStore.getState().themeMode === 'system' ? 'Theme is managed by system preferences. Change in Preferences -> Appearance.' : undefined}
+              />
+              <MenuItem ref={(el) => registerItemRef('view', 1, el)} label="Reload" shortcut="Ctrl/Cmd + R" onClick={menuHandlers.handleReload} active={openMenu === 'view' && activeIndex === 1} />
+              <MenuItem ref={(el) => registerItemRef('view', 2, el)} label="Toggle Developer Tools" shortcut="Ctrl/Cmd + Shift + I" onClick={menuHandlers.handleToggleDevTools} active={openMenu === 'view' && activeIndex === 2} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('view', 3, el)} label="Zoom In" shortcut="Ctrl/Cmd +" onClick={() => menuHandlers.handleZoom('in')} active={openMenu === 'view' && activeIndex === 3} />
+              <MenuItem ref={(el) => registerItemRef('view', 4, el)} label="Zoom Out" shortcut="Ctrl/Cmd -" onClick={() => menuHandlers.handleZoom('out')} active={openMenu === 'view' && activeIndex === 4} />
+              <MenuItem ref={(el) => registerItemRef('view', 5, el)} label="Reset Zoom" shortcut="Ctrl/Cmd 0" onClick={() => menuHandlers.handleZoom('reset')} active={openMenu === 'view' && activeIndex === 5} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('view', 6, el)} label="Toggle Fullscreen" shortcut="F11" onClick={handleFullscreenToggle} active={openMenu === 'view' && activeIndex === 6} />
+            </MenuPanel>
           </div>
 
           <div
@@ -685,24 +705,22 @@ const TopMenuBar = () => {
             >
               Output
             </button>
-            {openMenu === 'output' && (
-              <div className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                role="menu"
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['output'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('output')}
-                onKeyDown={getMenuKeyDown('output')}
-              >
-                <MenuItem ref={(el) => registerItemRef('output', 0, el)} label="Project to Display" shortcut="Ctrl/Cmd + Alt + P" onClick={menuHandlers.handleDisplaySettings} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('output', 1, el)} label="Preview Outputs" onClick={menuHandlers.handlePreviewOutputs} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 1} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('output', 2, el)} label="Sync Outputs" onClick={menuHandlers.handleSyncOutputs} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 2} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('output', 3, el)} label="OBS Source Creator" onClick={menuHandlers.handleOpenObsSourceCreator} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 3} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('output', 4, el)} label="NDI Preferences" onClick={menuHandlers.handleNdiPreferences} active={openMenu === 'output' && activeIndex === 4} />
-                <MenuItem ref={(el) => registerItemRef('output', 5, el)} label="User Media Library" onClick={menuHandlers.handleUserMedia} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 5} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-              </div>
-            )}
+            <MenuPanel id="output" openMenu={openMenu} className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              role="menu"
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['output'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('output')}
+              onKeyDown={getMenuKeyDown('output')}
+            >
+              <MenuItem ref={(el) => registerItemRef('output', 0, el)} label="Project to Display" shortcut="Ctrl/Cmd + Alt + P" onClick={menuHandlers.handleDisplaySettings} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <MenuItem ref={(el) => registerItemRef('output', 1, el)} label="Preview Outputs" onClick={menuHandlers.handlePreviewOutputs} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 1} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <MenuItem ref={(el) => registerItemRef('output', 2, el)} label="Sync Outputs" onClick={menuHandlers.handleSyncOutputs} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 2} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('output', 3, el)} label="OBS Source Creator" onClick={menuHandlers.handleOpenObsSourceCreator} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 3} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <MenuItem ref={(el) => registerItemRef('output', 4, el)} label="NDI Preferences" onClick={menuHandlers.handleNdiPreferences} active={openMenu === 'output' && activeIndex === 4} />
+              <MenuItem ref={(el) => registerItemRef('output', 5, el)} label="User Media Library" onClick={menuHandlers.handleUserMedia} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 5} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+            </MenuPanel>
           </div>
 
           <div
@@ -718,26 +736,24 @@ const TopMenuBar = () => {
             >
               Tools
             </button>
-            {openMenu === 'tools' && (
-              <div className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                role="menu"
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['tools'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('tools')}
-                onKeyDown={getMenuKeyDown('tools')}
-              >
-                <MenuItem ref={(el) => registerItemRef('tools', 0, el)} label="Setlist Manager" shortcut="Ctrl/Cmd + Shift + S" onClick={menuHandlers.handleOpenSetlist} disabled={!isControlPanelRoute} active={openMenu === 'tools' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('tools', 1, el)} label="Timer Control" shortcut="Ctrl/Cmd + Shift + T" onClick={menuHandlers.handleOpenTimerControl} active={openMenu === 'tools' && activeIndex === 1} />
-                <MenuItem ref={(el) => registerItemRef('tools', 2, el)} label="Connect Mobile Controller" onClick={menuHandlers.handleConnectMobile} disabled={!isControlPanelRoute} active={openMenu === 'tools' && activeIndex === 2} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('tools', 3, el)} label="LyricDisplay Dock Setup" onClick={menuHandlers.handleObsDockSetup} active={openMenu === 'tools' && activeIndex === 3} />
-                <MenuItem ref={(el) => registerItemRef('tools', 4, el)} label="Lyric Video Studio" onClick={menuHandlers.handleOpenLyricVideoStudio} active={openMenu === 'tools' && activeIndex === 4} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('tools', 5, el)} label="Connection Diagnostics" onClick={menuHandlers.handleConnectionDiagnostics} active={openMenu === 'tools' && activeIndex === 5} />
-                <MenuItem ref={(el) => registerItemRef('tools', 6, el)} label="Production Readiness" onClick={menuHandlers.handlePreServiceHealth} active={openMenu === 'tools' && activeIndex === 6} />
-                <MenuItem ref={(el) => registerItemRef('tools', 7, el)} label="Operator Action Log" onClick={menuHandlers.handleOperatorActionLog} active={openMenu === 'tools' && activeIndex === 7} />
-              </div>
-            )}
+            <MenuPanel id="tools" openMenu={openMenu} className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              role="menu"
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['tools'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('tools')}
+              onKeyDown={getMenuKeyDown('tools')}
+            >
+              <MenuItem ref={(el) => registerItemRef('tools', 0, el)} label="Setlist Manager" shortcut="Ctrl/Cmd + Shift + S" onClick={menuHandlers.handleOpenSetlist} disabled={!isControlPanelRoute} active={openMenu === 'tools' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <MenuItem ref={(el) => registerItemRef('tools', 1, el)} label="Timer Control" shortcut="Ctrl/Cmd + Shift + T" onClick={menuHandlers.handleOpenTimerControl} active={openMenu === 'tools' && activeIndex === 1} />
+              <MenuItem ref={(el) => registerItemRef('tools', 2, el)} label="Connect Mobile Controller" onClick={menuHandlers.handleConnectMobile} disabled={!isControlPanelRoute} active={openMenu === 'tools' && activeIndex === 2} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <MenuItem ref={(el) => registerItemRef('tools', 3, el)} label="LyricDisplay Dock Setup" onClick={menuHandlers.handleObsDockSetup} active={openMenu === 'tools' && activeIndex === 3} />
+              <MenuItem ref={(el) => registerItemRef('tools', 4, el)} label="Lyric Video Studio" onClick={menuHandlers.handleOpenLyricVideoStudio} active={openMenu === 'tools' && activeIndex === 4} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('tools', 5, el)} label="Connection Diagnostics" onClick={menuHandlers.handleConnectionDiagnostics} active={openMenu === 'tools' && activeIndex === 5} />
+              <MenuItem ref={(el) => registerItemRef('tools', 6, el)} label="Production Readiness" onClick={menuHandlers.handlePreServiceHealth} active={openMenu === 'tools' && activeIndex === 6} />
+              <MenuItem ref={(el) => registerItemRef('tools', 7, el)} label="Operator Action Log" onClick={menuHandlers.handleOperatorActionLog} active={openMenu === 'tools' && activeIndex === 7} />
+            </MenuPanel>
           </div>
 
           <div
@@ -753,20 +769,18 @@ const TopMenuBar = () => {
             >
               Window
             </button>
-            {openMenu === 'window' && (
-              <div className={`absolute left-0 top-full mt-0 w-64 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                role="menu"
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['window'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('window')}
-                onKeyDown={getMenuKeyDown('window')}
-              >
-                <MenuItem ref={(el) => registerItemRef('window', 0, el)} label="Minimize" onClick={menuHandlers.handleMinimize} active={openMenu === 'window' && activeIndex === 0} />
-                <MenuItem ref={(el) => registerItemRef('window', 1, el)} label={isMaxOrFull ? 'Restore' : 'Maximize'} onClick={handleMaximizeToggle} active={openMenu === 'window' && activeIndex === 1} />
-                <MenuItem ref={(el) => registerItemRef('window', 2, el)} label="Close" onClick={menuHandlers.handleQuit} active={openMenu === 'window' && activeIndex === 2} />
-              </div>
-            )}
+            <MenuPanel id="window" openMenu={openMenu} className={`absolute left-0 top-full mt-0 w-64 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              role="menu"
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['window'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('window')}
+              onKeyDown={getMenuKeyDown('window')}
+            >
+              <MenuItem ref={(el) => registerItemRef('window', 0, el)} label="Minimize" onClick={menuHandlers.handleMinimize} active={openMenu === 'window' && activeIndex === 0} />
+              <MenuItem ref={(el) => registerItemRef('window', 1, el)} label={isMaxOrFull ? 'Restore' : 'Maximize'} onClick={handleMaximizeToggle} active={openMenu === 'window' && activeIndex === 1} />
+              <MenuItem ref={(el) => registerItemRef('window', 2, el)} label="Close" onClick={menuHandlers.handleQuit} active={openMenu === 'window' && activeIndex === 2} />
+            </MenuPanel>
           </div>
 
           <div
@@ -782,28 +796,26 @@ const TopMenuBar = () => {
             >
               Help
             </button>
-            {openMenu === 'help' && (
-              <div className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
-                role="menu"
-                tabIndex={0}
-                ref={(el) => { menuContainerRefs.current['help'] = el; }}
-                onMouseEnter={clearCloseTimer}
-                onMouseLeave={() => scheduleCloseMenu('help')}
-                onKeyDown={getMenuKeyDown('help')}
-              >
-                <MenuItem ref={(el) => registerItemRef('help', 0, el)} label="Documentation" onClick={menuHandlers.handleDocs} active={openMenu === 'help' && activeIndex === 0} />
-                <MenuItem ref={(el) => registerItemRef('help', 1, el)} label="Integration Guide" onClick={menuHandlers.handleIntegrationGuide} active={openMenu === 'help' && activeIndex === 1} />
-                <MenuItem ref={(el) => registerItemRef('help', 2, el)} label="Keyboard Shortcuts" onClick={menuHandlers.handleShortcuts} active={openMenu === 'help' && activeIndex === 2} />
-                <MenuItem ref={(el) => registerItemRef('help', 3, el)} label="Take the Product Tour" onClick={handleTakeProductTour} disabled={!isControlPanelRoute} active={openMenu === 'help' && activeIndex === 3} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('help', 4, el)} label="GitHub Repository" onClick={menuHandlers.handleRepo} active={openMenu === 'help' && activeIndex === 4} />
-                <Separator />
-                <MenuItem ref={(el) => registerItemRef('help', 5, el)} label="Notifications" onClick={menuHandlers.handleCheckAnnouncements} active={openMenu === 'help' && activeIndex === 5} />
-                <MenuItem ref={(el) => registerItemRef('help', 6, el)} label="More About Author" onClick={() => window.open('https://peteralakembi.design', '_blank', 'noopener,noreferrer')} active={openMenu === 'help' && activeIndex === 6} />
-                <MenuItem ref={(el) => registerItemRef('help', 7, el)} label="About LyricDisplay" onClick={handleAbout} active={openMenu === 'help' && activeIndex === 7} />
-                <MenuItem ref={(el) => registerItemRef('help', 8, el)} label="Support Development" onClick={menuHandlers.handleSupportDev} active={openMenu === 'help' && activeIndex === 8} />
-                <MenuItem ref={(el) => registerItemRef('help', 9, el)} label="Check for Updates" onClick={menuHandlers.handleCheckUpdates} active={openMenu === 'help' && activeIndex === 9} />
-              </div>
-            )}
+            <MenuPanel id="help" openMenu={openMenu} className={`absolute left-0 top-full mt-0 w-72 rounded-xl border shadow-xl z-50 p-1 ${menuBg} ${menuPanelExtra}`}
+              role="menu"
+              tabIndex={0}
+              ref={(el) => { menuContainerRefs.current['help'] = el; }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={() => scheduleCloseMenu('help')}
+              onKeyDown={getMenuKeyDown('help')}
+            >
+              <MenuItem ref={(el) => registerItemRef('help', 0, el)} label="Documentation" onClick={menuHandlers.handleDocs} active={openMenu === 'help' && activeIndex === 0} />
+              <MenuItem ref={(el) => registerItemRef('help', 1, el)} label="Integration Guide" onClick={menuHandlers.handleIntegrationGuide} active={openMenu === 'help' && activeIndex === 1} />
+              <MenuItem ref={(el) => registerItemRef('help', 2, el)} label="Keyboard Shortcuts" onClick={menuHandlers.handleShortcuts} active={openMenu === 'help' && activeIndex === 2} />
+              <MenuItem ref={(el) => registerItemRef('help', 3, el)} label="Take the Product Tour" onClick={handleTakeProductTour} disabled={!isControlPanelRoute} active={openMenu === 'help' && activeIndex === 3} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+              <MenuItem ref={(el) => registerItemRef('help', 4, el)} label="GitHub Repository" onClick={menuHandlers.handleRepo} active={openMenu === 'help' && activeIndex === 4} />
+              <Separator />
+              <MenuItem ref={(el) => registerItemRef('help', 5, el)} label="Notifications" onClick={menuHandlers.handleCheckAnnouncements} active={openMenu === 'help' && activeIndex === 5} />
+              <MenuItem ref={(el) => registerItemRef('help', 6, el)} label="More About Author" onClick={() => window.open('https://peteralakembi.design', '_blank', 'noopener,noreferrer')} active={openMenu === 'help' && activeIndex === 6} />
+              <MenuItem ref={(el) => registerItemRef('help', 7, el)} label="About LyricDisplay" onClick={handleAbout} active={openMenu === 'help' && activeIndex === 7} />
+              <MenuItem ref={(el) => registerItemRef('help', 8, el)} label="Support Development" onClick={menuHandlers.handleSupportDev} active={openMenu === 'help' && activeIndex === 8} />
+              <MenuItem ref={(el) => registerItemRef('help', 9, el)} label="Check for Updates" onClick={menuHandlers.handleCheckUpdates} active={openMenu === 'help' && activeIndex === 9} />
+            </MenuPanel>
           </div>
         </div>
       </div>
