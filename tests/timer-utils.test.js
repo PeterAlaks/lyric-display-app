@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createTimerSlice } from '../src/context/lyricsStore/timerSlice.js';
 import {
+  createLatestElementRef,
+  doesTextElementFit,
+  getTextFitShape,
+  getWorstCaseFitText,
+} from '../src/hooks/useAutoFitText.js';
+import {
   MAX_TIMER_SETS,
+  applyScheduleItemDuration,
   getTimerDisplay,
   getTimerProgress,
   isTimerVisiblyActive,
@@ -12,6 +20,7 @@ import {
   resetActiveTimerRuntime,
   shouldShowGlobalClockDuringPause,
   shouldShowGlobalTimeForManualScheduleItem,
+  shouldFlashTimerDisplay,
 } from '../src/utils/timerUtils.js';
 
 function createTimerStoreHarness() {
@@ -31,6 +40,125 @@ function createTimerStoreHarness() {
     getUpdateCount: () => updateCount,
   };
 }
+
+test('timer autofit measures intrinsic overflow instead of a clipped or transformed box', () => {
+  assert.equal(doesTextElementFit({
+    scrollWidth: 720,
+    scrollHeight: 180,
+    offsetWidth: 480,
+    offsetHeight: 180,
+  }, 500, 240), false);
+
+  assert.equal(doesTextElementFit({
+    scrollWidth: 480,
+    scrollHeight: 180,
+    offsetWidth: 480,
+    offsetHeight: 180,
+  }, 500, 240), true);
+});
+
+test('timer autofit keeps the entering display refs when the previous display exits', () => {
+  let currentElement = null;
+  const setElement = (next) => {
+    currentElement = typeof next === 'function' ? next(currentElement) : next;
+  };
+  const attachElement = createLatestElementRef(setElement);
+  const exitingElement = { id: 'global-clock' };
+  const enteringElement = { id: 'timer' };
+
+  const releaseExitingElement = attachElement(exitingElement);
+  const releaseEnteringElement = attachElement(enteringElement);
+  releaseExitingElement();
+
+  assert.equal(currentElement, enteringElement);
+
+  releaseEnteringElement();
+  assert.equal(currentElement, null);
+});
+
+test('timer autofit sizes digits against the widest glyph so later same-shape values cannot overflow', () => {
+  const digitWidths = { 0: 10, 1: 4, 2: 9, 3: 9, 4: 10, 5: 9, 6: 10, 7: 8, 8: 11, 9: 10 };
+  const measureDigit = (digit) => digitWidths[digit];
+
+  assert.equal(getWorstCaseFitText('1:11', measureDigit), '8:88');
+  assert.equal(getWorstCaseFitText('10:42 PM', measureDigit), '88:88 PM');
+  assert.equal(getWorstCaseFitText('Waiting for time...', measureDigit), 'Waiting for time...');
+  assert.equal(getWorstCaseFitText('', measureDigit), '');
+});
+
+test('time display fits each keyed display state separately during state transitions', async () => {
+  const timeDisplaySource = await readFile(
+    new URL('../src/pages/TimeDisplay.jsx', import.meta.url),
+    'utf8',
+  );
+  const frameStart = timeDisplaySource.indexOf('const TimeDisplayFrame');
+  // The output frame holds the keyed states; the /time page and previews both render it.
+  const pageStart = timeDisplaySource.indexOf('export function TimeOutputFrame');
+
+  // AnimatePresence can re-enter an exiting display without re-running refs, so a single
+  // page-level measurement can end up sizing a display that is no longer on screen.
+  assert.notEqual(frameStart, -1);
+  assert.match(timeDisplaySource.slice(frameStart, pageStart), /useAutoFitText\(/);
+  assert.doesNotMatch(timeDisplaySource.slice(pageStart), /useAutoFitText\(/);
+  assert.match(timeDisplaySource.slice(pageStart), /<AnimatePresence[\s\S]*<TimeDisplayFrame[\s\S]*key=\{displayModeKey\}/);
+});
+
+test('timer-control preview auto-fits hour-long timer values to its own bounds', async () => {
+  const timerControlSource = await readFile(
+    new URL('../src/components/TimerControlModule.jsx', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(timerControlSource, /useAutoFitText/);
+  assert.match(timerControlSource, /getTextFitShape\(previewValue\)/);
+  assert.match(timerControlSource, /ref=\{containerRef\}/);
+  assert.match(timerControlSource, /ref=\{textRef\}/);
+  assert.doesNotMatch(timerControlSource, /clamp\(4rem, 12vw, 10rem\)/);
+  assert.notEqual(getTextFitShape('59:59'), getTextFitShape('1:00:00'));
+  assert.equal(getTextFitShape('1:00:00'), getTextFitShape('9:59:59'));
+});
+
+test('timer-control preview ticks on the projected display\'s second boundaries regardless of focus', async () => {
+  const timerControlSource = await readFile(
+    new URL('../src/components/TimerControlModule.jsx', import.meta.url),
+    'utf8',
+  );
+  const previewStart = timerControlSource.indexOf('const TimerPreview');
+  const previewSource = timerControlSource.slice(previewStart, timerControlSource.indexOf('TimerPreview.displayName'));
+
+  assert.match(timerControlSource, /createTimerRenderClock\(\{[\s\S]*activeRenderIntervalMs:\s*1000/);
+  assert.match(previewSource, /useTimerPreviewNow\(timerState, needsClock\)/);
+  // The preview used to slow to 2 s when unfocused and 5–15 s otherwise.
+  assert.doesNotMatch(timerControlSource, /useWindowActive|previewTickMs|document\.hasFocus\(\)/);
+});
+
+test('timer autofit invalidates cached measurements after projection routing and visibility flicker', async () => {
+  const [autoFitSource, outputRegistrySource, projectOutputSource] = await Promise.all([
+    readFile(new URL('../src/hooks/useAutoFitText.js', import.meta.url), 'utf8'),
+    readFile(new URL('../shared/outputRegistry.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/components/ProjectOutputModal.jsx', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(outputRegistrySource, /PROJECTION_SYNC_CHANNEL/);
+  assert.match(projectOutputSource, /new BroadcastChannel\(PROJECTION_SYNC_CHANNEL\)/);
+  assert.match(autoFitSource, /new BroadcastChannel\(PROJECTION_SYNC_CHANNEL\)/);
+  assert.match(autoFitSource, /addEventListener\('resize', scheduleRecoveryFit\)/);
+  assert.match(autoFitSource, /addEventListener\('pageshow', scheduleRecoveryFit\)/);
+  assert.match(autoFitSource, /addEventListener\('visibilitychange', recoverWhenVisible\)/);
+  assert.match(autoFitSource, /scheduleFit\(\{ ignoreCache: true \}\)/);
+});
+
+test('schedule timer transport keeps time adjustments separate from previous and next navigation', async () => {
+  const timerLayoutSource = await readFile(
+    new URL('../src/components/TimerControlLayout.jsx', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(timerLayoutSource, /actions\.addTime\(-300000\)[\s\S]*?>-5m</);
+  assert.match(timerLayoutSource, /actions\.jumpToSet\(timerState\.activeSetIndex - 1\)/);
+  assert.match(timerLayoutSource, /<SkipBack[^>]*\s\/>Previous/);
+  assert.match(timerLayoutSource, /grid grid-cols-2 gap-2[\s\S]*?<SkipForward[^>]*\s\/>\{[^\n]*'Next'[^\n]*'Finish'/);
+});
 
 test('timer progress advances for normalized stage panel countdown state', () => {
   const startTime = 1_000_000;
@@ -184,6 +312,33 @@ test('timer display scale normalization preserves defaults, migrations, and cust
 
   assert.equal(state.display.otherItemsScale, 0.1);
   assert.equal(state.display.globalClockScale, 0.1);
+});
+
+test('the timer look upgrades only where the old default was never changed', () => {
+  const fresh = normalizeTimerDisplaySettings({});
+  assert.notEqual(fresh.timerFontFamily, 'Bebas Neue');
+  assert.notEqual(fresh.accentColor, fresh.warningColor);
+
+  const oldDefault = {
+    fontFamily: 'Bebas Neue', timerFontFamily: 'Bebas Neue', textColor: '#FFFFFF', accentColor: '#FFA500',
+    warningColor: '#F59E0B', criticalColor: '#EF4444', backgroundColor: '#000000', timerBold: true,
+    otherItemsScale: 0.1, globalClockScale: 0.1,
+  };
+  // Using "Flash display" stamps the settings without restyling anything.
+  const flashed = normalizeTimerDisplaySettings({ ...oldDefault, displayUpdatedAt: 1_000_000, clockHour12: true });
+  assert.equal(flashed.timerFontFamily, fresh.timerFontFamily);
+  assert.equal(flashed.accentColor, fresh.accentColor);
+  assert.equal(flashed.clockHour12, true);
+  assert.equal(flashed.displayUpdatedAt, 1_000_000);
+
+  const customised = normalizeTimerDisplaySettings({ ...oldDefault, textColor: '#00FF00' });
+  assert.equal(customised.timerFontFamily, 'Bebas Neue');
+  assert.equal(customised.accentColor, '#FFA500');
+
+  // Choosing the old look again afterwards sticks.
+  const chosen = normalizeTimerDisplaySettings({ ...fresh, ...oldDefault });
+  assert.equal(chosen.timerFontFamily, 'Bebas Neue');
+  assert.deepEqual(normalizeTimerDisplaySettings(chosen), chosen);
 });
 
 test('timer display sync ignores equal timestamped settings', () => {
@@ -359,4 +514,142 @@ test('active timer runtime is reset when hydrating a new app session', () => {
   assert.equal(state.remaining, null);
   assert.equal(state.durationMs, 0);
   assert.equal(state.display.label, 'Service Timer');
+});
+
+test('timer flash modes: off, critical only (default), critical and after zero, and always', () => {
+  const startTime = 1_000_000;
+  const durationMs = 120_000;
+  const running = {
+    status: 'running',
+    running: true,
+    paused: false,
+    mode: 'countdown',
+    phase: 'timer',
+    durationMs,
+    startTime,
+    endTime: startTime + durationMs,
+    warningMs: 60_000,
+    criticalMs: 30_000,
+    sets: [],
+  };
+  const early = startTime + 10_000;
+  const critical = startTime + durationMs - 10_000;
+  const pastZero = startTime + durationMs + 5_000;
+  const finished = { ...running, status: 'finished', running: false, finished: true };
+  const idle = { ...running, status: 'idle', running: false, endTime: null, startTime: null };
+  const flash = (state, now, flashMode) => shouldFlashTimerDisplay(state, { flashMode }, now);
+
+  assert.equal(normalizeTimerDisplaySettings({}).flashMode, 'critical');
+  assert.equal(normalizeTimerDisplaySettings({ flashMode: 'sometimes' }).flashMode, 'critical');
+  assert.equal(normalizeTimerDisplaySettings({ flashMode: 'afterZero' }).flashMode, 'afterZero');
+
+  for (const now of [early, critical, pastZero]) assert.equal(flash(running, now, 'off'), false);
+
+  assert.equal(flash(running, early, undefined), false);
+  assert.equal(flash(running, critical, undefined), true);
+  assert.equal(flash(running, pastZero, 'critical'), false);
+  assert.equal(flash(finished, pastZero, 'critical'), false);
+
+  assert.equal(flash(running, early, 'afterZero'), false);
+  assert.equal(flash(running, critical, 'afterZero'), true);
+  assert.equal(flash(running, pastZero, 'afterZero'), true);
+  assert.equal(flash({ ...running, overrunMode: true }, pastZero, 'afterZero'), true);
+  assert.equal(flash(finished, pastZero, 'afterZero'), true);
+  assert.equal(flash(idle, pastZero, 'afterZero'), false);
+
+  assert.equal(flash(running, early, 'always'), true);
+  assert.equal(flash({ ...running, mode: 'countup', endTime: null }, early, 'always'), true);
+  assert.equal(flash({ ...running, paused: true, status: 'paused', pausedRemainingMs: 60_000 }, early, 'always'), false);
+  assert.equal(flash(idle, early, 'always'), false);
+});
+
+test('a manual flash pulses the display whatever it shows, independent of the flash mode', () => {
+  const startTime = 1_000_000;
+  const running = {
+    status: 'running',
+    running: true,
+    paused: false,
+    mode: 'countdown',
+    phase: 'timer',
+    durationMs: 600_000,
+    startTime,
+    endTime: startTime + 600_000,
+    warningMs: 60_000,
+    criticalMs: 30_000,
+    sets: [],
+  };
+  const paused = { ...running, status: 'paused', paused: true, endTime: null, pausedRemainingMs: 300_000 };
+  const idle = { status: 'idle', running: false, paused: false };
+  const finished = { ...running, status: 'finished', running: false, finished: true, endTime: null };
+  const now = startTime + 10_000;
+
+  assert.equal(normalizeTimerDisplaySettings({}).manualFlash, false);
+  assert.equal(normalizeTimerDisplaySettings({ manualFlash: 'yes' }).manualFlash, false);
+  assert.equal(normalizeTimerDisplaySettings({ manualFlash: true }).manualFlash, true);
+
+  for (const state of [running, paused, idle, finished]) {
+    for (const flashMode of ['off', 'critical', 'afterZero', 'always']) {
+      assert.equal(shouldFlashTimerDisplay(state, { flashMode, manualFlash: true }, now), true);
+    }
+  }
+  assert.equal(shouldFlashTimerDisplay(idle, { flashMode: 'always', manualFlash: false }, now), false);
+});
+
+test('giving the live manual schedule item a duration turns its count-up into a countdown from now', () => {
+  const startTime = 1_000_000;
+  const now = startTime + 4 * 60_000;
+  const sets = [
+    { id: 'welcome', label: 'Welcome', durationMs: 5 * 60_000 },
+    { id: 'sermon', label: 'Sermon', timed: false },
+    { id: 'offering', label: 'Offering', timed: false },
+  ];
+  const live = normalizeTimerState({
+    status: 'running',
+    running: true,
+    paused: false,
+    mode: 'countup',
+    phase: 'timer',
+    label: 'Sermon',
+    durationMs: 0,
+    startTime,
+    endTime: null,
+    sets,
+    activeSetIndex: 1,
+    revision: 7,
+  });
+
+  const timed = applyScheduleItemDuration(live, 'sermon', 30 * 60_000, now);
+  assert.equal(timed.mode, 'countdown');
+  assert.equal(timed.durationMs, 30 * 60_000);
+  assert.equal(timed.startTime, now);
+  assert.equal(timed.endTime, now + 30 * 60_000);
+  assert.equal(timed.running, true);
+  assert.equal(timed.activeSetIndex, 1);
+  assert.equal(timed.revision, 7);
+  assert.equal(timed.sets[1].timed, true);
+  assert.equal(timed.sets[1].durationMs, 30 * 60_000);
+  assert.equal(getTimerDisplay(timed, now), '30:00');
+
+  const pausedLive = { ...live, status: 'paused', paused: true, elapsedBeforePauseMs: 4 * 60_000 };
+  const timedWhilePaused = applyScheduleItemDuration(pausedLive, 'sermon', 10 * 60_000, now);
+  assert.equal(timedWhilePaused.mode, 'countdown');
+  assert.equal(timedWhilePaused.paused, true);
+  assert.equal(timedWhilePaused.endTime, null);
+  assert.equal(timedWhilePaused.elapsedBeforePauseMs, 0);
+  assert.equal(timedWhilePaused.pausedRemainingMs, 10 * 60_000);
+  assert.equal(getTimerDisplay(timedWhilePaused, now), '10:00');
+
+  const upcoming = applyScheduleItemDuration(live, 'offering', 5 * 60_000, now);
+  assert.equal(upcoming.mode, 'countup', 'an upcoming item leaves the live count-up alone');
+  assert.equal(upcoming.startTime, startTime);
+  assert.equal(upcoming.sets[2].durationMs, 5 * 60_000);
+
+  const duringTransition = { ...live, phase: 'indicator', mode: 'countdown', activeSetIndex: 0, endTime: now + 5_000 };
+  const nextDuringTransition = applyScheduleItemDuration(duringTransition, 'sermon', 20 * 60_000, now);
+  assert.equal(nextDuringTransition.phase, 'indicator');
+  assert.equal(nextDuringTransition.endTime, now + 5_000);
+  assert.equal(nextDuringTransition.sets[1].durationMs, 20 * 60_000);
+
+  assert.equal(applyScheduleItemDuration(live, 'welcome', 60_000, now), null);
+  assert.equal(applyScheduleItemDuration(live, 'missing', 60_000, now), null);
 });

@@ -48,6 +48,12 @@ export const getTimerRenderBucket = (timerState, now, intervalMs = 1_000) => {
   return Math.floor(currentTime / interval);
 };
 
+/** Renderer console warnings reach the session log as plain text, so the details go in the message. */
+export const describeTimerRenderDelay = ({ delayMs, pollIntervalMs, visibilityState } = {}) => (
+  `[TimerClock] Active timer render tick was delayed by ${Math.round(Number(delayMs) || 0)}ms `
+  + `(poll ${pollIntervalMs}ms, page ${visibilityState || 'unknown'})`
+);
+
 const defaultMonotonicNow = () => (
   typeof performance !== 'undefined' && typeof performance.now === 'function'
     ? performance.now()

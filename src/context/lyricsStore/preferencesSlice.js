@@ -11,18 +11,22 @@ import {
   DEFAULT_PREVIEW_SETTINGS,
   normalizePreviewSettings,
 } from '../../../shared/previewSettings.js';
+import {
+  DEFAULT_PASTE_LINES_PER_SLIDE,
+  normalizePasteLinesPerSlide,
+} from '../../utils/songDocumentEditing.js';
 
 let maxFileSizeLimit = 2;
 
 export const createPreferencesSlice = (set) => ({
   showTooltips: true,
-  appLanguage: 'en',
   showTutorialPopovers: true,
   showCanvasFloatingToolbar: true,
   toastSoundsMuted: false,
   skipSectionTitlesOnKeyboard: true,
   previewLinesEnabled: false,
   canvasCleanupOnPaste: true,
+  pasteLinesPerSlide: DEFAULT_PASTE_LINES_PER_SLIDE,
   formattingCapitalizeFirstLetter: true,
   formattingCapitalizeReligiousTerms: true,
   formattingCapitalizedWords: [...DEFAULT_CAPITALIZED_WORDS],
@@ -33,13 +37,13 @@ export const createPreferencesSlice = (set) => ({
   previewSettings: { ...DEFAULT_PREVIEW_SETTINGS },
 
   setShowTooltips: (show) => set({ showTooltips: show }),
-  setAppLanguage: (language) => set({ appLanguage: language }),
   setShowTutorialPopovers: (show) => set({ showTutorialPopovers: show }),
   setShowCanvasFloatingToolbar: (show) => set({ showCanvasFloatingToolbar: show }),
   setToastSoundsMuted: (muted) => set({ toastSoundsMuted: muted }),
   setSkipSectionTitlesOnKeyboard: (enabled) => set({ skipSectionTitlesOnKeyboard: enabled }),
   setPreviewLinesEnabled: (enabled) => set({ previewLinesEnabled: enabled }),
   setCanvasCleanupOnPaste: (enabled) => set({ canvasCleanupOnPaste: enabled }),
+  setPasteLinesPerSlide: (count) => set({ pasteLinesPerSlide: normalizePasteLinesPerSlide(count) }),
   setFormattingCapitalizeFirstLetter: (enabled) => set({ formattingCapitalizeFirstLetter: enabled }),
   setFormattingCapitalizeReligiousTerms: (enabled) => set({ formattingCapitalizeReligiousTerms: enabled }),
   setFormattingCapitalizedWords: (words) => set({

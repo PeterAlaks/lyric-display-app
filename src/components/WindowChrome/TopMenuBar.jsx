@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Minus, Square, Copy, X, Minimize2 } from 'lucide-react';
+import { Minimize2 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useDarkModeState } from '@/hooks/useStoreSelectors';
 import useLyricsStore from '@/context/LyricsStore';
@@ -7,6 +7,7 @@ import useTopMenuState from '@/hooks/WindowChrome/useTopMenuState';
 import useSubMenuListNav from '@/hooks/WindowChrome/useSubmenuListNav';
 import useMenuHandlers from '@/hooks/WindowChrome/useMenuHandlers';
 import { START_FIRST_RUN_TOUR_EVENT } from '@/utils/firstRunTour';
+import { stripLyricImportExtension } from '../../../shared/lyricImportRegistry.js';
 
 const dragRegion = { WebkitAppRegion: 'drag' };
 const noDrag = { WebkitAppRegion: 'no-drag' };
@@ -50,6 +51,37 @@ const MenuSectionTitle = ({ children }) => (
   <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-400">
     {children}
   </div>
+);
+
+// Caption glyphs drawn on a 10px grid in the style of the Windows 11 title bar. Lucide has no
+// restore-down glyph, and its Minus/Square/X are heavier than native caption buttons.
+const CAPTION_GLYPH_PATHS = {
+  minimize: <path d="M0 5.5h10" />,
+  maximize: <rect x="0.5" y="0.5" width="9" height="9" rx="1.25" />,
+  restore: (
+    <>
+      <rect x="0.5" y="2.5" width="7" height="7" rx="1.25" />
+      <path d="M2.5 2.5v-.75c0-.69.56-1.25 1.25-1.25h4.5c.69 0 1.25.56 1.25 1.25v4.5c0 .69-.56 1.25-1.25 1.25H7.5" />
+    </>
+  ),
+  close: <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />,
+};
+
+const CaptionGlyph = ({ kind }) => (
+  <svg
+    aria-hidden
+    viewBox="0 0 10 10"
+    width="10"
+    height="10"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="shrink-0"
+  >
+    {CAPTION_GLYPH_PATHS[kind]}
+  </svg>
 );
 
 const Separator = () => <div className="my-1 border-t border-gray-200/70 dark:border-slate-800" />;
@@ -363,7 +395,7 @@ const TopMenuBar = () => {
     return (
       <div
         ref={barRef}
-        className={`relative z-[1500] h-9 flex items-center justify-center border-b text-[12px] ${darkMode ? 'bg-slate-900/90 border-slate-800 text-slate-100' : 'bg-slate-50/95 border-slate-200 text-slate-900'}`}
+        className={`relative z-1500 h-9 flex items-center justify-center border-b text-[12px] ${darkMode ? 'bg-slate-900/90 border-slate-800 text-slate-100' : 'bg-slate-50/95 border-slate-200 text-slate-900'}`}
         style={dragRegion}
       >
         <button
@@ -387,13 +419,13 @@ const TopMenuBar = () => {
   return (
     <div
       ref={barRef}
-      className={`relative z-[1500] h-9 flex items-center justify-between ${isMac ? 'pl-[78px]' : 'pl-2.5'} pr-0 border-b text-[12px] ${darkMode ? 'bg-slate-900/90 border-slate-800 text-slate-100' : 'bg-slate-50/95 border-slate-200 text-slate-900'}`}
+      className={`relative z-1500 h-9 flex items-center justify-between ${isMac ? 'pl-19.5' : 'pl-2.5'} pr-0 border-b text-[12px] ${darkMode ? 'bg-slate-900/90 border-slate-800 text-slate-100' : 'bg-slate-50/95 border-slate-200 text-slate-900'}`}
       onDoubleClickCapture={handleBarDoubleClick}
       style={dragRegion}
     >
       <div className="flex items-center gap-2 flex-1 min-w-0">
         <div className="flex items-center gap-2 pr-2" style={noDrag}>
-          {showFallbackIcon && <div className="h-3.5 w-3.5 rounded-sm bg-gradient-to-br from-blue-500 to-indigo-600" aria-hidden />}
+          {showFallbackIcon && <div className="h-3.5 w-3.5 rounded-sm bg-linear-to-br from-blue-500 to-indigo-600" aria-hidden />}
           <img
             src="/LyricDisplay-icon.png"
             alt="LyricDisplay"
@@ -470,7 +502,7 @@ const TopMenuBar = () => {
                           <MenuItem
                             key={r}
                             ref={registerRecentItemRef(idx)}
-                            label={r.split(/[\\/]/).pop()}
+                            label={stripLyricImportExtension(r.split(/[\\/]/).pop())}
                             active={openMenu === 'file:recent' && recentsIndex === idx}
                             onClick={() => menuHandlers.handleOpenRecent(r)}
                           />
@@ -662,7 +694,7 @@ const TopMenuBar = () => {
                 onMouseLeave={() => scheduleCloseMenu('output')}
                 onKeyDown={getMenuKeyDown('output')}
               >
-                <MenuItem ref={(el) => registerItemRef('output', 0, el)} label="Project to Display" onClick={menuHandlers.handleDisplaySettings} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
+                <MenuItem ref={(el) => registerItemRef('output', 0, el)} label="Project to Display" shortcut="Ctrl/Cmd + Alt + P" onClick={menuHandlers.handleDisplaySettings} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
                 <MenuItem ref={(el) => registerItemRef('output', 1, el)} label="Preview Outputs" onClick={menuHandlers.handlePreviewOutputs} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 1} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
                 <MenuItem ref={(el) => registerItemRef('output', 2, el)} label="Sync Outputs" onClick={menuHandlers.handleSyncOutputs} disabled={!isControlPanelRoute} active={openMenu === 'output' && activeIndex === 2} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
                 <Separator />
@@ -696,7 +728,7 @@ const TopMenuBar = () => {
                 onKeyDown={getMenuKeyDown('tools')}
               >
                 <MenuItem ref={(el) => registerItemRef('tools', 0, el)} label="Setlist Manager" shortcut="Ctrl/Cmd + Shift + S" onClick={menuHandlers.handleOpenSetlist} disabled={!isControlPanelRoute} active={openMenu === 'tools' && activeIndex === 0} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
-                <MenuItem ref={(el) => registerItemRef('tools', 1, el)} label="Timer Control" onClick={menuHandlers.handleOpenTimerControl} active={openMenu === 'tools' && activeIndex === 1} />
+                <MenuItem ref={(el) => registerItemRef('tools', 1, el)} label="Timer Control" shortcut="Ctrl/Cmd + Shift + T" onClick={menuHandlers.handleOpenTimerControl} active={openMenu === 'tools' && activeIndex === 1} />
                 <MenuItem ref={(el) => registerItemRef('tools', 2, el)} label="Connect Mobile Controller" onClick={menuHandlers.handleConnectMobile} disabled={!isControlPanelRoute} active={openMenu === 'tools' && activeIndex === 2} title={!isControlPanelRoute ? controlPanelOnlyTitle : undefined} />
                 <MenuItem ref={(el) => registerItemRef('tools', 3, el)} label="LyricDisplay Dock Setup" onClick={menuHandlers.handleObsDockSetup} active={openMenu === 'tools' && activeIndex === 3} />
                 <MenuItem ref={(el) => registerItemRef('tools', 4, el)} label="Lyric Video Studio" onClick={menuHandlers.handleOpenLyricVideoStudio} active={openMenu === 'tools' && activeIndex === 4} />
@@ -766,7 +798,7 @@ const TopMenuBar = () => {
                 <MenuItem ref={(el) => registerItemRef('help', 4, el)} label="GitHub Repository" onClick={menuHandlers.handleRepo} active={openMenu === 'help' && activeIndex === 4} />
                 <Separator />
                 <MenuItem ref={(el) => registerItemRef('help', 5, el)} label="Notifications" onClick={menuHandlers.handleCheckAnnouncements} active={openMenu === 'help' && activeIndex === 5} />
-                <MenuItem ref={(el) => registerItemRef('help', 6, el)} label="More About Author" onClick={() => window.open('https://linktr.ee/peteralaks', '_blank', 'noopener,noreferrer')} active={openMenu === 'help' && activeIndex === 6} />
+                <MenuItem ref={(el) => registerItemRef('help', 6, el)} label="More About Author" onClick={() => window.open('https://peteralakembi.design', '_blank', 'noopener,noreferrer')} active={openMenu === 'help' && activeIndex === 6} />
                 <MenuItem ref={(el) => registerItemRef('help', 7, el)} label="About LyricDisplay" onClick={handleAbout} active={openMenu === 'help' && activeIndex === 7} />
                 <MenuItem ref={(el) => registerItemRef('help', 8, el)} label="Support Development" onClick={menuHandlers.handleSupportDev} active={openMenu === 'help' && activeIndex === 8} />
                 <MenuItem ref={(el) => registerItemRef('help', 9, el)} label="Check for Updates" onClick={menuHandlers.handleCheckUpdates} active={openMenu === 'help' && activeIndex === 9} />
@@ -785,7 +817,7 @@ const TopMenuBar = () => {
             className={`h-9 w-12 flex items-center justify-center transition ${darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-200'} ${!windowState.isFocused ? 'opacity-50' : ''}`}
             aria-label="Minimize window"
           >
-            <Minus className="w-4 h-4" />
+            <CaptionGlyph kind="minimize" />
           </button>
           <button
             type="button"
@@ -794,7 +826,7 @@ const TopMenuBar = () => {
             className={`h-9 w-12 flex items-center justify-center transition ${darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-200'} ${!windowState.isFocused ? 'opacity-50' : ''}`}
             aria-label={windowState.isMaximized ? 'Restore window' : 'Maximize window'}
           >
-            {isMaxOrFull ? <Copy className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+            <CaptionGlyph kind={isMaxOrFull ? 'restore' : 'maximize'} />
           </button>
           <button
             type="button"
@@ -804,7 +836,7 @@ const TopMenuBar = () => {
               } ${!windowState.isFocused ? 'opacity-50' : ''}`}
             aria-label="Close window"
           >
-            <X className="w-4 h-4" />
+            <CaptionGlyph kind="close" />
           </button>
         </div>
       )}

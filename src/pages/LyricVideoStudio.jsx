@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button';
 import { Tooltip } from '../components/ui/tooltip';
 import useToast from '../hooks/useToast';
 import useModal from '../hooks/useModal';
+import useHasActiveProjection from '../hooks/useHasActiveProjection';
 import { parseLrc } from '../utils/asyncLyricsParser';
 import { createDefaultOutputSettings } from '../context/lyricsStore/outputSlice.js';
 import {
@@ -28,6 +29,7 @@ import {
 import { isCommandFocusProtected } from '../../shared/commandSafetyPolicy.js';
 import {
   DEFAULT_LYRIC_VIDEO_VISUALIZER,
+  LYRIC_VIDEO_BACKGROUND_SOURCES,
   normalizeLyricVideoVisualizer,
 } from '../../shared/lyricVideoVisualizer.js';
 import { openFileNavigator } from '../utils/fileNavigatorEvents';
@@ -45,8 +47,8 @@ const DEFAULT_LYRIC_VIDEO_SETTINGS = createDefaultOutputSettings({
   backgroundOpacity: 0,
   fullScreenMode: true,
   fullScreenBackgroundType: 'color',
-  fullScreenBackgroundColor: '#111827',
-  fullScreenBackgroundPaint: { type: 'solid', color: '#111827' },
+  fullScreenBackgroundColor: '#000000',
+  fullScreenBackgroundPaint: { type: 'solid', color: '#000000' },
   alwaysShowBackground: true,
   transitionAnimation: 'fade',
   transitionSpeed: 220,
@@ -115,9 +117,14 @@ const getVideoDurationMs = (project = {}) => (
   + getOutroDurationMs(project)
 );
 
-const mergePersistedProject = (persistedProject) => {
+const mergePersistedProject = (persistedProject, persistedSettings) => {
   const safeProject = persistedProject && typeof persistedProject === 'object' ? persistedProject : {};
   const { openingScreen: _legacyOpeningScreen, ...safeProjectWithoutLegacyOpening } = safeProject;
+  const legacyBackgroundSource = safeProject.visualizer?.source === 'style'
+    ? (persistedSettings?.fullScreenBackgroundType === 'media'
+      ? 'media'
+      : 'color')
+    : safeProject.visualizer?.source;
   return {
     ...DEFAULT_PROJECT,
     ...safeProjectWithoutLegacyOpening,
@@ -131,11 +138,56 @@ const mergePersistedProject = (persistedProject) => {
       ...DEFAULT_PROJECT.exportSettings,
       ...(safeProject.exportSettings || {}),
     },
-    visualizer: normalizeLyricVideoVisualizer(safeProject.visualizer),
+    visualizer: normalizeLyricVideoVisualizer({
+      ...safeProject.visualizer,
+      source: legacyBackgroundSource,
+    }),
     intro: {
       ...DEFAULT_PROJECT.intro,
       ...(safeProject.intro || safeProject.openingScreen || {}),
     },
+  };
+};
+
+const normalizeLyricVideoStyleSettings = (settings = {}) => ({
+  ...DEFAULT_LYRIC_VIDEO_SETTINGS,
+  ...(settings || {}),
+  fullScreenMode: true,
+  alwaysShowBackground: true,
+});
+
+const buildLyricVideoVisualSettings = ({
+  styleSettings,
+  studioSettings,
+  visualizer,
+}) => {
+  const normalizedVisualizer = normalizeLyricVideoVisualizer(visualizer);
+  const backgroundType = normalizedVisualizer.source === LYRIC_VIDEO_BACKGROUND_SOURCES.BUTTERCHURN
+    ? 'visualizer'
+    : normalizedVisualizer.source;
+
+  return {
+    ...DEFAULT_LYRIC_VIDEO_SETTINGS,
+    ...(styleSettings || {}),
+    fullScreenMode: true,
+    alwaysShowBackground: true,
+    fullScreenBackgroundType: backgroundType,
+    fullScreenBackgroundColor: studioSettings.fullScreenBackgroundColor || '#000000',
+    fullScreenBackgroundPaint: studioSettings.fullScreenBackgroundPaint || { type: 'solid', color: '#000000' },
+    fullScreenBackgroundOpacity: studioSettings.fullScreenBackgroundOpacity ?? 10,
+    fullScreenBackgroundMedia: studioSettings.fullScreenBackgroundMedia || null,
+    fullScreenBackgroundMediaName: studioSettings.fullScreenBackgroundMediaName || '',
+    backgroundMediaTransitionAnimation: studioSettings.backgroundMediaTransitionAnimation,
+    backgroundMediaTransitionDuration: studioSettings.backgroundMediaTransitionDuration,
+    fullScreenElementEnabled: Boolean(studioSettings.fullScreenElementEnabled),
+    fullScreenElementMedia: studioSettings.fullScreenElementMedia || null,
+    fullScreenElementMediaName: studioSettings.fullScreenElementMediaName || '',
+    fullScreenElementScale: studioSettings.fullScreenElementScale,
+    fullScreenElementPosition: studioSettings.fullScreenElementPosition,
+    fullScreenElementPaddingX: studioSettings.fullScreenElementPaddingX,
+    fullScreenElementPaddingY: studioSettings.fullScreenElementPaddingY,
+    fullScreenElementOpacity: studioSettings.fullScreenElementOpacity,
+    fullScreenElementBlur: studioSettings.fullScreenElementBlur,
   };
 };
 
@@ -144,6 +196,7 @@ export default function LyricVideoStudio() {
   const location = useLocation();
   const { showToast } = useToast();
   const { showModal } = useModal();
+  const hasActiveProjection = useHasActiveProjection();
   const persistedStateRef = useRef(readLyricVideoStudioState());
   const audioRef = useRef(null);
   const rafRef = useRef(null);
@@ -171,16 +224,23 @@ export default function LyricVideoStudio() {
     () => allOutputIds.filter((id) => id.startsWith('output')),
     [allOutputIds]
   );
-  const [project, setProject] = useState(() => mergePersistedProject(persistedStateRef.current?.project));
-  const [lyricVideoSettings, setLyricVideoSettings] = useState(() => ({
-    ...DEFAULT_LYRIC_VIDEO_SETTINGS,
-    ...(persistedStateRef.current?.lyricVideoSettings || {}),
-  }));
+  const [project, setProject] = useState(() => mergePersistedProject(
+    persistedStateRef.current?.project,
+    persistedStateRef.current?.lyricVideoSettings
+  ));
+  const [lyricVideoSettings, setLyricVideoSettings] = useState(() => (
+    normalizeLyricVideoStyleSettings(persistedStateRef.current?.lyricVideoSettings)
+  ));
   const outputStyleSource = project.styleSource === 'lyricVideo' ? 'output1' : project.styleSource;
   const { settings: outputVisualSettings } = useOutputSettings(outputStyleSource);
-  const visualSettings = project.styleSource === 'lyricVideo'
+  const selectedStyleSettings = project.styleSource === 'lyricVideo'
     ? lyricVideoSettings
     : outputVisualSettings;
+  const visualSettings = useMemo(() => buildLyricVideoVisualSettings({
+    styleSettings: selectedStyleSettings,
+    studioSettings: lyricVideoSettings,
+    visualizer: project.visualizer,
+  }), [lyricVideoSettings, project.visualizer, selectedStyleSettings]);
   const [studioLyrics, setStudioLyrics] = useState(() => (
     Array.isArray(persistedStateRef.current?.studioLyrics)
       ? persistedStateRef.current.studioLyrics
@@ -225,7 +285,7 @@ export default function LyricVideoStudio() {
   }, [outputIds]);
 
   const updateLyricVideoSettings = useCallback((partial) => {
-    setLyricVideoSettings((current) => ({
+    setLyricVideoSettings((current) => normalizeLyricVideoStyleSettings({
       ...current,
       ...(partial || {}),
     }));
@@ -994,7 +1054,7 @@ export default function LyricVideoStudio() {
     setIsExporting(true);
     exportInFlightRef.current = true;
     exportCancelRequestedRef.current = false;
-    setExportProgress({ phase: 'starting', frame: 0, frameCount: 0, percent: 0 });
+    setExportProgress({ phase: 'starting', percent: 0 });
     setExportResult(null);
     showToast({
       title: 'Export started',
@@ -1076,6 +1136,50 @@ export default function LyricVideoStudio() {
     setExportOpen(true);
   }, [isExporting]);
 
+  const handleChooseBackgroundMedia = useCallback(() => {
+    showModal({
+      title: 'Lyric Video Background',
+      headerDescription: 'Choose an image or video from User Media.',
+      component: 'UserMedia',
+      variant: 'info',
+      size: 'lg',
+      customLayout: true,
+      scrollBehavior: 'none',
+      modalKey: 'lyric-video-background-media',
+      actions: [],
+      allowedTypes: ['image', 'video'],
+      initialTab: 'image',
+      onSelect: (media) => {
+        if (!media?.url) {
+          showToast({
+            title: 'Media unavailable',
+            message: 'Selected media could not be used.',
+            variant: 'error',
+          });
+          return;
+        }
+
+        updateLyricVideoSettings({
+          fullScreenBackgroundType: 'media',
+          fullScreenBackgroundMedia: {
+            url: media.url,
+            mimeType: media.mimeType,
+            name: media.name,
+            size: media.size,
+            uploadedAt: media.uploadedAt ?? Date.now(),
+            bundled: media.bundled === true,
+          },
+          fullScreenBackgroundMediaName: media.name || '',
+        });
+        showToast({
+          title: 'Background ready',
+          message: `${media.name || 'Media'} selected.`,
+          variant: 'success',
+        });
+      },
+    });
+  }, [showModal, showToast, updateLyricVideoSettings]);
+
   const handleCancelExport = async () => {
     exportCancelRequestedRef.current = true;
     await window.electronAPI?.lyricVideo?.cancelExport?.();
@@ -1107,8 +1211,7 @@ export default function LyricVideoStudio() {
       headerDescription: 'Send the live studio preview to this monitor or an external display.',
       component: 'ProjectOutput',
       variant: 'info',
-      size: 'lg',
-      className: 'max-w-4xl',
+      size: 'xl',
       actions: [],
       customLayout: true,
       initialOutputKey: 'lyric-video-studio',
@@ -1159,7 +1262,7 @@ export default function LyricVideoStudio() {
         <div className="flex items-center gap-2">
           <Tooltip content="Project live studio preview" side="bottom">
             <Button type="button" variant="ghost" size="icon" onClick={handleOpenProjectOutput} aria-label="Project Lyric Video Studio" className="text-gray-500 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-blue-500/10 dark:hover:text-blue-300">
-              <MonitorUp className="h-4 w-4" />
+              <MonitorUp className={`h-4 w-4 ${hasActiveProjection ? 'text-emerald-500' : ''}`} />
             </Button>
           </Tooltip>
           <Tooltip content="Open live studio preview window" side="bottom">
@@ -1173,7 +1276,7 @@ export default function LyricVideoStudio() {
             </Button>
           </Tooltip>
           <Tooltip content="Export MP4 lyric video" side="bottom">
-            <Button type="button" size="sm" onClick={handleOpenExportModal} className="rounded-full bg-linear-to-r from-blue-400 to-purple-600 px-4 text-white transition-all duration-200 hover:from-blue-500 hover:to-purple-700">
+            <Button type="button" size="sm" onClick={handleOpenExportModal} className="rounded-full bg-blue-500 px-4 text-white transition-all duration-200 hover:bg-blue-400">
               <Download className="h-4 w-4" />
               Export
             </Button>
@@ -1234,6 +1337,9 @@ export default function LyricVideoStudio() {
             project={project}
             outputIds={outputIds}
             onProjectChange={setProject}
+            backgroundSettings={lyricVideoSettings}
+            onBackgroundSettingsChange={updateLyricVideoSettings}
+            onChooseBackgroundMedia={handleChooseBackgroundMedia}
             onOpenStyleEditor={() => setStyleOpen(true)}
             onOpenExport={handleOpenExportModal}
           />

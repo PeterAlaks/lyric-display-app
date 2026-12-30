@@ -1,16 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  assignScheduleItemDuration,
+  compareSourceSchedule,
   buildScheduleTimeline,
+  decodeScheduleLink,
+  describeScheduleSourceCheck,
   calculateScheduleItemStartTimes,
   calculateScheduleProjection,
+  formatScheduleDurationSummary,
   inferSchedulePosition,
   normalizeScheduleDocument,
+  normalizeScheduleSourceUrl,
   parseScheduleDocument,
   parseScheduleText,
+  requestScheduleSource,
   resolveActualScheduleStart,
   resolveScheduleOccurrence,
+  scheduleContentKey,
+  scheduleSourceHost,
   serializeScheduleDocument,
+  withOperatorScheduleSettings,
 } from '../shared/scheduleUtils.js';
 
 test('schedule parser handles the supplied mixed timed and manual service format', () => {
@@ -338,4 +348,174 @@ test('schedule projections normalize fractional active indexes to an existing it
 
   assert.equal(projection.remainingItemCount, 2);
   assert.equal(projection.knownRemainingMs, 90_000);
+});
+
+test('manual schedule items can be given a duration without touching the rest of the schedule', () => {
+  const items = normalizeScheduleDocument({
+    items: [
+      { id: 'welcome', label: 'Welcome', durationMs: 5 * 60_000 },
+      { id: 'sermon', label: 'Sermon', timed: false, notes: 'Pastor' },
+    ],
+  }).items;
+
+  const updated = assignScheduleItemDuration(items, 'sermon', 30 * 60_000);
+  assert.deepEqual(updated[1], { ...items[1], timed: true, durationMs: 30 * 60_000 });
+  assert.equal(updated[0], items[0]);
+  assert.equal(items[1].timed, false, 'the original list is not mutated');
+
+  assert.equal(assignScheduleItemDuration(items, 'welcome', 10 * 60_000), null, 'timed items keep their own duration controls');
+  assert.equal(assignScheduleItemDuration(items, 'missing', 10 * 60_000), null);
+  assert.equal(assignScheduleItemDuration(items, 'sermon', 0), null);
+  assert.equal(assignScheduleItemDuration(items, 'sermon', Number.NaN), null);
+  assert.equal(assignScheduleItemDuration(items, 'sermon', 48 * 60 * 60_000)[1].durationMs, 24 * 60 * 60_000);
+});
+
+test('schedule duration summaries keep fractional minutes instead of rounding them up', () => {
+  assert.equal(formatScheduleDurationSummary(4 * 60_000), '4m');
+  assert.equal(formatScheduleDurationSummary(3.5 * 60_000), '3m 30s');
+  assert.equal(formatScheduleDurationSummary(3.75 * 60_000), '3m 45s');
+  assert.equal(formatScheduleDurationSummary(3.99 * 60_000), '3m 59s');
+  assert.equal(formatScheduleDurationSummary(0.5 * 60_000), '30s');
+  assert.equal(formatScheduleDurationSummary(90 * 60_000), '1h 30m');
+  assert.equal(formatScheduleDurationSummary(60.5 * 60_000), '1h 30s');
+  assert.equal(formatScheduleDurationSummary(120 * 60_000), '2h');
+  assert.equal(formatScheduleDurationSummary(0), '0m');
+  assert.equal(formatScheduleDurationSummary(null), '0m');
+});
+
+const encodeLinkData = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+const linkedSchedule = {
+  format: 'lyricdisplay-schedule',
+  version: 1,
+  title: 'Celebration Service – Ọpẹ́',
+  eventDate: '2026-11-29',
+  eventStartTime: '07:00',
+  items: [
+    { id: 's1-opening-prayer', label: 'Opening Prayer', durationMinutes: 1, timed: true, notes: 'Pst. Onoja Solomon', plannedStartTime: '07:00' },
+    { id: 's1-the-word', label: 'The Word', durationMinutes: null, timed: false, notes: '', plannedStartTime: '' },
+  ],
+};
+
+test('schedule links decode the schedule and report which settings the sender chose', () => {
+  const imported = decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData(linkedSchedule)}`);
+  assert.equal(imported.schedule.title, 'Celebration Service – Ọpẹ́');
+  assert.equal(imported.schedule.eventStartTime, '07:00');
+  assert.equal(imported.schedule.items[0].durationMs, 60_000);
+  assert.equal(imported.schedule.items[1].timed, false);
+  assert.deepEqual(imported.settings, []);
+
+  const withSettings = decodeScheduleLink(`lyricdisplay-dev://import-schedule?data=${encodeLinkData({ ...linkedSchedule, autoStartNext: false, indicator: { enabled: false } })}`);
+  assert.deepEqual(withSettings.settings.sort(), ['autoStartNext', 'indicator']);
+});
+
+test('schedule links reject missing, malformed, oversized, and foreign payloads', () => {
+  assert.throws(() => decodeScheduleLink('lyricdisplay://import-schedule'), /does not contain a schedule/);
+  assert.throws(() => decodeScheduleLink('lyricdisplay://import-schedule?data=***'), /could not be read/);
+  assert.throws(() => decodeScheduleLink(`lyricdisplay://import-schedule?data=${'A'.repeat(40_000)}`), /too large/);
+  assert.throws(
+    () => decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData({ format: 'other', items: [{ label: 'x' }] })}`),
+    /not a LyricDisplay schedule/
+  );
+  assert.throws(() => decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData({ ...linkedSchedule, items: [] })}`), /any items/);
+});
+
+test('imported schedules keep the operator automation settings the sender left out', () => {
+  const current = normalizeScheduleDocument({
+    title: 'Last week',
+    idealEndTime: '10:30',
+    autoStartNext: false,
+    showGlobalClockDuringPause: true,
+    indicator: { enabled: true, durationSeconds: 30, label: 'Up next in' },
+    items: [{ label: 'Old item', durationMinutes: 5 }],
+  });
+  const imported = decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData(linkedSchedule)}`);
+  const merged = withOperatorScheduleSettings(imported.schedule, current, imported.settings);
+  assert.equal(merged.title, 'Celebration Service – Ọpẹ́');
+  assert.equal(merged.items.length, 2);
+  assert.equal(merged.autoStartNext, false);
+  assert.equal(merged.showGlobalClockDuringPause, true);
+  assert.deepEqual(merged.indicator, { enabled: true, durationSeconds: 30, label: 'Up next in' });
+  // The ideal end belongs to the old service, not to the operator.
+  assert.equal(merged.idealEndTime, '');
+
+  const chosen = decodeScheduleLink(`lyricdisplay://import-schedule?data=${encodeLinkData({ ...linkedSchedule, autoStartNext: true })}`);
+  assert.equal(withOperatorScheduleSettings(chosen.schedule, current, chosen.settings).autoStartNext, true);
+});
+
+test('schedule content keys change with the running order, not with automation settings', () => {
+  const base = normalizeScheduleDocument(linkedSchedule);
+  assert.equal(scheduleContentKey(base), scheduleContentKey({ ...base, autoStartNext: false, updatedAt: 'later' }));
+  assert.notEqual(scheduleContentKey(base), scheduleContentKey({ ...base, items: base.items.slice(0, 1) }));
+  assert.notEqual(scheduleContentKey(base), scheduleContentKey({ ...base, eventStartTime: '09:00' }));
+});
+
+test('local edits to a loaded schedule do not make an unchanged source look updated', () => {
+  const source = normalizeScheduleDocument(linkedSchedule);
+  const receivedKey = scheduleContentKey(source);
+  const manualItem = source.items.find((item) => !item.timed);
+  const edited = { ...source, items: assignScheduleItemDuration(source.items, manualItem.id, 10 * 60_000) };
+
+  assert.equal(compareSourceSchedule(source, source, receivedKey), 'loaded');
+  assert.equal(compareSourceSchedule(source, edited, receivedKey), 'edited');
+  assert.equal(compareSourceSchedule(source, { ...edited, title: 'Renamed here' }, receivedKey), 'edited');
+
+  // The source itself changing is still an update, with or without local edits.
+  const republished = { ...source, eventStartTime: '09:00' };
+  assert.equal(compareSourceSchedule(republished, source, receivedKey), 'changed');
+  assert.equal(compareSourceSchedule(republished, edited, receivedKey), 'changed');
+  // Nothing received yet: only the loaded content can be compared.
+  assert.equal(compareSourceSchedule(source, source, ''), 'loaded');
+  assert.equal(compareSourceSchedule(source, { title: 'Made here', items: [] }, ''), 'changed');
+});
+
+test('schedule sources must be https, or http on this computer', () => {
+  assert.equal(normalizeScheduleSourceUrl(' https://example.org/api/schedule '), 'https://example.org/api/schedule');
+  assert.equal(normalizeScheduleSourceUrl('http://localhost:3000/api/schedule'), 'http://localhost:3000/api/schedule');
+  assert.throws(() => normalizeScheduleSourceUrl('http://example.org/api'), /https/);
+  assert.throws(() => normalizeScheduleSourceUrl('https://user:secret@example.org/api'), /sign-in details/);
+  assert.throws(() => normalizeScheduleSourceUrl('file:///C:/schedule.ldsch'), /https/);
+  assert.throws(() => normalizeScheduleSourceUrl(''), /address/);
+});
+
+test('schedule source requests send the token and classify each response', async () => {
+  const calls = [];
+  const respond = (status, body = '') => async (url, options) => {
+    calls.push({ url, options });
+    return new Response(status === 204 ? null : body, { status });
+  };
+  const url = 'https://example.org/api/lyricdisplay/schedule';
+
+  const found = await requestScheduleSource({ url, token: 'vc_secret', fetchImpl: respond(200, JSON.stringify(linkedSchedule)) });
+  assert.equal(found.status, 'ok');
+  assert.equal(found.schedule.items.length, 2);
+  assert.deepEqual(found.settings, []);
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer vc_secret');
+  assert.equal(calls[0].options.redirect, 'error');
+
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(204) })).status, 'none');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(401) })).status, 'unauthorized');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(404) })).status, 'error');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: respond(200, '{"format":"lyricdisplay-schedule","items":[]}') })).status, 'error');
+  assert.equal((await requestScheduleSource({ url, token: 't', fetchImpl: async () => { throw new TypeError('fetch failed'); } })).status, 'offline');
+});
+
+test('schedule source checks read as one status line, with problems marked for attention', () => {
+  const at = new Date(2026, 10, 29, 8, 42).getTime();
+  const time = () => '8:42 AM';
+  assert.deepEqual(describeScheduleSourceCheck(null, time), { tone: 'idle', text: 'Not checked yet' });
+  assert.deepEqual(
+    describeScheduleSourceCheck({ at, status: 'ok', title: 'Celebration Service – First Service', itemCount: 12 }, time),
+    { tone: 'ok', text: 'Last checked 8:42 AM · Celebration Service – First Service (12 items)' }
+  );
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'ok', title: 'Vigil', itemCount: 1 }, time).text, 'Last checked 8:42 AM · Vigil (1 item)');
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'none' }, time), { tone: 'ok', text: 'Last checked 8:42 AM · nothing published for today' });
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'unauthorized' }, time), { tone: 'error', text: 'Last checked 8:42 AM · the access token was refused' });
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'offline' }, time), { tone: 'warn', text: 'Last checked 8:42 AM · couldn’t reach it' });
+  assert.deepEqual(describeScheduleSourceCheck({ at, status: 'error', message: 'The schedule source answered 500' }, time), { tone: 'warn', text: 'Last checked 8:42 AM · The schedule source answered 500' });
+});
+
+test('schedule source hosts name where an offered schedule came from', () => {
+  assert.equal(scheduleSourceHost('https://victorycityyenagoa.org/api/lyricdisplay/schedule'), 'victorycityyenagoa.org');
+  assert.equal(scheduleSourceHost('http://localhost:3000/api/schedule'), 'localhost:3000');
+  assert.equal(scheduleSourceHost('not a url'), '');
 });

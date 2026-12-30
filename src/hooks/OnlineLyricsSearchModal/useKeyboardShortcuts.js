@@ -6,120 +6,102 @@ export function useKeyboardShortcuts({
   showFullResults,
   suggestionResults,
   fullResults,
+  searchInputRef,
   onSelectResult,
   onPerformFullSearch,
   onGoogleSearch,
 }) {
-  const [selectionIndex, setSelectionIndex] = useState(-1);
+  // The highlight follows the song, not the row, because rows move as more providers answer.
+  const [selectedId, setSelectedId] = useState(null);
   const suggestionListRef = useRef(null);
   const fullResultsRef = useRef(null);
+  const scrollToSelectionRef = useRef(false);
+  const pointerRef = useRef({ x: null, y: null, moved: false });
 
-  const getActiveResults = useCallback(
-    () => (showFullResults ? fullResults : suggestionResults),
-    [showFullResults, suggestionResults, fullResults]
+  const activeResults = showFullResults ? fullResults : suggestionResults;
+  const selectionIndex = useMemo(
+    () => (selectedId === null ? -1 : activeResults.findIndex((item) => item.id === selectedId)),
+    [activeResults, selectedId]
+  );
+  const setSelectionIndex = useCallback(
+    (index) => setSelectedId(activeResults[index]?.id ?? null),
+    [activeResults]
   );
 
-  const scrollIntoView = useCallback(
-    (index) => {
-      const container = showFullResults ? fullResultsRef.current : suggestionListRef.current;
-      if (!container) return;
-      const rows = container.querySelectorAll('[data-result-row]');
-      const target = rows?.[index];
-      if (target && typeof target.scrollIntoView === 'function') {
-        target.scrollIntoView({ block: 'nearest' });
-      }
-    },
-    [showFullResults]
-  );
+  // Browsers also report a mouse move when a list opens beneath a resting pointer. Only a pointer that
+  // really moved may highlight a song, or the next Enter would load one nobody chose.
+  const selectWithPointer = useCallback((index) => {
+    if (pointerRef.current.moved && index !== selectionIndex) setSelectionIndex(index);
+  }, [selectionIndex, setSelectionIndex]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const list = getActiveResults() || [];
-    if (!list.length) {
-      if (selectionIndex !== -1) setSelectionIndex(-1);
-      return;
-    }
-    if (selectionIndex >= list.length) {
-      setSelectionIndex(list.length - 1);
-    }
-  }, [getActiveResults, isOpen, selectionIndex]);
+    if (!isOpen) return undefined;
+
+    const trackPointer = ({ clientX: x, clientY: y }) => {
+      const last = pointerRef.current;
+      pointerRef.current = { x, y, moved: last.x !== null && (last.x !== x || last.y !== y) };
+    };
+
+    window.addEventListener('mousemove', trackPointer, true);
+    return () => window.removeEventListener('mousemove', trackPointer, true);
+  }, [isOpen]);
 
   useEffect(() => {
-    if (selectionIndex < 0) return;
-    scrollIntoView(selectionIndex);
-  }, [selectionIndex, scrollIntoView]);
+    if (selectionIndex < 0 || !scrollToSelectionRef.current) return;
+    scrollToSelectionRef.current = false;
+    const container = showFullResults ? fullResultsRef.current : suggestionListRef.current;
+    container?.querySelectorAll('[data-result-row]')?.[selectionIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectionIndex, showFullResults]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
 
     const handleKeyDown = (event) => {
       const isArrowDown = event.key === 'ArrowDown';
       const isArrowUp = event.key === 'ArrowUp';
       const isEnter = event.key === 'Enter';
-
-      if (activeTab === 'google') {
-        if (isEnter) {
-          event.preventDefault();
-          event.stopPropagation();
-          onGoogleSearch?.();
-        }
-        return;
-      }
-
-      if (activeTab !== 'libraries') {
-        if (isArrowDown || isArrowUp || isEnter) {
-          event.stopPropagation();
-        }
-        return;
-      }
-
-      const list = getActiveResults() || [];
-
       if (!isArrowDown && !isArrowUp && !isEnter) return;
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      // Other fields and focused buttons keep their own Enter and arrow keys.
+      const searchInput = searchInputRef.current;
+      const { target } = event;
+      if (target !== searchInput && target?.closest?.('input, textarea, select')) return;
+      if (isEnter && target?.closest?.('button, a[href]')) return;
+      if (!isEnter && activeTab !== 'libraries') return;
 
       event.preventDefault();
       event.stopPropagation();
 
-      if (isArrowDown) {
-        setSelectionIndex((prev) => {
-          const next = prev + 1;
-          if (next >= list.length) return list.length - 1;
-          return next < 0 ? 0 : next;
-        });
-        return;
-      }
-
-      if (isArrowUp) {
-        setSelectionIndex((prev) => {
-          const next = prev - 1;
-          if (next < 0) return -1;
-          return next;
-        });
-        return;
-      }
-
       if (isEnter) {
-        if (selectionIndex >= 0 && selectionIndex < list.length) {
-          const item = list[selectionIndex];
-          if (item) {
-            onSelectResult?.(item);
-            return;
-          }
+        if (event.repeat) return;
+        if (activeTab === 'google') {
+          onGoogleSearch?.();
+        } else if (activeResults[selectionIndex]) {
+          onSelectResult?.(activeResults[selectionIndex]);
+        } else {
+          onPerformFullSearch?.();
         }
-        onPerformFullSearch?.();
+        return;
       }
+
+      // Enter acts on whatever has focus, so choosing with the arrows moves focus to the search box.
+      if (target !== searchInput) searchInput?.focus({ preventScroll: true });
+      const nextIndex = isArrowDown
+        ? Math.min(selectionIndex + 1, activeResults.length - 1)
+        : Math.max(selectionIndex - 1, -1);
+      scrollToSelectionRef.current = true;
+      setSelectionIndex(nextIndex);
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, activeTab, getActiveResults, selectionIndex, onSelectResult, onPerformFullSearch, onGoogleSearch]);
-
-  const activeResults = useMemo(() => getActiveResults(), [getActiveResults]);
+  }, [activeResults, activeTab, isOpen, onGoogleSearch, onPerformFullSearch, onSelectResult, searchInputRef, selectionIndex, setSelectionIndex]);
 
   return {
     selectionIndex,
     setSelectionIndex,
-    activeResults,
+    selectWithPointer,
     suggestionListRef,
     fullResultsRef,
   };

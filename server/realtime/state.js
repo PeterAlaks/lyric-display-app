@@ -1,8 +1,15 @@
-import { DEFAULT_OUTPUT_IDS } from '../../shared/outputRegistry.js';
+import {
+  DEFAULT_OUTPUT_IDS,
+  isCustomOutputRouteId,
+  normalizeCustomOutputRouteIds,
+} from '../../shared/outputRegistry.js';
 import { DEFAULT_PREVIEW_SETTINGS, normalizePreviewSettings } from '../../shared/previewSettings.js';
 import { getLyricsParsingOptions } from './lyricsParsingConfig.js';
+import { normalizeCcliNumber, toDisplaySongCredits } from '../../shared/lyricsParsing/songMetadata.js';
 
 export const state = {
+  // Church-wide CCLI licence number from desktop preferences, shown in display song credits.
+  ccliLicenseNumber: normalizeCcliNumber(process.env.LYRICDISPLAY_CCLI_LICENSE_NUMBER),
   currentLyrics: [],
   currentLyricsTimestamps: [],
   currentLyricsEnhancedTimestamps: [],
@@ -43,6 +50,7 @@ export const state = {
     ['output1', new Map()],
     ['output2', new Map()],
     ['stage', new Map()],
+    ['time', new Map()],
   ]),
   currentStageTimerState: {
     version: 2,
@@ -82,18 +90,18 @@ export const ensureOutputExists = (outputId) => {
 };
 
 const normalizeCustomOutputs = (outputs = []) => {
-  if (!Array.isArray(outputs)) return [];
-  return outputs
-    .filter((id) => typeof id === 'string' && id.startsWith('output'))
-    .filter((id) => id !== 'output1' && id !== 'output2');
+  return normalizeCustomOutputRouteIds(outputs);
 };
 
 export const registerOutputs = (customOutputs = []) => {
   const normalized = normalizeCustomOutputs(customOutputs);
   const next = new Set([...DEFAULT_OUTPUT_IDS, ...normalized]);
+  const removed = [];
+  const added = [];
 
   for (const id of Array.from(state.registeredOutputs)) {
     if (id !== 'output1' && id !== 'output2' && !next.has(id)) {
+      removed.push(id);
       state.outputSettings.delete(id);
       state.outputEnabled.delete(id);
       state.outputInstances.delete(id);
@@ -102,16 +110,18 @@ export const registerOutputs = (customOutputs = []) => {
 
   for (const id of next) {
     if (id !== 'output1' && id !== 'output2') {
+      if (!state.registeredOutputs.has(id)) added.push(id);
       ensureOutputExists(id);
     }
   }
 
   state.registeredOutputs = next;
+  return { added, removed, outputs: [...next] };
 };
 
 export const buildOutputList = () => {
   const custom = Array.from(state.registeredOutputs)
-    .filter((id) => id !== 'output1' && id !== 'output2' && typeof id === 'string' && id.startsWith('output'))
+    .filter((id) => isCustomOutputRouteId(id))
     .sort((a, b) => {
       const numA = parseInt(a.replace('output', ''), 10);
       const numB = parseInt(b.replace('output', ''), 10);
@@ -209,6 +219,23 @@ const appendOutputState = (target, outputId) => {
   return target;
 };
 
+// The preview grid draws every output, the stage, and the time display in one window.
+const appendAllOutputState = (target) => {
+  for (const outputId of state.outputSettings.keys()) appendOutputState(target, outputId);
+  return target;
+};
+
+export const getDisplaySongCredits = (metadata = state.currentSongMetadata) => (
+  toDisplaySongCredits(metadata, { ccliLicenseNumber: state.ccliLicenseNumber })
+);
+
+// The setlist item behind the live lyrics, if it is still in the setlist.
+export const getActiveSetlistItemId = (lyricsSource = state.currentLyricsSource) => {
+  const itemId = typeof lyricsSource?.setlistItemId === 'string' ? lyricsSource.setlistItemId : '';
+  if (!itemId) return null;
+  return state.setlistFiles.some((file) => file?.id === itemId) ? itemId : null;
+};
+
 export const summarizeSetlistForDisplay = (files = []) => {
   if (!Array.isArray(files)) return [];
   return files.map((file) => ({
@@ -239,10 +266,21 @@ export function buildCurrentState(clientInfo) {
   }
 
   if (clientPurpose === 'preview') {
-    return {
+    return appendAllOutputState({
       ...baseState,
       previewSettings: normalizePreviewSettings(state.currentPreviewSettings),
-    };
+      lyrics: state.currentLyrics,
+      selectedLine: state.currentSelectedLine,
+      isOutputOn: state.currentIsOutputOn,
+      lyricsFileName: state.currentLyricsFileName || '',
+      songCredits: getDisplaySongCredits(),
+      stageSettings: state.currentStageSettings,
+      stageEnabled: state.currentStageEnabled,
+      setlistFiles: summarizeSetlistForDisplay(state.setlistFiles),
+      setlistItemId: getActiveSetlistItemId(),
+      stageTimerState: getStageTimerSnapshot(timestamp),
+      stageMessages: state.currentStageMessages,
+    });
   }
 
   if (isOutputClientType(clientType)) {
@@ -252,6 +290,7 @@ export function buildCurrentState(clientInfo) {
       selectedLine: state.currentSelectedLine,
       isOutputOn: state.currentIsOutputOn,
       lyricsFileName: state.currentLyricsFileName || '',
+      songCredits: getDisplaySongCredits(),
       stageTimerState: getStageTimerSnapshot(timestamp),
     }, clientType);
   }
@@ -265,7 +304,9 @@ export function buildCurrentState(clientInfo) {
       isOutputOn: state.currentIsOutputOn,
       stageEnabled: state.currentStageEnabled,
       setlistFiles: summarizeSetlistForDisplay(state.setlistFiles),
+      setlistItemId: getActiveSetlistItemId(),
       lyricsFileName: state.currentLyricsFileName || '',
+      songCredits: getDisplaySongCredits(),
       stageTimerState: getStageTimerSnapshot(timestamp),
       stageMessages: state.currentStageMessages,
     };
@@ -320,10 +361,14 @@ export function buildPeriodicState(clientInfo) {
   }
 
   if (clientPurpose === 'preview') {
-    return {
+    return appendAllOutputState({
       ...baseState,
       previewSettings: normalizePreviewSettings(state.currentPreviewSettings),
-    };
+      selectedLine: state.currentSelectedLine,
+      isOutputOn: state.currentIsOutputOn,
+      stageEnabled: state.currentStageEnabled,
+      stageTimerState: getStageTimerSnapshot(timestamp),
+    });
   }
 
   if (isOutputClientType(clientType)) {

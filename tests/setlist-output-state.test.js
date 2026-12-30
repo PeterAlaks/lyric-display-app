@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { createGroupingPlan } from '../shared/lyricsParsing/groupingPlan.js';
+import { stageTemplates } from '../src/utils/outputTemplates.js';
 import {
   createDefaultOutputSettings,
   createOutputSlice,
@@ -9,6 +11,10 @@ import {
 } from '../src/context/lyricsStore/outputSlice.js';
 import {
   defaultStageSettings,
+  getStageScaleFactor,
+  normalizeStageSettings,
+  resolveStageLyricsFit,
+  resolveStageWheelStarts,
   hasSelectedStageLyricLine,
   shouldClearStageIdleScreen,
 } from '../src/context/lyricsStore/stageSlice.js';
@@ -26,7 +32,23 @@ import {
   sanitizePersistedStageTimerState,
 } from '../server/realtime/sessionPersistence.js';
 import { buildCurrentState, buildPeriodicState, state } from '../server/realtime/state.js';
+import {
+  emitIndividualOutputEvent,
+  emitLyricsLoad,
+  emitSetlistUpdate,
+  emitStageMessagesUpdate,
+  emitStageTimerUpdate,
+  setCcliLicenseNumber,
+} from '../server/realtime/broadcast.js';
+import { findActiveSetlistIndex, getAdjacentSetlistItem } from '../shared/setlistNavigation.js';
 import { getSocketConnectionScope } from '../server/realtime/utils.js';
+import {
+  OUTPUT_METRICS_RELAY_INTERVAL_MS,
+  OUTPUT_PRESENCE_STALE_MS,
+  cancelPendingOutputPresenceRelays,
+  pruneStaleOutputPresence,
+  refreshOutputPresenceInstance,
+} from '../server/realtime/outputPresence.js';
 
 function createSocketHarness() {
   const handlers = new Map();
@@ -315,7 +337,13 @@ test('lyricsLoad fanout sends render-only payloads to displays and skips timer c
       fileName: 'Service Song',
       rawLyricsContent: 'Raw source that displays should not receive',
       lyricsSource: { content: 'Raw source that displays should not receive', fileType: 'txt', fileName: 'Service Song.txt' },
-      songMetadata: { title: 'Service Song', artists: ['Artist'] },
+      songMetadata: {
+        title: 'Service Song',
+        artists: ['Artist'],
+        copyright: '© 2024 Example Music',
+        ccliSongNumber: '1234567',
+        filePath: 'C:/Users/operator/Private/Service Song.txt',
+      },
       lyricsTimestamps: [1000, 2000],
       sections: [{ id: 'verse-1', label: 'Verse 1', startIndex: 0 }],
       lineToSection: { 0: 'verse-1' },
@@ -330,10 +358,21 @@ test('lyricsLoad fanout sends render-only payloads to displays and skips timer c
 
     const outputLoad = output.events.find((event) => event.eventName === 'lyricsLoad')?.payload;
     assert.deepEqual(outputLoad.lyrics, ['First line', 'Second line']);
+    const expectedSongCredits = {
+      title: 'Service Song',
+      artists: ['Artist'],
+      copyright: '© 2024 Example Music',
+      administrator: '',
+      ccliSongNumber: '1234567',
+      ccliLicenseNumber: '',
+    };
     assert.deepEqual(outputLoad, {
       lyrics: ['First line', 'Second line'],
       fileName: 'Service Song',
+      songCredits: expectedSongCredits,
+      setlistItemId: null,
     });
+    assert.equal(JSON.stringify(outputLoad).includes('Private'), false);
     assert.equal(Object.hasOwn(outputLoad, 'rawLyricsContent'), false);
     assert.equal(Object.hasOwn(outputLoad, 'lyricsSource'), false);
     assert.equal(Object.hasOwn(outputLoad, 'songMetadata'), false);
@@ -342,6 +381,8 @@ test('lyricsLoad fanout sends render-only payloads to displays and skips timer c
     assert.deepEqual(stageLoad, {
       lyrics: ['First line', 'Second line'],
       fileName: 'Service Song',
+      songCredits: expectedSongCredits,
+      setlistItemId: null,
     });
 
     assert.equal(timerControl.events.some((event) => event.eventName === 'lyricsLoad'), false);
@@ -730,15 +771,15 @@ test('setlist replacement validates the complete batch before mutating live stat
     let invalidResult = null;
     handlers.get('setlistReplace')?.({
       files: [
-        { name: 'Duplicate.txt', content: 'First' },
-        { name: 'Duplicate.lrc', content: 'Second' },
+        { name: 'Valid Song.txt', content: 'First' },
+        { name: 'Second Song.txt', content: '' },
       ],
     }, (result) => {
       invalidResult = result;
     });
 
     assert.equal(invalidResult.success, false);
-    assert.match(invalidResult.error, /already exists/i);
+    assert.match(invalidResult.error, /missing content/i);
     assert.equal(state.setlistFiles.length, 1);
     assert.equal(state.setlistFiles[0].id, 'existing-song');
 
@@ -817,11 +858,47 @@ test('setlist recovery is limited to the current Electron app session', () => {
   }
 });
 
+test('a running stage timer survives a backend restart within the same app session', () => {
+  const previousTimerState = state.currentStageTimerState;
+  const runningTimer = {
+    status: 'running',
+    running: true,
+    paused: false,
+    durationMs: 600_000,
+    startTime: 1_000_000,
+    endTime: 1_600_000,
+    revision: 7,
+    display: { label: 'Sermon' },
+  };
+  state.currentStageTimerState = runningTimer;
+
+  try {
+    const snapshot = createSessionSnapshot({ appSessionId: 'app-session-a' });
+    assert.equal(snapshot.currentStageTimerState.running, true);
+
+    state.currentStageTimerState = null;
+    assert.equal(applySessionSnapshot(snapshot, { appSessionId: 'app-session-a' }), true);
+    assert.equal(state.currentStageTimerState.status, 'running');
+    assert.equal(state.currentStageTimerState.endTime, 1_600_000);
+    assert.equal(state.currentStageTimerState.revision, 7);
+
+    assert.equal(applySessionSnapshot(snapshot, { appSessionId: 'app-session-b' }), true);
+    assert.equal(state.currentStageTimerState.status, 'idle');
+    assert.equal(state.currentStageTimerState.running, false);
+    assert.deepEqual(state.currentStageTimerState.display, { label: 'Sermon' });
+
+    const sessionlessSnapshot = createSessionSnapshot({ appSessionId: null });
+    assert.equal(sessionlessSnapshot.currentStageTimerState.running, false);
+  } finally {
+    state.currentStageTimerState = previousTimerState;
+  }
+});
+
 test('setCustomOutputs normalizes ids, initializes new output state, and removes stale output state', () => {
   const store = createOutputStore();
   const stateBeforeRemoval = store.getState();
 
-  stateBeforeRemoval.setCustomOutputs(['output5', 'output3', 'output3', 'output2', 'bad']);
+  stateBeforeRemoval.setCustomOutputs(['output5', 'output3', 'output3', 'output2', 'output7', 'bad']);
   assert.deepEqual(store.getState().customOutputIds, ['output3', 'output5']);
   assert.deepEqual(store.getState().getAllOutputIds(), ['output1', 'output2', 'output3', 'output5']);
   assert.equal(typeof store.getState().output3Enabled, 'boolean');
@@ -835,6 +912,156 @@ test('setCustomOutputs normalizes ids, initializes new output state, and removes
   assert.equal(store.getState().previewCustomOutputId, null);
   assert.equal(store.getState().output5Settings, undefined);
   assert.equal(store.getState().output5Enabled, undefined);
+});
+
+test('resetOutputConnectionState clears transient presence without changing output styling', () => {
+  const store = createOutputStore();
+
+  store.getState().setCustomOutputs(['output3']);
+  store.getState().setOutputConnectionCount('stage', 1);
+  store.getState().setOutputConnectionCount('stage', 0);
+  assert.equal(Object.hasOwn(store.getState().outputConnectionCounts, 'stage'), false);
+  store.getState().setOutputConnectionCount('output1', 2);
+  store.getState().setOutputConnectionCount('output3', 1);
+  store.getState().updateOutputSettings('output1', {
+    fontSize: 91,
+    autosizerActive: true,
+    primaryViewportWidth: 1920,
+    primaryViewportHeight: 1080,
+    allInstances: [{ socketId: 'socket-output1', lastUpdate: Date.now() }],
+    instanceCount: 1,
+  });
+  store.getState().updateOutputSettings('output3', {
+    primaryViewportWidth: 1280,
+    primaryViewportHeight: 720,
+    allInstances: [{ socketId: 'socket-output3', lastUpdate: Date.now() }],
+    instanceCount: 1,
+  });
+
+  store.getState().resetOutputConnectionState();
+
+  assert.deepEqual(store.getState().outputConnectionCounts, {});
+  assert.equal(store.getState().output1Settings.fontSize, 91);
+  assert.equal(store.getState().output1Settings.autosizerActive, false);
+  assert.equal(store.getState().output1Settings.primaryViewportWidth, null);
+  assert.equal(store.getState().output1Settings.primaryViewportHeight, null);
+  assert.equal(store.getState().output1Settings.allInstances, null);
+  assert.equal(store.getState().output1Settings.instanceCount, 0);
+  assert.equal(store.getState().output3Settings.primaryViewportWidth, null);
+  assert.equal(store.getState().output3Settings.primaryViewportHeight, null);
+  assert.equal(store.getState().output3Settings.allInstances, null);
+  assert.equal(store.getState().output3Settings.instanceCount, 0);
+
+  const clearedState = store.getState();
+  clearedState.resetOutputConnectionState();
+  assert.equal(store.getState(), clearedState);
+});
+
+test('an unchanged output heartbeat keeps presence fresh without replacing output settings', () => {
+  const store = createOutputStore();
+  const heartbeat = (reportedAt, instanceOverrides = {}) => ({
+    instanceCount: 1,
+    metrics: { autosizerActive: false, viewportWidth: 1920, viewportHeight: 1080 },
+    allInstances: [{
+      socketId: 'socket-output1',
+      autosizerActive: false,
+      viewportWidth: 1920,
+      viewportHeight: 1080,
+      lastUpdate: reportedAt,
+      timestamp: reportedAt,
+      ...instanceOverrides,
+    }],
+  });
+
+  store.getState().applyOutputPresence('output1', heartbeat(1000), 1000);
+  const settingsAfterFirstReport = store.getState().output1Settings;
+  assert.equal(store.getState().outputConnectionCounts.output1, 1);
+  assert.equal(settingsAfterFirstReport.primaryViewportWidth, 1920);
+
+  // Every subscriber of the output's settings (the whole control panel) re-rendered on each
+  // heartbeat because only the report timestamps had changed.
+  store.getState().applyOutputPresence('output1', heartbeat(6000), 6000);
+  assert.equal(store.getState().output1Settings, settingsAfterFirstReport);
+  assert.equal(store.getState().outputPresenceSeenAt.output1, 6000);
+
+  store.getState().applyOutputPresence('output1', heartbeat(11000, { autosizerActive: true }), 11000);
+  assert.notEqual(store.getState().output1Settings, settingsAfterFirstReport);
+  assert.equal(store.getState().output1Settings.allInstances[0].autosizerActive, true);
+
+  store.getState().applyOutputPresence('time', { instanceCount: 1, metrics: {}, allInstances: [] }, 12000);
+  assert.equal(store.getState().outputConnectionCounts.time, 1);
+  assert.equal(store.getState().outputPresenceSeenAt.time, 12000);
+
+  store.getState().resetOutputConnectionState();
+  assert.deepEqual(store.getState().outputPresenceSeenAt, {});
+});
+
+test('removing a custom output notifies and disconnects every active instance', () => {
+  const previousState = {
+    connectedClients: state.connectedClients,
+    outputInstances: state.outputInstances,
+    outputSettings: state.outputSettings,
+    outputEnabled: state.outputEnabled,
+    registeredOutputs: state.registeredOutputs,
+    liveSafety: state.liveSafety,
+    sessionAuthority: state.sessionAuthority,
+  };
+
+  const outputEvents = [];
+  let forcedDisconnect = false;
+  const outputSocket = {
+    id: 'socket-output3',
+    connected: true,
+    emit(eventName, payload) {
+      outputEvents.push({ eventName, payload });
+    },
+    disconnect(force) {
+      forcedDisconnect = force;
+      this.connected = false;
+    },
+  };
+
+  state.connectedClients = new Map([['socket-output3', {
+    type: 'output3',
+    purpose: 'output3',
+    socket: outputSocket,
+    permissions: ['lyrics:read'],
+  }]]);
+  state.outputInstances = new Map([
+    ['output1', new Map()],
+    ['output2', new Map()],
+    ['output3', new Map([['socket-output3', { socketId: 'socket-output3' }]])],
+  ]);
+  state.outputSettings = new Map([['output1', {}], ['output2', {}], ['output3', {}]]);
+  state.outputEnabled = new Map([['output1', true], ['output2', true], ['output3', true]]);
+  state.registeredOutputs = new Set(['output1', 'output2', 'output3']);
+  state.liveSafety = { enabled: false, updatedAt: null, updatedBy: null };
+
+  try {
+    const { handlers, io, socket } = createSocketHarness();
+    registerOutputHandlers({
+      io,
+      socket,
+      hasPermission: (_socket, permission) => permission === 'settings:write',
+      clientType: 'desktop',
+      deviceId: 'desktop-device',
+      sessionId: 'desktop-session',
+    });
+
+    handlers.get('outputRemove')?.({ output: 'output3' });
+
+    assert.equal(state.registeredOutputs.has('output3'), false);
+    assert.equal(state.outputSettings.has('output3'), false);
+    assert.equal(state.outputEnabled.has('output3'), false);
+    assert.equal(state.outputInstances.has('output3'), false);
+    assert.equal(forcedDisconnect, true);
+    assert.deepEqual(outputEvents.find((event) => event.eventName === 'outputRemoved'), {
+      eventName: 'outputRemoved',
+      payload: { output: 'output3' },
+    });
+  } finally {
+    Object.assign(state, previousState);
+  }
 });
 
 test('output persistence includes custom outputs and rehydration clears stale runtime fields', () => {
@@ -857,7 +1084,22 @@ test('output persistence includes custom outputs and rehydration clears stale ru
   });
 
   assert.equal(persisted.output3Enabled, true);
-  assert.equal(persisted.output3Settings.primaryViewportWidth, 1920);
+  // Presence changes every few seconds and is cleared on rehydrate, so persisting it only
+  // rewrote the whole store for every output heartbeat.
+  assert.equal(persisted.output3Settings.fontSize, createDefaultOutputSettings().fontSize);
+  assert.equal(persisted.output3Settings.primaryViewportWidth, null);
+  assert.equal(persisted.output3Settings.allInstances, null);
+  assert.equal(persisted.output3Settings.instanceCount, 0);
+  assert.equal(persisted.output1Settings.fontSize, 50);
+
+  const heartbeatState = {
+    customOutputIds: [],
+    output1Settings: createDefaultOutputSettings({ fontSize: 50 }),
+    output2Settings: createDefaultOutputSettings({ fontSize: 60 }),
+  };
+  const first = partializeOutputState(heartbeatState);
+  const second = partializeOutputState(heartbeatState);
+  assert.equal(first.output1Settings, second.output1Settings, 'unchanged settings keep the same persisted object');
 
   rehydrateOutputState(persisted);
   assert.equal(persisted.previewCustomOutputId, 'output3');
@@ -883,6 +1125,109 @@ test('stage clear-empty setting stays opt-in and only clears an idle display', (
   assert.equal(hasSelectedStageLyricLine(-1, 3), false);
   assert.equal(hasSelectedStageLyricLine(1.5, 3), false);
   assert.equal(hasSelectedStageLyricLine('1', 3), false);
+});
+
+test('stage text keeps its 1080p proportions on any screen shape', () => {
+  assert.equal(getStageScaleFactor(1920, 1080), 1);
+  assert.equal(getStageScaleFactor(3840, 2160), 2);
+  assert.equal(getStageScaleFactor(1280, 720), 1280 / 1920);
+  // Whichever side is tighter decides, so 4:3, ultrawide and portrait screens don't clip.
+  assert.equal(getStageScaleFactor(1024, 768), 1024 / 1920);
+  assert.equal(getStageScaleFactor(2560, 1080), 1);
+  assert.equal(getStageScaleFactor(1080, 1920), 1080 / 1920);
+  // Phones keep readable text; the lyrics fit pass shrinks it further only if it overflows.
+  assert.equal(getStageScaleFactor(390, 844), 0.35);
+  assert.equal(getStageScaleFactor(0, 0), 1);
+});
+
+test('stage auto-fit fills the space with the live line and shrinks the other lines first', () => {
+  // Stand-in layout: the live line needs 200 units of height at full size, the others 300.
+  const fitIn = (available) => ({ live, support }) => live * (200 + 300 * support) <= available;
+
+  // Room to spare: grow up to the cap, never past it.
+  assert.deepEqual(resolveStageLyricsFit({ fitsAt: fitIn(5000), maxLive: 2 }), { live: 2, support: 1 });
+
+  const crowded = resolveStageLyricsFit({ fitsAt: fitIn(600), maxLive: 3 });
+  assert.ok(crowded.live > 600 / 500, 'the live line ends up larger than one shared size would allow');
+  assert.ok(crowded.support < 1 && crowded.support >= 0.6, 'the other lines give way, but stay readable');
+  assert.ok(fitIn(600)(crowded), 'the result always fits');
+
+  // Fixed sizes: nothing grows, and every line shrinks together only when it must.
+  assert.deepEqual(resolveStageLyricsFit({ fitsAt: fitIn(5000), maxLive: 1, shrinkSupport: false }), { live: 1, support: 1 });
+  const fixed = resolveStageLyricsFit({ fitsAt: fitIn(250), maxLive: 1, shrinkSupport: false });
+  assert.equal(fixed.support, 1);
+  assert.ok(Math.abs(fixed.live - 0.5) < 0.01);
+});
+
+test('the stage wheel rolls lines from where they were without letting them cross', () => {
+  const edges = (row, start) => {
+    const half = (row.height * start.scale) / 2;
+    return [row.centerY + start.y - half, row.centerY + start.y + half];
+  };
+  // Line 1 was live and line 2 next; now line 2 is live and line 3 comes in underneath.
+  const rows = [
+    { index: 1, anchorX: 0, centerY: 20, width: 600, height: 40, fontSize: 36 },
+    { index: 2, anchorX: 0, centerY: 240, width: 900, height: 360, fontSize: 108 },
+    { index: 3, anchorX: 30, centerY: 480, width: 300, height: 70, fontSize: 60 },
+  ];
+  const previous = new Map([
+    [1, { anchorX: 0, centerY: 200, fontSize: 108 }],
+    [2, { anchorX: 30, centerY: 430, fontSize: 54 }],
+  ]);
+  const starts = resolveStageWheelStarts({ rows, previous, direction: 1, travel: 50, maxWidth: 1200 });
+
+  assert.deepEqual(starts[1], { x: 30, y: 190, scale: 0.5, entering: false });
+  // A shrinking line that no longer wraps starts at the widest size the screen holds.
+  assert.equal(starts[0].scale, 2);
+  assert.equal(starts[0].y, 180);
+  assert.equal(starts[2].entering, true);
+  assert.ok(edges(rows[2], starts[2])[0] >= edges(rows[1], starts[1])[1], 'the new line starts clear of the one above');
+
+  // Going back, the new line comes in from above the same way.
+  const back = resolveStageWheelStarts({
+    rows: rows.slice(0, 2), previous: new Map([[2, { anchorX: 0, centerY: 100, fontSize: 108 }]]), direction: -1, travel: 50, maxWidth: 1200,
+  });
+  assert.ok(edges(rows[0], back[0])[1] <= edges(rows[1], back[1])[0]);
+
+  // Jumping to another part of the song shares no lines, so everything comes in together.
+  const jump = resolveStageWheelStarts({ rows, previous: new Map(), direction: -1, travel: 50, maxWidth: 1200 });
+  assert.deepEqual(jump.map(({ y, scale }) => [y, scale]), [[-50, 1], [-50, 1], [-50, 1]]);
+});
+
+test('compact stage controls edit settings the stage display reads', async () => {
+  const source = await readFile(new URL('../src/components/OutputSettingsPanel.jsx', import.meta.url), 'utf8');
+  const stagePanel = source.slice(source.indexOf("if (outputKey === 'stage')"), source.indexOf('<StageSettingsPanel'));
+  const keys = [...stagePanel.matchAll(/updateStage\('(\w+)'/g)].map((match) => match[1]);
+  assert.ok(keys.length > 0);
+  for (const key of keys) assert.ok(Object.hasOwn(defaultStageSettings, key), `${key} is a stage setting`);
+});
+
+test('stage auto-fit is the default, and only untouched older settings move to it', () => {
+  assert.equal(defaultStageSettings.autoFit, true);
+  assert.deepEqual(normalizeStageSettings(undefined), defaultStageSettings);
+
+  const untouched = {
+    fontStyle: 'Bebas Neue', backgroundColor: '#000000', backgroundPaint: { type: 'solid', color: '#000000' },
+    liveFontSize: 120, nextFontSize: 72, nextColor: '#808080', prevFontSize: 28, prevColor: '#404040',
+    currentSongSize: 24, upcomingSongSize: 18, bottomBarSize: 20, showTime: false, upcomingSongMode: 'custom',
+  };
+  const upgraded = normalizeStageSettings(untouched);
+  assert.equal(upgraded.autoFit, true);
+  assert.equal(upgraded.fontStyle, defaultStageSettings.fontStyle);
+  assert.equal(upgraded.showTime, false, 'choices that are not styling are kept');
+  assert.equal(upgraded.upcomingSongMode, 'custom');
+
+  const customised = { ...untouched, liveColor: '#FFFF00' };
+  assert.deepEqual(normalizeStageSettings(customised), { ...customised, autoFit: false });
+  // Once saved with the setting, going back to the old look is the operator's choice.
+  assert.deepEqual(normalizeStageSettings({ ...untouched, autoFit: false }), { ...untouched, autoFit: false });
+});
+
+test('every stage template auto-fits and shows the background it names', () => {
+  for (const { id, settings } of stageTemplates) {
+    assert.equal(settings.autoFit, true, id);
+    assert.deepEqual(settings.backgroundPaint, { type: 'solid', color: settings.backgroundColor }, id);
+  }
 });
 
 test('last output disconnect broadcasts zero active instances', () => {
@@ -1047,6 +1392,239 @@ test('output connection immediately broadcasts an active instance', () => {
     state.registeredOutputs = previousRegisteredOutputs;
     state.outputSettings = previousOutputSettings;
     state.outputEnabled = previousOutputEnabled;
+  }
+});
+
+test('reconnecting the same output instance replaces its superseded socket without double counting', () => {
+  const previousConnectedClients = state.connectedClients;
+  const previousOutputInstances = state.outputInstances;
+  const previousRegisteredOutputs = state.registeredOutputs;
+  const previousOutputSettings = state.outputSettings;
+  const previousOutputEnabled = state.outputEnabled;
+
+  state.connectedClients = new Map();
+  state.outputInstances = new Map([['output1', new Map()]]);
+  state.registeredOutputs = new Set(['output1', 'output2']);
+  state.outputSettings = new Map([['output1', {}]]);
+  state.outputEnabled = new Map([['output1', true]]);
+  let first;
+  let second;
+
+  const createOutputSocket = (id) => {
+    const handlers = new Map();
+    const socket = {
+      id,
+      connected: true,
+      userData: {
+        permissions: ['lyrics:read'],
+        connectedAt: Date.now(),
+      },
+      broadcast: { emit() {} },
+      on(eventName, handler) {
+        if (!handlers.has(eventName)) handlers.set(eventName, []);
+        handlers.get(eventName).push(handler);
+      },
+      emit() {},
+      disconnect(force) {
+        this.forceDisconnected = force;
+        this.connected = false;
+        handlers.get('disconnect')?.forEach((handler) => handler('server namespace disconnect'));
+      },
+    };
+    return { handlers, socket };
+  };
+
+  try {
+    const io = { emit() {} };
+    first = createOutputSocket('socket-output-old');
+    second = createOutputSocket('socket-output-new');
+
+    registerConnectionHandlers({
+      io,
+      socket: first.socket,
+      clientType: 'output1',
+      deviceId: 'output-device',
+      sessionId: 'output-session',
+      clientInstanceId: 'display-instance-1',
+    });
+    registerConnectionHandlers({
+      io,
+      socket: second.socket,
+      clientType: 'output1',
+      deviceId: 'output-device',
+      sessionId: 'output-session',
+      clientInstanceId: 'display-instance-1',
+    });
+
+    assert.equal(first.socket.forceDisconnected, true);
+    assert.equal(state.outputInstances.get('output1').size, 1);
+    assert.equal(state.outputInstances.get('output1').has('socket-output-new'), true);
+    assert.equal(state.outputInstances.get('output1').get('socket-output-new').clientInstanceId, 'display-instance-1');
+
+    second.socket.disconnect(false);
+  } finally {
+    if (first?.socket.connected) {
+      first.handlers.get('disconnect')?.forEach((handler) => handler('test cleanup'));
+    }
+    if (second?.socket.connected) {
+      second.handlers.get('disconnect')?.forEach((handler) => handler('test cleanup'));
+    }
+    state.connectedClients = previousConnectedClients;
+    state.outputInstances = previousOutputInstances;
+    state.registeredOutputs = previousRegisteredOutputs;
+    state.outputSettings = previousOutputSettings;
+    state.outputEnabled = previousOutputEnabled;
+  }
+});
+
+test('stale output presence is evicted while fresh instances remain authoritative', () => {
+  const previousConnectedClients = state.connectedClients;
+  const previousOutputInstances = state.outputInstances;
+  const previousRegisteredOutputs = state.registeredOutputs;
+  const now = 1_800_000_000_000;
+  const controllerEvents = [];
+
+  const staleSocket = { connected: true, emit() {} };
+  const freshSocket = { connected: true, emit() {} };
+  const controllerSocket = {
+    connected: true,
+    emit(eventName, payload) {
+      controllerEvents.push({ eventName, payload });
+    },
+  };
+
+  state.connectedClients = new Map([
+    ['socket-stale', {
+      type: 'output1',
+      purpose: 'output1',
+      presenceOutputId: 'output1',
+      isPreview: false,
+      socket: staleSocket,
+    }],
+    ['socket-fresh', {
+      type: 'output2',
+      purpose: 'output2',
+      presenceOutputId: 'output2',
+      isPreview: false,
+      socket: freshSocket,
+    }],
+    ['socket-controller', {
+      type: 'desktop',
+      purpose: 'control',
+      socket: controllerSocket,
+    }],
+  ]);
+  state.outputInstances = new Map([
+    ['output1', new Map([['socket-stale', {
+      socketId: 'socket-stale',
+      lastUpdate: now - OUTPUT_PRESENCE_STALE_MS - 1,
+      connectionScope: 'remote',
+    }]])],
+    ['output2', new Map([['socket-fresh', {
+      socketId: 'socket-fresh',
+      lastUpdate: now - 5000,
+      connectionScope: 'local',
+    }]])],
+  ]);
+  state.registeredOutputs = new Set(['output1', 'output2']);
+
+  try {
+    const changed = pruneStaleOutputPresence({ emit() {} }, { now });
+
+    assert.deepEqual(changed, ['output1']);
+    assert.equal(state.outputInstances.has('output1'), false);
+    assert.equal(state.outputInstances.get('output2').size, 1);
+    assert.deepEqual(controllerEvents.find((event) => (
+      event.eventName === 'outputMetrics' && event.payload.output === 'output1'
+    )), {
+      eventName: 'outputMetrics',
+      payload: {
+        output: 'output1',
+        metrics: {},
+        allInstances: [],
+        instanceCount: 0,
+        remoteInstanceCount: 0,
+        hasRemoteInstances: false,
+      },
+    });
+  } finally {
+    state.connectedClients = previousConnectedClients;
+    state.outputInstances = previousOutputInstances;
+    state.registeredOutputs = previousRegisteredOutputs;
+  }
+});
+
+test('rapid output metrics are relayed to controllers at a bounded rate with the latest values', () => {
+  const previousConnectedClients = state.connectedClients;
+  const previousOutputInstances = state.outputInstances;
+  const controllerEvents = [];
+  const outputSocket = { id: 'socket-output2', connected: true, emit() {} };
+  const warn = mock.method(console, 'warn', () => {});
+
+  state.connectedClients = new Map([
+    ['socket-output2', {
+      type: 'output2',
+      purpose: 'output2',
+      presenceOutputId: 'output2',
+      isPreview: false,
+      socket: outputSocket,
+    }],
+    ['socket-controller', {
+      type: 'desktop',
+      purpose: 'control',
+      socket: {
+        connected: true,
+        emit(eventName, payload) {
+          controllerEvents.push({ eventName, payload });
+        },
+      },
+    }],
+  ]);
+  state.outputInstances = new Map([['output2', new Map()]]);
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+
+  try {
+    const relays = () => controllerEvents.filter((event) => event.eventName === 'outputMetrics');
+
+    // An output stuck re-reporting its autosize result every frame.
+    for (let frame = 0; frame < 60; frame += 1) {
+      refreshOutputPresenceInstance({
+        io: { emit() {} },
+        output: 'output2',
+        socket: outputSocket,
+        metrics: { adjustedFontSize: 40 + (frame % 2), viewportWidth: 1920, viewportHeight: 1080 },
+        now: Date.now(),
+      });
+      mock.timers.tick(16);
+    }
+
+    const relaysDuringBurst = relays().length;
+    assert.ok(relaysDuringBurst <= 2, `expected bounded relays, received ${relaysDuringBurst}`);
+
+    mock.timers.tick(OUTPUT_METRICS_RELAY_INTERVAL_MS);
+    const latest = relays().at(-1).payload;
+    assert.equal(latest.metrics.adjustedFontSize, 41);
+    assert.ok(relays().length <= relaysDuringBurst + 1);
+    assert.ok(warn.mock.calls.some((call) => String(call.arguments[0]).includes('output2')),
+      'a flooding output is named in the log');
+
+    // An ordinary heartbeat after a quiet period is relayed immediately.
+    mock.timers.tick(5000);
+    const beforeHeartbeat = relays().length;
+    refreshOutputPresenceInstance({
+      io: { emit() {} },
+      output: 'output2',
+      socket: outputSocket,
+      metrics: { adjustedFontSize: 41, viewportWidth: 1920, viewportHeight: 1080 },
+      now: Date.now(),
+    });
+    assert.equal(relays().length, beforeHeartbeat + 1);
+  } finally {
+    cancelPendingOutputPresenceRelays();
+    mock.timers.reset();
+    warn.mock.restore();
+    state.connectedClients = previousConnectedClients;
+    state.outputInstances = previousOutputInstances;
   }
 });
 
@@ -1310,7 +1888,6 @@ test('Preview layout settings reach browser Preview clients and hydrate reconnec
       permissions: ['lyrics:read', 'settings:read'],
     });
     assert.deepEqual(reconnectState.previewSettings, nextSettings);
-    assert.equal(Object.hasOwn(reconnectState, 'lyrics'), false);
 
     const periodicState = buildPeriodicState({
       type: 'output-discovery',
@@ -1468,8 +2045,8 @@ test('current state is trimmed for timer, time display, and output clients', () 
   state.currentLyricsTimestamps = [1000, 2000];
   state.currentLyricsFileName = 'Service Song';
   state.currentRawLyricsContent = 'raw source that should stay off passive display clients';
-  state.currentLyricsSource = { content: state.currentRawLyricsContent, fileType: 'txt', fileName: 'Service Song.txt' };
-  state.currentSongMetadata = { title: 'Service Song', artists: ['Artist'] };
+  state.currentLyricsSource = { content: state.currentRawLyricsContent, fileType: 'txt', fileName: 'Service Song.txt', setlistItemId: 'next-song' };
+  state.currentSongMetadata = { title: 'Service Song', artists: ['Artist'], filePath: 'C:/private/Service Song.txt' };
   state.currentLyricsSections = [{ id: 'verse-1', label: 'Verse 1', startIndex: 0 }];
   state.currentLineToSection = { 0: 'verse-1' };
   state.currentSelectedLine = 1;
@@ -1519,6 +2096,14 @@ test('current state is trimmed for timer, time display, and output clients', () 
     assert.equal(Object.hasOwn(outputState, 'lyricsSource'), false);
     assert.equal(Object.hasOwn(outputState, 'songMetadata'), false);
     assert.equal(Object.hasOwn(outputState, 'setlistFiles'), false);
+    assert.deepEqual(outputState.songCredits, {
+      title: 'Service Song',
+      artists: ['Artist'],
+      copyright: '',
+      administrator: '',
+      ccliSongNumber: '',
+      ccliLicenseNumber: '',
+    });
 
     const stageState = buildCurrentState({ type: 'stage', purpose: 'stage-display', permissions: ['lyrics:read'] });
     assert.deepEqual(stageState.lyrics, ['Line one', 'Line two']);
@@ -1533,6 +2118,9 @@ test('current state is trimmed for timer, time display, and output clients', () 
     assert.equal(Object.hasOwn(stageState, 'lineToSection'), false);
     assert.equal(Object.hasOwn(stageState, 'rawLyricsContent'), false);
     assert.equal(Object.hasOwn(stageState, 'lyricsSource'), false);
+    assert.equal(stageState.setlistItemId, 'next-song');
+    assert.equal(stageState.songCredits.title, 'Service Song');
+    assert.equal(JSON.stringify(stageState).includes('private'), false);
 
     const periodicOutputState = buildPeriodicState({ type: 'output1', purpose: 'output1', permissions: ['lyrics:read'] });
     assert.deepEqual(periodicOutputState.output1Settings, { fontSize: 72 });
@@ -1597,4 +2185,245 @@ test('persisted active stage timer runtime is reset for a new app session', () =
   assert.equal(sanitized.endTime, null);
   assert.equal(sanitized.remaining, null);
   assert.deepEqual(sanitized.display, { label: 'Service Timer' });
+});
+
+test('setlist navigation follows the loaded item even when a song appears twice', () => {
+  const files = [
+    { id: 'item-1', displayName: 'Opening Song' },
+    { id: 'item-2', displayName: 'Middle Song' },
+    { id: 'item-3', displayName: 'Opening Song' },
+    { id: 'item-4', displayName: 'Closing Song' },
+  ];
+
+  assert.equal(findActiveSetlistIndex(files, { setlistItemId: 'item-3', lyricsFileName: 'Opening Song' }), 2);
+  assert.equal(getAdjacentSetlistItem(files, { setlistItemId: 'item-3' }, 1).item.id, 'item-4');
+  assert.equal(getAdjacentSetlistItem(files, { setlistItemId: 'item-3' }, -1).item.id, 'item-2');
+
+  assert.equal(findActiveSetlistIndex(files, { setlistItemId: 'removed-item', lyricsFileName: 'Middle Song' }), 1);
+  assert.equal(findActiveSetlistIndex(files, { lyricsFileName: 'Opening Song' }), 0);
+  assert.equal(findActiveSetlistIndex(files, { lyricsFileName: 'Unknown' }), -1);
+  assert.equal(findActiveSetlistIndex([], { setlistItemId: 'item-1' }), -1);
+});
+
+test('setlist navigation stops at the ends instead of wrapping around', () => {
+  const files = [
+    { id: 'item-1', displayName: 'First' },
+    { id: 'item-2', displayName: 'Last' },
+  ];
+
+  assert.deepEqual(getAdjacentSetlistItem(files, { setlistItemId: 'item-2' }, 1), {
+    currentIndex: 1,
+    index: -1,
+    item: null,
+    atBoundary: true,
+  });
+  assert.equal(getAdjacentSetlistItem(files, { setlistItemId: 'item-1' }, -1).atBoundary, true);
+  assert.deepEqual(getAdjacentSetlistItem(files, { lyricsFileName: 'Missing' }, 1), {
+    currentIndex: -1,
+    index: -1,
+    item: null,
+    atBoundary: false,
+  });
+});
+
+test('setlist adds allow the same song more than once', () => {
+  const previousSetlistFiles = state.setlistFiles;
+  const previousLiveSafety = state.liveSafety;
+  state.setlistFiles = [];
+  state.liveSafety = { enabled: false };
+
+  try {
+    const { handlers, io, socket, socketEvents } = createSocketHarness();
+    registerSetlistHandlers({
+      io,
+      socket,
+      hasPermission: () => true,
+      clientType: 'desktop',
+      deviceId: 'device-test',
+      sessionId: 'session-test',
+    });
+
+    const song = { name: 'Reprise.txt', content: 'Line one', lastModified: 1 };
+    handlers.get('setlistAdd')?.([song]);
+    handlers.get('setlistAdd')?.([song]);
+
+    assert.equal(state.setlistFiles.length, 2);
+    assert.notEqual(state.setlistFiles[0].id, state.setlistFiles[1].id);
+    assert.equal(socketEvents.some((event) => event.eventName === 'setlistError'), false);
+  } finally {
+    state.setlistFiles = previousSetlistFiles;
+    state.liveSafety = previousLiveSafety;
+  }
+});
+
+test('the CCLI licence number reaches displays with song credits and updates live', () => {
+  const previousConnectedClients = state.connectedClients;
+  const previousLicence = state.ccliLicenseNumber;
+  const previousMetadata = state.currentSongMetadata;
+  state.connectedClients = new Map();
+  state.currentSongMetadata = { title: 'Licensed Song', artists: ['Writer'], ccliSongNumber: '111' };
+
+  try {
+    const desktop = createTrackedClient('socket-desktop', { type: 'desktop', purpose: 'control', permissions: ['admin:full'] });
+    const output = createTrackedClient('socket-output', { type: 'output1', purpose: 'output1' });
+    const stage = createTrackedClient('socket-stage', { type: 'stage', purpose: 'stage-display' });
+
+    setCcliLicenseNumber({ emit() {} }, 'License #7654321');
+
+    assert.equal(state.ccliLicenseNumber, '7654321');
+    const outputUpdate = output.events.find((event) => event.eventName === 'songCreditsUpdate')?.payload;
+    assert.equal(outputUpdate.ccliLicenseNumber, '7654321');
+    assert.equal(outputUpdate.title, 'Licensed Song');
+    assert.equal(stage.events.some((event) => event.eventName === 'songCreditsUpdate'), true);
+    assert.equal(desktop.events.some((event) => event.eventName === 'songCreditsUpdate'), false);
+
+    const outputState = buildCurrentState({ type: 'output1', purpose: 'output1', permissions: ['lyrics:read'] });
+    assert.equal(outputState.songCredits.ccliLicenseNumber, '7654321');
+  } finally {
+    state.connectedClients = previousConnectedClients;
+    state.ccliLicenseNumber = previousLicence;
+    state.currentSongMetadata = previousMetadata;
+  }
+});
+
+test('setlist loads of .ldsong songs use the strict song format and its credits', () => {
+  const previous = {
+    connectedClients: state.connectedClients,
+    setlistFiles: state.setlistFiles,
+    currentLyrics: state.currentLyrics,
+    currentLyricsSource: state.currentLyricsSource,
+    currentRawLyricsContent: state.currentRawLyricsContent,
+    currentLyricsTimestamps: state.currentLyricsTimestamps,
+    currentLyricsEnhancedTimestamps: state.currentLyricsEnhancedTimestamps,
+    currentLyricsFileName: state.currentLyricsFileName,
+    currentSongMetadata: state.currentSongMetadata,
+    currentSelectedLine: state.currentSelectedLine,
+    currentLyricsSections: state.currentLyricsSections,
+    currentLineToSection: state.currentLineToSection,
+    liveSafety: state.liveSafety,
+  };
+  state.connectedClients = new Map();
+  state.liveSafety = { enabled: false };
+  state.setlistFiles = [
+    {
+      id: 'structured-song',
+      displayName: 'Structured Song',
+      originalName: 'Structured Song.ldsong',
+      fileType: 'ldsong',
+      content: '#LDSONG 1\n# Title: Structured Song\n# CCLI Song Number: 98765\n# Arrangement: Chorus, Chorus\n\n[Chorus]\nShort line one\nShort line two',
+      metadata: null,
+    },
+    {
+      id: 'headerless-song',
+      displayName: 'Headerless',
+      originalName: 'Headerless.ldsong',
+      fileType: 'ldsong',
+      content: 'A very long line that the text parser would happily split into two separate slides for you',
+      metadata: null,
+    },
+  ];
+
+  try {
+    const { handlers, io, socket } = createSocketHarness();
+    registerSetlistHandlers({
+      io,
+      socket,
+      hasPermission: () => true,
+      clientType: 'desktop',
+      deviceId: 'device-test',
+      sessionId: 'session-test',
+    });
+
+    handlers.get('setlistLoad')?.('structured-song');
+    assert.deepEqual(state.currentLyrics.map((line) => (typeof line === 'string' ? line : line.lines)), [
+      '[Chorus]',
+      ['Short line one', 'Short line two'],
+      '[Chorus]',
+      ['Short line one', 'Short line two'],
+    ]);
+    assert.equal(state.currentSongMetadata.ccliSongNumber, '98765');
+    assert.equal(state.currentLyricsSource.fileType, 'ldsong');
+    assert.equal(state.currentLyricsSections.length, 2);
+
+    handlers.get('setlistLoad')?.('headerless-song');
+    assert.equal(state.currentLyrics.length, 1);
+  } finally {
+    Object.assign(state, previous);
+  }
+});
+
+test('the preview grid receives display state for every feed it draws, and nothing controller-only', () => {
+  const saved = {
+    connectedClients: state.connectedClients,
+    lyrics: state.currentLyrics,
+    selectedLine: state.currentSelectedLine,
+    rawLyricsContent: state.currentRawLyricsContent,
+    lyricsSource: state.currentLyricsSource,
+    outputSettings: state.outputSettings,
+    outputEnabled: state.outputEnabled,
+    stageSettings: state.currentStageSettings,
+    stageMessages: state.currentStageMessages,
+    setlistFiles: state.setlistFiles,
+  };
+  state.connectedClients = new Map();
+  state.currentLyrics = ['Line one', 'Line two'];
+  state.currentSelectedLine = 1;
+  state.currentRawLyricsContent = 'private raw text';
+  state.currentLyricsSource = { filePath: 'C:/private/song.txt' };
+  state.outputSettings = new Map([['output1', { fontSize: 72 }], ['output3', { fontSize: 40 }]]);
+  state.outputEnabled = new Map([['output1', true], ['output3', false]]);
+  state.currentStageSettings = { liveFontSize: 120 };
+  state.currentStageMessages = [{ text: 'Welcome' }];
+  state.setlistFiles = [{ id: 'next', displayName: 'Next', originalName: 'Next.txt', content: 'private' }];
+
+  try {
+    const previewInfo = { type: 'output-discovery', purpose: 'preview', permissions: ['lyrics:read'] };
+    const current = buildCurrentState(previewInfo);
+    assert.deepEqual(current.lyrics, ['Line one', 'Line two']);
+    assert.equal(current.selectedLine, 1);
+    assert.deepEqual(current.output1Settings, { fontSize: 72 });
+    assert.deepEqual(current.output3Settings, { fontSize: 40 });
+    assert.equal(current.output3Enabled, false);
+    assert.deepEqual(current.stageSettings, { liveFontSize: 120 });
+    assert.deepEqual(current.stageMessages, [{ text: 'Welcome' }]);
+    assert.ok(current.stageTimerState);
+    assert.ok(current.previewSettings);
+    assert.equal(Object.hasOwn(current, 'rawLyricsContent'), false);
+    assert.equal(Object.hasOwn(current, 'lyricsSource'), false);
+    assert.equal(Object.hasOwn(current, 'lyricsSections'), false);
+    assert.equal(JSON.stringify(current).includes('private'), false);
+
+    const periodic = buildPeriodicState(previewInfo);
+    assert.equal(periodic.selectedLine, 1);
+    assert.deepEqual(periodic.output3Settings, { fontSize: 40 });
+    assert.ok(periodic.stageTimerState);
+    assert.ok(periodic.previewSettings);
+    assert.equal(Object.hasOwn(periodic, 'lyrics'), false);
+
+    const preview = createTrackedClient('socket-preview-grid', { type: 'output-discovery', purpose: 'preview' });
+    const discovery = createTrackedClient('socket-plain-discovery', { type: 'output-discovery', purpose: 'output-discovery' });
+
+    emitLyricsLoad(null, { lyrics: ['A'], fileName: 'Song', rawLyricsContent: 'private raw text' });
+    emitIndividualOutputEvent(null, 'styleUpdate', { output: 'output2', settings: { fontSize: 60 } });
+    emitIndividualOutputEvent(null, 'styleUpdate', { output: 'stage', settings: { liveFontSize: 90 } });
+    emitStageTimerUpdate(null, { running: false });
+    emitStageMessagesUpdate(null, [{ text: 'Hello' }]);
+    emitSetlistUpdate(null, state.setlistFiles);
+
+    const received = preview.events.map((event) => event.eventName);
+    assert.deepEqual(received, ['lyricsLoad', 'styleUpdate', 'styleUpdate', 'stageTimerUpdate', 'stageMessagesUpdate', 'setlistUpdate']);
+    assert.equal(JSON.stringify(preview.events).includes('private'), false);
+    assert.equal(discovery.events.length, 0);
+  } finally {
+    state.connectedClients = saved.connectedClients;
+    state.currentLyrics = saved.lyrics;
+    state.currentSelectedLine = saved.selectedLine;
+    state.currentRawLyricsContent = saved.rawLyricsContent;
+    state.currentLyricsSource = saved.lyricsSource;
+    state.outputSettings = saved.outputSettings;
+    state.outputEnabled = saved.outputEnabled;
+    state.currentStageSettings = saved.stageSettings;
+    state.currentStageMessages = saved.stageMessages;
+    state.setlistFiles = saved.setlistFiles;
+  }
 });

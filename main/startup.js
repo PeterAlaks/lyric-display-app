@@ -16,6 +16,14 @@ import { initializeExternalControl, registerExternalControlIPC } from './externa
 import { initializeNdiManager, registerNdiIpcHandlers } from './ndiManager.js';
 import * as userPreferences from './userPreferences.js';
 import { waitForRendererStartup } from './startupReadiness.js';
+import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
+import { findAvailableBackendPort } from './portAvailability.js';
+import { activateFileNavigator, loadFileNavigator } from './fileNavigator.js';
+
+// The song library loads alongside the rest of startup. If a slow disk holds it up,
+// it finishes in the background rather than keeping the control panel closed.
+const SONG_LIBRARY_STARTUP_WAIT_MS = 1500;
+const SONG_LIBRARY_CHECK_DELAY_MS = 2500;
 
 const isOutputRoute = (url) => /(?:#\/|\/)(stage|time|output\d+)(?:\?|$)/i.test(String(url || ''));
 
@@ -108,11 +116,58 @@ export function setupNativeTheme(mainWindow, menuAPI) {
 export async function handleBackendStartupError(error, requestRendererModal, { headless = false } = {}) {
   console.error('[Startup] Failed to start backend:', error);
 
-  if (error.message === 'PORT_IN_USE') {
-    dialog.showErrorBox(
-      'Application Already Running',
-      'LyricDisplay is already running. Only one instance can run at a time.\n\nPlease close the other instance or check your system tray.'
+  if (error?.code === 'PORT_IN_USE' || error?.message === 'PORT_IN_USE') {
+    const occupiedPort = normalizeBackendPort(
+      error?.port ?? userPreferences.getPreference('advanced.serverPort'),
+      DEFAULT_BACKEND_PORT,
     );
+
+    if (!app.isPackaged) {
+      dialog.showErrorBox(
+        'Server Port Unavailable',
+        `LyricDisplay could not start because port ${occupiedPort} is already in use. Close the application or service using that port, then restart LyricDisplay.`,
+      );
+      app.quit();
+      return null;
+    }
+
+    const recovery = await findAvailableBackendPort({
+      preferredPort: DEFAULT_BACKEND_PORT,
+      excludedPorts: [occupiedPort],
+    });
+    if (!recovery.success) {
+      dialog.showErrorBox(
+        'Server Port Unavailable',
+        `LyricDisplay could not start because port ${occupiedPort} is already in use, and an available recovery port could not be found. Close the conflicting application or service, then restart LyricDisplay.`,
+      );
+      app.quit();
+      return null;
+    }
+
+    const recoveryPort = recovery.port;
+    const choice = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Configured Port Unavailable',
+      message: `Port ${occupiedPort} is already in use.`,
+      detail: `LyricDisplay has not removed any of your data. Close the other application or service and try again, or switch LyricDisplay to the available port ${recoveryPort}.`,
+      buttons: ['Quit', `Switch to Port ${recoveryPort} and Restart`],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+    });
+
+    if (choice.response === 1) {
+      const saveResult = userPreferences.setPreference('advanced.serverPort', recoveryPort);
+      if (!saveResult.success) {
+        dialog.showErrorBox(
+          'Port Recovery Failed',
+          saveResult.error || `LyricDisplay could not save recovery port ${recoveryPort}.`,
+        );
+        app.quit();
+        return null;
+      }
+      app.relaunch();
+    }
     app.quit();
     return null;
   }
@@ -160,14 +215,19 @@ export async function handleBackendStartupError(error, requestRendererModal, { h
  * @param {Function} options.handleDisplayChange - Display change handler
  * @returns {Promise<BrowserWindow>} - The main window instance
  */
-export async function performStartupSequence({ menuAPI, requestRendererModal, handleDisplayChange, headless = false, obsDockPairingToken = null }) {
+export async function performStartupSequence({ menuAPI, requestRendererModal, handleDisplayChange, headless = false }) {
   registerLyricVideoMediaProtocol();
+  const songLibraryReady = headless
+    ? Promise.resolve()
+    : loadFileNavigator().catch((error) => {
+      console.warn('[Startup] Song library could not be loaded:', error?.message || error);
+    });
   try {
     updateLoadingStatus('Starting backend server');
     await startBackend({
-      obsDockPairingToken,
       allowLocalObsDockAuth: headless,
       parsingConfig: userPreferences.getParsingConfig(),
+      songCreditsConfig: userPreferences.getSongCreditsConfig(),
     });
     console.log('[Startup] Backend started successfully');
     await new Promise(resolve => setTimeout(resolve, 1000));
@@ -188,9 +248,8 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
     updateLoadingStatus('Preparing control panel');
 
     const savedDarkMode = getSavedDarkMode();
-    if (typeof savedDarkMode === 'boolean') {
-      nativeTheme.themeSource = savedDarkMode ? 'dark' : 'light';
-    }
+    // Fresh installs start in dark mode; a saved choice is always respected.
+    nativeTheme.themeSource = savedDarkMode === false ? 'light' : 'dark';
 
     updateLoadingStatus('Initializing NDI manager');
     registerNdiIpcHandlers();
@@ -224,6 +283,12 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
     // Initialize NDI manager (handlers already registered above)
     initializeNdiManager();
     await new Promise(resolve => setTimeout(resolve, 200));
+
+    updateLoadingStatus('Loading song library');
+    await Promise.race([
+      songLibraryReady,
+      new Promise(resolve => setTimeout(resolve, SONG_LIBRARY_STARTUP_WAIT_MS)),
+    ]);
 
     updateLoadingStatus('Establishing secure session');
     await new Promise(resolve => setTimeout(resolve, 500));
@@ -269,6 +334,9 @@ export async function performStartupSequence({ menuAPI, requestRendererModal, ha
       setUpdateSessionActive(liveSession);
       if (!isDev && autoCheck) checkForUpdates(false);
     }, 2000);
+
+    // Reading the lyric folders waits until the control panel is up and usable.
+    setTimeout(() => { void activateFileNavigator(); }, SONG_LIBRARY_CHECK_DELAY_MS);
 
     setTimeout(() => {
       performStartupDisplayCheck(requestRendererModal);

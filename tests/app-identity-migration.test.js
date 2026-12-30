@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  LEGACY_WINDOWS_APP_USER_MODEL_ID,
+  WINDOWS_APP_USER_MODEL_ID,
+  migrateLegacyWindowsShortcutLinks,
   migrateUserDataForTests,
   resolveAppIdentityProfile,
+  shouldUseWindowsAppUserModelId,
 } from '../main/appIdentity.js';
 
 const LEGACY_APP_NAME = 'lyric-display-app';
@@ -383,4 +387,78 @@ test('migrates EasyWorship imports even when another legacy migration has a conf
   assert.equal(result.legacyEasyWorshipSongs.deletedLegacy, true);
   assert.equal(fs.existsSync(sourcePath), false);
   assert.equal(fs.readFileSync(path.join(targetPath, 'Song.txt'), 'utf8'), 'lyrics');
+});
+
+const packageBuildConfig = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+).build;
+
+test('packaged Windows builds share the installer shortcut identity so Start lists one LyricDisplay', () => {
+  // electron-builder stamps build.appId on its shortcuts as their AppUserModelID. Electron's
+  // default (electron.app.<product name>) differs, so its notification shortcut became a second app.
+  assert.equal(WINDOWS_APP_USER_MODEL_ID, packageBuildConfig.appId);
+  assert.equal(LEGACY_WINDOWS_APP_USER_MODEL_ID, `electron.app.${packageBuildConfig.productName}`);
+
+  assert.equal(shouldUseWindowsAppUserModelId({ platform: 'win32', isPackaged: true, windowsStore: false }), true);
+  assert.equal(shouldUseWindowsAppUserModelId({ platform: 'win32', isPackaged: true, windowsStore: true }), false);
+  assert.equal(shouldUseWindowsAppUserModelId({ platform: 'win32', isPackaged: false, windowsStore: false }), false);
+  assert.equal(shouldUseWindowsAppUserModelId({ platform: 'darwin', isPackaged: true, windowsStore: false }), false);
+});
+
+test('moves existing LyricDisplay shortcuts off the legacy identity without touching other shortcuts', () => {
+  const appDataPath = makeTempAppData();
+  const executablePath = 'C:\Program Files\LyricDisplay\LyricDisplay.exe';
+  const startMenuShortcut = path.join(
+    appDataPath, 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${packageBuildConfig.productName}.lnk`
+  );
+  const pinnedFolder = path.join(appDataPath, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar');
+  const pinned = (name) => path.join(pinnedFolder, name);
+  const links = new Map([
+    [startMenuShortcut, { target: executablePath, appUserModelId: LEGACY_WINDOWS_APP_USER_MODEL_ID }],
+    [pinned('LyricDisplay.lnk'), { target: executablePath.toUpperCase(), appUserModelId: LEGACY_WINDOWS_APP_USER_MODEL_ID }],
+    [pinned('Old Install.lnk'), { target: 'C:\Old\LyricDisplay.exe', appUserModelId: LEGACY_WINDOWS_APP_USER_MODEL_ID }],
+    [pinned('Already Current.lnk'), { target: executablePath, appUserModelId: WINDOWS_APP_USER_MODEL_ID }],
+    [pinned('Other App.lnk'), { target: 'C:\Other\Other.exe', appUserModelId: 'Other.App' }],
+  ]);
+  fs.mkdirSync(pinnedFolder, { recursive: true });
+  for (const name of ['LyricDisplay.lnk', 'Old Install.lnk', 'Already Current.lnk', 'Other App.lnk', 'notes.txt']) {
+    fs.writeFileSync(pinned(name), '');
+  }
+
+  const reads = [];
+  const writes = [];
+  const shell = {
+    readShortcutLink(shortcutPath) {
+      reads.push(shortcutPath);
+      if (!links.has(shortcutPath)) throw new Error('Failed to read shortcut link');
+      return links.get(shortcutPath);
+    },
+    writeShortcutLink(...args) {
+      writes.push(args);
+      return true;
+    },
+  };
+
+  const updated = migrateLegacyWindowsShortcutLinks({ appDataPath, executablePath, shell });
+
+  const update = { appUserModelId: WINDOWS_APP_USER_MODEL_ID };
+  assert.deepEqual(writes, [
+    [startMenuShortcut, 'update', update],
+    [pinned('LyricDisplay.lnk'), 'update', update],
+  ]);
+  assert.deepEqual(updated, [startMenuShortcut, pinned('LyricDisplay.lnk')]);
+  assert.equal(reads.includes(pinned('notes.txt')), false);
+});
+
+test('shortcut identity migration is a no-op when no shortcuts exist', () => {
+  const shell = {
+    readShortcutLink() { throw new Error('Failed to read shortcut link'); },
+    writeShortcutLink() { throw new Error('nothing should be written'); },
+  };
+
+  assert.deepEqual(migrateLegacyWindowsShortcutLinks({
+    appDataPath: makeTempAppData(),
+    executablePath: 'C:\Program Files\LyricDisplay\LyricDisplay.exe',
+    shell,
+  }), []);
 });

@@ -2,7 +2,7 @@ export function classifyError(error) {
     const message = error?.message?.toLowerCase() || '';
 
     // Network/connectivity errors
-    if (!navigator.onLine) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         return {
             type: 'offline',
             title: 'No internet connection',
@@ -11,7 +11,7 @@ export function classifyError(error) {
         };
     }
 
-    if (message.includes('network') || message.includes('fetch') || message.includes('failed to fetch')) {
+    if (message.includes('network') || message.includes('fetch') || message.includes('could not connect')) {
         return {
             type: 'network',
             title: 'Connection failed',
@@ -30,7 +30,7 @@ export function classifyError(error) {
     }
 
     // HTTP errors
-    if (message.includes('404') || message.includes('not found')) {
+    if (/\b404\b|not found|could not find lyrics|does not have lyrics|returned empty lyrics/.test(message)) {
         return {
             type: 'not_found',
             title: 'Lyrics not found',
@@ -39,7 +39,7 @@ export function classifyError(error) {
         };
     }
 
-    if (message.includes('503') || message.includes('service unavailable')) {
+    if (/\b50[234]\b|service unavailable/.test(message)) {
         return {
             type: 'service_unavailable',
             title: 'Service temporarily unavailable',
@@ -48,7 +48,7 @@ export function classifyError(error) {
         };
     }
 
-    if (message.includes('429') || message.includes('rate limit')) {
+    if (/\b429\b|rate limit/.test(message)) {
         return {
             type: 'rate_limit',
             title: 'Too many requests',
@@ -58,7 +58,7 @@ export function classifyError(error) {
     }
 
     // Generic server error
-    if (message.includes('500') || message.includes('server error')) {
+    if (/\b500\b|server error/.test(message)) {
         return {
             type: 'server_error',
             title: 'Server error',

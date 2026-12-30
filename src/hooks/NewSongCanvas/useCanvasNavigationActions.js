@@ -104,7 +104,6 @@ export const useCanvasNavigationActions = ({
   const handleOpenPreferences = useCallback(() => {
     showModal({
       title: 'Preferences',
-      headerDescription: 'Configure application settings and preferences',
       component: 'UserPreferences',
       variant: 'info',
       size: 'lg',

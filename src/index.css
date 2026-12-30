@@ -5,6 +5,42 @@
 @source "../index.html";
 @source "./**/*.{js,jsx}";
 
+/* Phones with little vertical room (iPhone with Safari toolbars, landscape). */
+@custom-variant short-screen (@media (max-height: 760px));
+
+/* ==== Graphite neutrals ====
+   Gray and slate share one neutral graphite scale so every surface reads like a
+   production console instead of a blue-tinted web page. Accents stay in colour. */
+@theme {
+  --color-gray-50: #fafafa;
+  --color-gray-100: #f4f4f5;
+  --color-gray-200: #e4e4e7;
+  --color-gray-300: #d4d4d8;
+  --color-gray-400: #a1a1aa;
+  --color-gray-500: #71717a;
+  --color-gray-600: #52525b;
+  --color-gray-700: #3f3f46;
+  --color-gray-800: #27272a;
+  --color-gray-900: #18181b;
+  --color-gray-950: #09090b;
+
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f4f4f5;
+  --color-slate-200: #e4e4e7;
+  --color-slate-300: #d4d4d8;
+  --color-slate-400: #a1a1aa;
+  --color-slate-500: #71717a;
+  --color-slate-600: #52525b;
+  --color-slate-700: #3f3f46;
+  --color-slate-800: #27272a;
+  --color-slate-900: #18181b;
+  --color-slate-950: #09090b;
+
+  /* Broadcast tally colours: on air and preview/cue. */
+  --color-tally-live: #e5484d;
+  --color-tally-cue: #f5a524;
+}
+
 /* ==== Colour & Theme Variables ==== */
 @layer base {
   :root {
@@ -18,7 +54,7 @@
     --primary-foreground: 0 0% 98%;
     --secondary: 0 0% 96.1%;
     --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
+    --muted: 0 0% 96.470588%; /* #f6f6f6 */
     --muted-foreground: 0 0% 45.1%;
     --accent: 0 0% 96.1%;
     --accent-foreground: 0 0% 9%;
@@ -61,10 +97,10 @@
     --border: 0 0% 14.9%;
     --input: 0 0% 14.9%;
     --ring: 0 0% 83.1%;
-    --outline-button-background: #1f2937;
-    --outline-button-border: #4b5563;
-    --outline-button-foreground: #e5e7eb;
-    --outline-button-hover-background: #374151;
+    --outline-button-background: #27272a;
+    --outline-button-border: #52525b;
+    --outline-button-foreground: #e4e4e7;
+    --outline-button-hover-background: #3f3f46;
     --outline-button-hover-border: #6b7280;
     --outline-button-hover-foreground: #ffffff;
     --chart-1: 220 70% 50%;
@@ -72,6 +108,32 @@
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
+  }
+}
+
+/* Time display flash, shared by the projected display and the Timer Control preview. */
+@keyframes timerPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes tooltip-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.tooltip-opacity-fade {
+  animation: tooltip-fade-in 140ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip-opacity-fade {
+    animation: none;
   }
 }
 
@@ -90,6 +152,27 @@
 
   :focus-visible {
     outline: none;
+  }
+
+  /* Keyboard operators need to see focus. Zero specificity, so components with
+     their own focus-visible styling keep it. */
+  :where(
+    button,
+    [role="button"],
+    [role="tab"],
+    [role="switch"],
+    [role="menuitem"],
+    [role="option"],
+    [role="combobox"],
+    a[href],
+    summary,
+    select,
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="range"]
+  ):focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
   }
 
   body {
@@ -147,6 +230,116 @@
   }
 }
 
+/* ==== iOS-style switch ====
+   Pressing stretches the thumb toward the side it will travel to; releasing springs it
+   across while the track colour fades in step. Everything is a transition on state, so
+   clicks, keyboard, remote controllers, and programmatic changes animate identically. */
+.switch-track {
+  --switch-thumb-inset: 0.125rem;
+  --switch-thumb-stretch-distance: calc(var(--switch-thumb-width) * 0.2);
+  width: var(--switch-track-width);
+  height: var(--switch-track-height);
+  border-radius: 9999px;
+  corner-shape: round;
+  transition: background-color 320ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms ease;
+}
+
+.switch-thumb {
+  width: var(--switch-thumb-width);
+  height: calc(var(--switch-track-height) - var(--switch-thumb-inset) - var(--switch-thumb-inset));
+  border-radius: 9999px;
+  corner-shape: round;
+  background: #ffffff;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.15),
+    0 1px 1px rgba(0, 0, 0, 0.16),
+    0 3px 1px rgba(0, 0, 0, 0.03);
+  transform: translateX(var(--switch-thumb-inset));
+  transition:
+    transform 420ms cubic-bezier(0.25, 1.1, 0.4, 1),
+    width 260ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* Damped spring (about 2% overshoot). Browsers without linear() keep the curve above. */
+  transition-timing-function:
+    linear(0, 0.0423 3.6%, 0.143 7.1%, 0.2715 10.7%, 0.4069 14.3%, 0.536 17.9%, 0.6511 21.4%, 0.7487 25%, 0.8279 28.6%, 0.8898 32.1%, 0.9362 35.7%, 0.9695 39.3%, 0.9923 42.9%, 1.0068 46.4%, 1.0151 50%, 1.019 53.6%, 1.0199 57.1%, 1.0189 60.7%, 1.0168 64.3%, 1.0142 67.9%, 1.0115 71.4%, 1.009 75%, 1.0067 78.6%, 1.0048 82.1%, 1.0033 85.7%, 1.0021 89.3%, 1.0012 92.9%, 1.0005 96.4%, 1),
+    cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform;
+}
+
+.switch-thumb[data-state="checked"] {
+  transform: translateX(calc(var(--switch-track-width) - var(--switch-thumb-width) - var(--switch-thumb-inset)));
+}
+
+/* While pressed, width and position move together so the far edge stays put. */
+.switch-track:active:not(:disabled) .switch-thumb {
+  width: calc(var(--switch-thumb-width) + var(--switch-thumb-stretch-distance));
+  transition:
+    transform 220ms cubic-bezier(0.4, 0, 0.2, 1),
+    width 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.switch-track[data-state="checked"]:active:not(:disabled) .switch-thumb {
+  transform: translateX(calc(var(--switch-track-width) - var(--switch-thumb-width) - var(--switch-thumb-inset) - var(--switch-thumb-stretch-distance)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-thumb,
+  .switch-track:active:not(:disabled) .switch-thumb {
+    transition: none;
+  }
+}
+
+/* Keep tab switchers and their inset tabs on concentric, smoothed curves. */
+.tab-switcher-squircle,
+[role="tablist"],
+.control-group-squircle {
+  border-radius: 1.5rem;
+  corner-shape: squircle;
+}
+
+.tab-switcher-item-squircle,
+[role="tablist"] [role="tab"],
+.control-group-item-squircle {
+  border-radius: 1.25rem;
+  corner-shape: squircle;
+}
+
+.tab-switcher-indicator[data-animated="true"] {
+  transition-duration: 300ms;
+  transition-property: width, height, opacity, transform, background-color, box-shadow;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width, height, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-switcher-indicator,
+  .timer-control-mode-indicator {
+    transition: none !important;
+  }
+}
+
+.control-squircle {
+  border-radius: 3rem;
+  corner-shape: squircle;
+}
+
+/* Keep the lyric surface and its rows generously rounded without corner smoothing. */
+.lyrics-list-container-rounded {
+  border-radius: 0.75rem;
+}
+
+.lyric-line-item-rounded {
+  border-radius: 0.5rem;
+}
+
+/* Timer mode is intentionally a classic pill rather than a squircle. */
+.timer-control-mode-tabs,
+.timer-control-mode-tabs [role="tab"],
+.timer-control-mode-indicator {
+  border-radius: 9999px;
+  corner-shape: round;
+}
+
 /* ==== Scrollbar Styles ==== */
 ::-webkit-scrollbar {
   width: 8px;
@@ -184,6 +377,17 @@
   scrollbar-color: rgba(75, 85, 99, 0.6) transparent;
 }
 
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-first-run-tour="true"] *,
   [data-first-run-tour="true"] *::before,
@@ -207,46 +411,69 @@
 }
 
 .dark .control-panel-sidebar-texture {
-  background-color: #1f2937;
+  background-color: #27272a;
 }
 
 .output-settings-panel input[type="number"],
 .stage-settings-panel input[type="number"] {
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.output-settings-panel, .stage-settings-panel)[data-theme="dark"] [data-slider-track] {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* The dock can be dragged very narrow, so its settings rows give up padding, then the slider
+   (the number field beside it does the same job). */
+.output-settings-panel--compact {
+  container-type: inline-size;
+}
+
+.output-settings-panel--compact :is([data-output-setting-row], [data-output-setting-subrow]) {
+  gap: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.output-settings-panel--compact [data-output-setting-row] {
+  padding-left: 0.75rem;
+}
+
+.output-settings-panel--compact [data-output-setting-subrow] {
+  padding-left: 1.25rem;
+}
+
+.output-settings-panel--compact :is([data-output-setting-row], [data-output-setting-subrow]) > :first-child {
+  min-width: 4rem;
+}
+
+@container (max-width: 330px) {
+  .output-settings-panel--compact [data-slider-root] {
+    display: none;
+  }
+}
+
+@container (max-width: 265px) {
+  .output-settings-panel--compact :is([data-output-setting-row], [data-output-setting-subrow]) {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+
+  .output-settings-panel--compact :is([data-output-setting-row], [data-output-setting-subrow]) > :last-child {
+    max-width: 100%;
+    margin-left: auto;
+  }
 }
 
 .dock-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: rgba(96, 165, 250, 0.5) rgba(15, 23, 42, 0.55);
-  scrollbar-gutter: stable;
-}
-
-.dock-scrollbar::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.dock-scrollbar::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.55);
-  border-radius: 999px;
-}
-
-.dock-scrollbar::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(96, 165, 250, 0.82), rgba(34, 197, 94, 0.62));
-  border: 2px solid rgba(15, 23, 42, 0.75);
-  border-radius: 999px;
-}
-
-.dock-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.95), rgba(74, 222, 128, 0.78));
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 
 .lyric-video-range {
   --range-progress: 0%;
   --range-fill: #2563eb;
   --range-fill-end: #7c3aed;
-  --range-track: #e5e7eb;
+  --range-track: #e4e4e7;
   appearance: none;
   -webkit-appearance: none;
   height: 18px;
@@ -256,7 +483,7 @@
 .dark .lyric-video-range {
   --range-fill: #60a5fa;
   --range-fill-end: #a78bfa;
-  --range-track: #374151;
+  --range-track: #3f3f46;
 }
 
 .lyric-video-range:disabled {
@@ -287,7 +514,7 @@
 }
 
 .dark .lyric-video-range::-webkit-slider-thumb {
-  background: #f8fafc;
+  background: #fafafa;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 

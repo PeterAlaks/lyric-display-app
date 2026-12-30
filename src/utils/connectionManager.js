@@ -41,6 +41,7 @@ export function getAdvancedSettings() {
 export class ConnectionManager {
   constructor() {
     this.connections = new Map();
+    this.attemptSequence = 0;
     this.globalBackoffState = {
       failureCount: 0,
       lastFailureTime: null,
@@ -155,8 +156,17 @@ export class ConnectionManager {
 
     const backoffDelay = this.calculateBackoff(state.attemptCount - 1);
     state.backoffUntil = Date.now() + backoffDelay;
+    this.attemptSequence += 1;
+    state.currentAttempt = this.attemptSequence;
 
     logDebug(`Starting connection attempt ${state.attemptCount} for ${clientId}, next attempt in ${backoffDelay}ms`);
+    return state.currentAttempt;
+  }
+
+  // An attempt is superseded once a newer attempt starts or its client state is cleaned up,
+  // e.g. when React StrictMode unmounts the effect that started it.
+  isCurrentAttempt(clientId, attempt) {
+    return this.connections.get(clientId)?.currentAttempt === attempt;
   }
 
   recordConnectionSuccess(clientId) {

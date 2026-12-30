@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_SETLIST_ITEMS } from '../shared/setlistLimits.js';
-import { getClientPermissions } from '../server/auth/permissions.js';
+import { getClientPermissions, hasPermission } from '../server/auth/permissions.js';
 import { localhostOnly } from '../server/middleware/localhostOnly.js';
 import { registerDraftHandlers } from '../server/realtime/handlers/draftHandlers.js';
 import { registerLiveSafetyHandlers } from '../server/realtime/handlers/liveSafetyHandlers.js';
 import { registerLyricsHandlers } from '../server/realtime/handlers/lyricsHandlers.js';
 import { registerSetlistHandlers } from '../server/realtime/handlers/setlistHandlers.js';
+import { registerStageHandlers } from '../server/realtime/handlers/stageHandlers.js';
+import { MAX_STAGE_MESSAGE_LENGTH, MAX_STAGE_MESSAGES } from '../shared/stageMessages.js';
 import { state } from '../server/realtime/state.js';
+import { guardSocketHandlers } from '../server/realtime/utils.js';
 import {
   sanitizeSetlistDefaultName,
   validateSetlistData,
@@ -164,6 +167,111 @@ test('live safety blocks draft approval from a secondary controller even if perm
   }
 });
 
+function registerDockHarness({ isPrimaryController, permissions }) {
+  const handlers = new Map();
+  const emitted = [];
+  const socket = {
+    id: 'dock-socket',
+    userData: { isPrimaryController, permissions },
+    on: (eventName, handler) => handlers.set(eventName, handler),
+    emit: (eventName, payload) => emitted.push({ eventName, payload }),
+  };
+  const context = {
+    io: { emit() {} },
+    socket,
+    hasPermission,
+    clientType: 'obsDock',
+    deviceId: 'dock-device',
+    sessionId: 'dock-session',
+  };
+  registerSetlistHandlers(context);
+  registerLyricsHandlers(context);
+  return { emitted, handlers };
+}
+
+test('the Dock Mode controller can run the service that desktop mode left behind', () => {
+  const previous = {
+    connectedClients: state.connectedClients,
+    liveSafety: state.liveSafety,
+    setlistFiles: state.setlistFiles,
+  };
+  const desktopSong = {
+    id: 'desktop-song',
+    displayName: 'Desktop Song',
+    originalName: 'Desktop Song.txt',
+    content: 'Line one',
+    fileType: 'txt',
+    addedBy: { clientType: 'desktop', deviceId: 'desktop', sessionId: 'desktop-session' },
+  };
+  const permissions = [...getClientPermissions('obsDock'), 'setlist:delete'];
+
+  try {
+    state.connectedClients = new Map();
+    // Live Safety and the setlist both carry over from the desktop session.
+    state.liveSafety = { enabled: true, updatedAt: Date.now(), updatedBy: { clientType: 'desktop' } };
+    state.setlistFiles = [desktopSong];
+    const primary = registerDockHarness({ isPrimaryController: true, permissions });
+    primary.handlers.get('setlistRemove')('desktop-song');
+    assert.deepEqual(state.setlistFiles, []);
+    assert.equal(primary.emitted.some(({ eventName }) => eventName === 'liveSafetyBlocked'), false);
+
+    state.setlistFiles = [desktopSong];
+    const secondary = registerDockHarness({
+      isPrimaryController: false,
+      permissions: getClientPermissions('obsDock'),
+    });
+    secondary.handlers.get('setlistRemove')('desktop-song');
+    assert.equal(secondary.emitted.at(-1).eventName, 'liveSafetyBlocked');
+
+    state.liveSafety = { enabled: false };
+    secondary.handlers.get('setlistRemove')('desktop-song');
+    assert.equal(secondary.emitted.at(-1).eventName, 'permissionError');
+    assert.deepEqual(state.setlistFiles, [desktopSong]);
+  } finally {
+    Object.assign(state, previous);
+  }
+});
+
+test('dock songs are saved by the desktop process and only for the primary dock', async () => {
+  const previousSend = process.send;
+  const requests = [];
+  process.send = (message) => {
+    requests.push(message);
+    setImmediate(() => process.emit('message', {
+      type: 'app-control-response',
+      requestId: message.requestId,
+      success: true,
+      data: { fileName: 'New Song.ldsong' },
+    }));
+    return true;
+  };
+
+  const save = ({ handlers }, payload) => new Promise((resolve) => {
+    handlers.get('dockSongSave')(payload, resolve);
+  });
+
+  try {
+    const permissions = getClientPermissions('obsDock');
+    const primary = registerDockHarness({ isPrimaryController: true, permissions });
+    const payload = { title: 'New Song', content: 'Line one', fileType: 'ldsong' };
+    assert.deepEqual(await save(primary, payload), { success: true, fileName: 'New Song.ldsong' });
+    assert.equal(requests[0].type, 'save-dock-song');
+    assert.deepEqual(requests[0].song, payload);
+
+    const invalid = await save(primary, { title: 'New Song', content: 'Line one', fileType: 'exe' });
+    assert.equal(invalid.success, false);
+
+    const secondary = registerDockHarness({ isPrimaryController: false, permissions });
+    const refused = await save(secondary, payload);
+    assert.equal(refused.success, false);
+    assert.equal(refused.code, 'SAVE_UNAVAILABLE');
+    assert.equal(requests.length, 1);
+  } finally {
+    if (previousSend === undefined) delete process.send;
+    else process.send = previousSend;
+  }
+});
+
 test('desktop draft approval requires a pending valid draft and updates persisted lyric state', () => {
   const previousState = {
     connectedClients: state.connectedClients,
@@ -230,6 +338,20 @@ test('desktop draft approval requires a pending valid draft and updates persiste
     assert.equal(state.currentLyricsSource.content, 'First line\nSecond line');
     assert.equal(state.currentSongMetadata.origin, 'draft');
     assert.equal(state.pendingDrafts.has('draft-valid'), false);
+    assert.equal(state.currentLyricsSource.fileType, 'txt');
+
+    state.pendingDrafts.set('draft-structured', { submitterSessionId: 'submitter-session', title: 'Structured song' });
+    const structuredText = '#LDSONG 1\n# Title: Structured song\n\n[Verse 1]\nFirst line\n';
+    handlers.get('lyricsDraftApprove')?.({
+      draftId: 'draft-structured',
+      title: 'Structured song',
+      rawText: structuredText,
+      processedLines: ['[Verse 1]', 'First line'],
+    });
+
+    assert.equal(state.currentLyricsSource.fileType, 'ldsong');
+    assert.equal(state.currentLyricsSource.fileName, 'Structured song.ldsong');
+    assert.equal(state.currentLyricsSource.content, structuredText);
   } finally {
     Object.assign(state, previousState);
   }
@@ -466,6 +588,82 @@ test('line navigation rejects indices outside the active lyrics', () => {
   }
 });
 
+test('autoplay state updates reject missing payloads instead of throwing', () => {
+  const previousLiveSafety = state.liveSafety;
+  state.liveSafety = { enabled: false };
+
+  try {
+    const handlers = new Map();
+    const emitted = [];
+    const broadcasts = [];
+    const socket = {
+      on(eventName, handler) {
+        handlers.set(eventName, handler);
+      },
+      emit(eventName, payload) {
+        emitted.push({ eventName, payload });
+      },
+      broadcast: { emit: (eventName, payload) => broadcasts.push({ eventName, payload }) },
+    };
+
+    registerLyricsHandlers({
+      io: { emit() {} },
+      socket,
+      hasPermission: () => true,
+      clientType: 'mobile',
+      deviceId: 'mobile-device',
+      sessionId: 'mobile-session',
+    });
+
+    for (const payload of [undefined, null, 'active', { isActive: 'yes' }]) {
+      assert.doesNotThrow(() => handlers.get('autoplayStateUpdate')?.(payload));
+      assert.deepEqual(emitted.at(-1), {
+        eventName: 'permissionError',
+        payload: 'Invalid autoplay state payload',
+      });
+    }
+    assert.equal(broadcasts.length, 0);
+
+    handlers.get('autoplayStateUpdate')?.({ isActive: true, clientType: 'mobile' });
+    assert.deepEqual(broadcasts.at(-1), {
+      eventName: 'autoplayStateUpdate',
+      payload: { isActive: true, clientType: 'mobile' },
+    });
+  } finally {
+    state.liveSafety = previousLiveSafety;
+  }
+});
+
+test('guarded socket handlers contain synchronous and asynchronous failures', async () => {
+  const handlers = new Map();
+  const failures = [];
+  const socket = {
+    on(eventName, handler) {
+      handlers.set(eventName, handler);
+      return this;
+    },
+  };
+
+  guardSocketHandlers(socket, {
+    onError: (eventName, error) => failures.push({ eventName, message: error.message }),
+  });
+  socket.on('throws', () => {
+    throw new Error('sync failure');
+  });
+  socket.on('rejects', async () => {
+    throw new Error('async failure');
+  });
+  socket.on('works', (value) => value * 2);
+
+  assert.doesNotThrow(() => handlers.get('throws')());
+  await handlers.get('rejects')();
+  assert.equal(handlers.get('works')(21), 42);
+  assert.deepEqual(failures, [
+    { eventName: 'throws', message: 'sync failure' },
+    { eventName: 'rejects', message: 'async failure' },
+  ]);
+});
+
 test('filename updates reject malformed payloads while allowing an authoritative clear', () => {
   const previousFileName = state.currentLyricsFileName;
   const previousLiveSafety = state.liveSafety;
@@ -587,5 +785,106 @@ test('live safety mode can be changed by desktop admin clients', () => {
     assert.equal(ioEvents.at(-1).payload.enabled, true);
   } finally {
     state.liveSafety = previousLiveSafety;
+  }
+});
+
+test('stage message updates are bounded and normalized before they are stored or broadcast', () => {
+  const previousMessages = state.currentStageMessages;
+  const previousLiveSafety = state.liveSafety;
+  const previousConnectedClients = state.connectedClients;
+  state.liveSafety = { enabled: false };
+  state.connectedClients = new Map();
+
+  try {
+    const handlers = new Map();
+    const broadcasts = [];
+    registerStageHandlers({
+      io: { emit: (eventName, payload) => broadcasts.push({ eventName, payload }) },
+      socket: {
+        on(eventName, handler) {
+          handlers.set(eventName, handler);
+        },
+        emit() {},
+      },
+      hasPermission: () => true,
+      clientType: 'mobile',
+      deviceId: 'mobile-device',
+      sessionId: 'mobile-session',
+    });
+
+    handlers.get('stageMessagesUpdate')?.([
+      { id: 'keep', text: '  Welcome   everyone  ' },
+      { text: 'x'.repeat(1000) },
+      { nested: { unexpected: true } },
+      42,
+      ...Array.from({ length: 200 }, (_, index) => `Message ${index}`),
+    ]);
+
+    assert.equal(state.currentStageMessages.length, MAX_STAGE_MESSAGES);
+    assert.deepEqual(state.currentStageMessages[0], { id: 'keep', text: 'Welcome everyone' });
+    assert.equal(state.currentStageMessages[1].text.length, MAX_STAGE_MESSAGE_LENGTH);
+    assert.equal(state.currentStageMessages.every((message) => typeof message.text === 'string'), true);
+    const broadcast = broadcasts.find((event) => event.eventName === 'stageMessagesUpdate');
+    assert.deepEqual(broadcast?.payload, state.currentStageMessages);
+  } finally {
+    state.currentStageMessages = previousMessages;
+    state.liveSafety = previousLiveSafety;
+    state.connectedClients = previousConnectedClients;
+  }
+});
+
+test('rapid timer updates from one controller are not rejected as another controller\'s change', () => {
+  const previousTimer = state.currentStageTimerState;
+  const previousLiveSafety = state.liveSafety;
+  const previousConnectedClients = state.connectedClients;
+  state.liveSafety = { enabled: false };
+  state.connectedClients = new Map();
+  state.currentStageTimerState = { version: 2, revision: 0, status: 'idle', running: false, clockBasis: 'server' };
+
+  const register = (id) => {
+    const handlers = new Map();
+    const emitted = [];
+    registerStageHandlers({
+      io: { emit() {} },
+      socket: {
+        id,
+        on(eventName, handler) { handlers.set(eventName, handler); },
+        emit(eventName, payload) { emitted.push({ eventName, payload }); },
+      },
+      hasPermission: () => true,
+      clientType: 'desktop',
+      deviceId: `${id}-device`,
+      sessionId: `${id}-session`,
+    });
+    return { update: handlers.get('stageTimerUpdate'), emitted };
+  };
+
+  try {
+    const panel = register('panel');
+    const phone = register('phone');
+    const rejections = (client) => client.emitted.filter((event) => event.eventName === 'stageTimerRejected');
+
+    // Dragging a colour picker sends several updates before the first echo returns,
+    // so each one still carries the revision the panel last heard about.
+    for (const color of ['#111111', '#222222', '#333333']) {
+      panel.update({ running: false, baseRevision: 0, clientSentAt: Date.now(), display: { textColor: color } });
+    }
+    assert.equal(rejections(panel).length, 0);
+    assert.equal(state.currentStageTimerState.revision, 3);
+    assert.equal(state.currentStageTimerState.display.textColor, '#333333');
+
+    // A different controller working from the same old revision is still a real conflict.
+    phone.update({ running: false, baseRevision: 0, clientSentAt: Date.now(), display: { textColor: '#ff0000' } });
+    assert.equal(rejections(phone).length, 1);
+
+    // Once the phone writes, the panel's old revision is no longer safe either.
+    phone.update({ running: false, baseRevision: 3, clientSentAt: Date.now(), display: { textColor: '#00ff00' } });
+    panel.update({ running: false, baseRevision: 0, clientSentAt: Date.now(), display: { textColor: '#444444' } });
+    assert.equal(rejections(panel).length, 1);
+    assert.equal(state.currentStageTimerState.display.textColor, '#00ff00');
+  } finally {
+    state.currentStageTimerState = previousTimer;
+    state.liveSafety = previousLiveSafety;
+    state.connectedClients = previousConnectedClients;
   }
 });

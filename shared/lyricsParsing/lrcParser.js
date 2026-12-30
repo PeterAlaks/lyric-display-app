@@ -8,6 +8,7 @@ import {
 } from './runtimeConfig.js';
 import { isStructureTag } from './structureTags.js';
 import { isNormalGroupCandidate, isTranslationLine } from './lineClassification.js';
+import { extractLrcSongMetadata } from './songMetadata.js';
 import { createNormalGroup } from './grouping.js';
 import { deriveSectionsFromProcessedLines } from './sections.js';
 
@@ -76,7 +77,10 @@ function applyIntelligentSplittingWithTimestamps(entries = [], options = {}) {
 function parseTimeMatch(match) {
   const mm = parseInt(match?.[1], 10) || 0;
   const ss = parseInt(match?.[2], 10) || 0;
-  const cs = match?.[3] ? parseInt(match[3].slice(0, 2).padEnd(2, '0'), 10) : 0;
+  const milliseconds = match?.[3]
+    ? parseInt(match[3].padEnd(3, '0'), 10)
+    : 0;
+  const cs = Math.round(milliseconds / 10);
   return mm * 60 * 100 + ss * 100 + cs;
 }
 
@@ -284,7 +288,8 @@ export function parseLrcContent(rawText = '', options = {}) {
       timestamps: groupedTimestamps,
       enhancedTimestamps: groupedEnhancedTimestamps,
       sections,
-      lineToSection
+      lineToSection,
+      songMetadata: extractLrcSongMetadata(rawText),
     };
   } finally {
     clearRuntimeGroupingConfig();

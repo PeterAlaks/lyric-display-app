@@ -1,5 +1,6 @@
 import {
   MAX_SCHEDULE_ITEMS,
+  assignScheduleItemDuration,
   isTimedScheduleItem,
   normalizeDateOnly,
   normalizeScheduleItems,
@@ -13,14 +14,6 @@ import {
 
 export const TIMER_STORAGE_KEY = 'lyricdisplay_timer_state_v2';
 export const MAX_TIMER_SETS = MAX_SCHEDULE_ITEMS;
-
-export const getTimerToggleProps = (darkMode, disabled = false) => ({
-  className: `!h-6 !w-11 !border-0 shadow-sm transition-colors ${darkMode
-    ? 'data-[state=checked]:bg-green-400 data-[state=unchecked]:bg-gray-600'
-    : 'data-[state=checked]:bg-black'
-  } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`,
-  thumbClassName: '!h-5 !w-5 data-[state=checked]:!translate-x-[22px] data-[state=unchecked]:!translate-x-[2px]',
-});
 
 export const DEFAULT_TIMER_CONTROL_SETTINGS = {
   mode: 'countdown',
@@ -42,6 +35,8 @@ export const DEFAULT_TIMER_CONTROL_SETTINGS = {
   scheduleEventDate: '',
   scheduleScheduledStartAt: null,
   scheduleIdealEndTime: '',
+  // The loaded schedule's content key as it was received, before any edits made here.
+  scheduleReceivedKey: '',
   scheduleShowGlobalTimeDuringManualItems: true,
   scheduleNotificationsEnabled: true,
   awaitingNext: false,
@@ -49,16 +44,18 @@ export const DEFAULT_TIMER_CONTROL_SETTINGS = {
 
 export const DEFAULT_TIMER_DISPLAY = {
   displayUpdatedAt: 0,
-  label: 'Time Left:',
+  // Marks settings that already use (or chose against) this default look; older saves lack it.
+  lookVersion: 2,
+  label: 'Time Left',
   format: 'auto',
-  fontFamily: 'Bebas Neue',
+  fontFamily: 'Roboto',
   textColor: '#FFFFFF',
-  accentColor: '#FFA500',
+  accentColor: '#34D399',
   warningColor: '#F59E0B',
   criticalColor: '#EF4444',
   backgroundColor: '#000000',
   backgroundPaint: { type: 'solid', color: '#000000' },
-  timerFontFamily: 'Bebas Neue',
+  timerFontFamily: 'Roboto',
   timerFontSizeMode: 'auto',
   timerFontSize: 180,
   timerAlign: 'center',
@@ -76,7 +73,48 @@ export const DEFAULT_TIMER_DISPLAY = {
   clockShowPeriod: true,
   stateTransitionAnimation: DEFAULT_APPEARANCE_TRANSITIONS.timerStateTransitionAnimation,
   stateTransitionDuration: DEFAULT_APPEARANCE_TRANSITIONS.timerStateTransitionDuration,
+  flashMode: 'critical',
+  // The operator's quick "flash now" toggle: pulses whatever the display shows, timer or clock.
+  manualFlash: false,
 };
+
+// The styling every install started with before lookVersion 2.
+const LEGACY_TIMER_LOOK = {
+  label: 'Time Left:',
+  fontFamily: 'Bebas Neue',
+  textColor: '#FFFFFF',
+  accentColor: '#FFA500',
+  warningColor: '#F59E0B',
+  criticalColor: '#EF4444',
+  backgroundColor: '#000000',
+  backgroundPaint: { type: 'solid', color: '#000000' },
+  timerFontFamily: 'Bebas Neue',
+  timerFontSizeMode: 'auto',
+  timerFontSize: 180,
+  timerAlign: 'center',
+  timerBold: true,
+  timerItalic: false,
+  timerUnderline: false,
+  otherItemsScale: 0.1,
+};
+
+/** An untouched old default takes the current look; settings with any styling of their own keep it all. */
+const upgradeTimerLook = (settings) => {
+  if (settings.lookVersion >= DEFAULT_TIMER_DISPLAY.lookVersion) return settings;
+  const lookKeys = Object.keys(LEGACY_TIMER_LOOK);
+  const untouched = lookKeys.every((key) => (
+    settings[key] === undefined || JSON.stringify(settings[key]) === JSON.stringify(LEGACY_TIMER_LOOK[key])
+  ));
+  return untouched
+    ? Object.fromEntries(Object.entries(settings).filter(([key]) => !lookKeys.includes(key)))
+    : { ...LEGACY_TIMER_LOOK, ...settings };
+};
+
+export const TIMER_FLASH_MODES = ['off', 'critical', 'afterZero', 'always'];
+
+const normalizeTimerFlashMode = (value) => (
+  TIMER_FLASH_MODES.includes(value) ? value : DEFAULT_TIMER_DISPLAY.flashMode
+);
 
 const LEGACY_DEFAULT_OTHER_ITEMS_SCALE = 0.15;
 
@@ -96,7 +134,8 @@ export const normalizeTimerDisplaySettings = (raw) => {
 
   return {
     ...DEFAULT_TIMER_DISPLAY,
-    ...settings,
+    ...upgradeTimerLook({ ...settings, otherItemsScale }),
+    lookVersion: DEFAULT_TIMER_DISPLAY.lookVersion,
     otherItemsScale,
     globalClockScale: shouldMigrateLegacyScale
       ? DEFAULT_TIMER_DISPLAY.globalClockScale
@@ -110,6 +149,8 @@ export const normalizeTimerDisplaySettings = (raw) => {
       settings.stateTransitionDuration,
       DEFAULT_TIMER_DISPLAY.stateTransitionDuration
     ),
+    flashMode: normalizeTimerFlashMode(settings.flashMode),
+    manualFlash: settings.manualFlash === true,
   };
 };
 
@@ -260,6 +301,7 @@ export const normalizeTimerControlSettings = (raw) => {
     scheduleEventDate: normalizeDateOnly(settings.scheduleEventDate),
     scheduleScheduledStartAt: normalizeNullableTimestamp(settings.scheduleScheduledStartAt),
     scheduleIdealEndTime: isValidTargetTime(settings.scheduleIdealEndTime) ? settings.scheduleIdealEndTime : '',
+    scheduleReceivedKey: typeof settings.scheduleReceivedKey === 'string' ? settings.scheduleReceivedKey : '',
     scheduleShowGlobalTimeDuringManualItems: settings.scheduleShowGlobalTimeDuringManualItems !== false,
     scheduleNotificationsEnabled: settings.scheduleNotificationsEnabled !== false,
     settingsUpdatedAt: Number.isFinite(Number(settings.settingsUpdatedAt)) ? Number(settings.settingsUpdatedAt) : 0,
@@ -441,6 +483,73 @@ export const getTimerIntensity = (timerState, now = Date.now()) => {
   if (remainingMs <= state.criticalMs) return 'critical';
   if (remainingMs <= state.warningMs) return 'warning';
   return 'normal';
+};
+
+/**
+ * Whether the time display should pulse. A manual flash pulses whatever is showing, timer or
+ * clock. Otherwise the flash mode decides: 'critical' (the default) pulses inside the critical
+ * window, 'afterZero' also keeps pulsing once time has run out until the timer is reset, and
+ * 'always' pulses for as long as a timer runs.
+ */
+export const shouldFlashTimerDisplay = (timerState, display = {}, now = Date.now()) => {
+  if (display?.manualFlash === true) return true;
+  const flashMode = normalizeTimerFlashMode(display?.flashMode);
+  if (flashMode === 'off') return false;
+  const state = normalizeTimerState(timerState);
+
+  if (flashMode === 'always') return state.running && !state.paused;
+
+  const inCriticalWindow = state.running && getTimerIntensity(state, now) === 'critical';
+  if (flashMode === 'critical') return inCriticalWindow;
+
+  if (inCriticalWindow || state.finished) return true;
+  if (!state.running || state.mode === 'countup') return false;
+  const remainingMs = getRemainingMs(state, now);
+  return Number.isFinite(remainingMs) && remainingMs <= 0;
+};
+
+/**
+ * Gives a manual schedule item a duration during a run. When it is the item on screen, its
+ * count-up becomes a countdown of the full duration from now (or from resume, when paused);
+ * any other item just carries the duration for when it starts. Returns null when the item is
+ * unknown or already timed.
+ */
+export const applyScheduleItemDuration = (timerState, itemId, durationMs, now = Date.now()) => {
+  const state = normalizeTimerState(timerState);
+  const sets = assignScheduleItemDuration(state.sets, itemId, durationMs);
+  if (!sets) return null;
+
+  const index = sets.findIndex((item) => item.id === itemId);
+  const isOnScreen = (state.running || state.paused)
+    && state.phase === 'timer'
+    && index === state.activeSetIndex;
+  if (!isOnScreen) return { ...state, sets };
+
+  const itemDurationMs = sets[index].durationMs;
+  const countdown = {
+    ...state,
+    sets,
+    mode: 'countdown',
+    durationMs: itemDurationMs,
+    targetTime: null,
+    elapsedBeforePauseMs: 0,
+    overrunStartedAt: null,
+  };
+  if (state.paused) {
+    return {
+      ...countdown,
+      endTime: null,
+      pausedRemainingMs: itemDurationMs,
+      remaining: formatDuration(itemDurationMs, state.display?.format || 'auto'),
+    };
+  }
+  return {
+    ...countdown,
+    startTime: now,
+    endTime: now + itemDurationMs,
+    pausedRemainingMs: null,
+    remaining: null,
+  };
 };
 
 export const getTimerProgress = (timerState, now = Date.now()) => {

@@ -31,6 +31,22 @@ export const isTimedScheduleItem = (item) => (
   item?.timed !== false && Number.isFinite(Number(item?.durationMs)) && Number(item.durationMs) > 0
 );
 
+/**
+ * Compact duration label for schedule chips and totals. Keeps seconds so fractional
+ * minute entries (e.g. 3.5) are not rounded into a different whole minute.
+ */
+export const formatScheduleDurationSummary = (durationMs) => {
+  const totalSeconds = Math.round(Math.max(0, Number(durationMs) || 0) / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0) parts.push(`${minutes}m`);
+  if (seconds > 0) parts.push(`${seconds}s`);
+  return parts.length > 0 ? parts.join(' ') : '0m';
+};
+
 export function normalizeScheduleItem(raw, index = 0) {
   const item = isPlainObject(raw) ? raw : {};
   const rawDuration = item.durationMs ?? (
@@ -46,6 +62,26 @@ export function normalizeScheduleItem(raw, index = 0) {
     notes: boundedText(item.notes, '', 500),
     plannedStartTime: normalizeTimeOfDay(item.plannedStartTime ?? item.startTime),
   };
+}
+
+/**
+ * Gives one manual (untimed) item a duration, leaving every other item as it was.
+ * Returns null when there is nothing to do: an unknown id, an item that already has
+ * a duration, or a duration that is not positive.
+ */
+export function assignScheduleItemDuration(items, itemId, durationMs) {
+  const requestedMs = Number(durationMs);
+  if (!Array.isArray(items) || !Number.isFinite(requestedMs) || requestedMs <= 0) return null;
+  const index = items.findIndex((item) => item?.id === itemId);
+  if (index < 0 || isTimedScheduleItem(items[index])) return null;
+
+  const updated = [...items];
+  updated[index] = {
+    ...items[index],
+    timed: true,
+    durationMs: clamp(Math.round(requestedMs), 5 * MINUTE_MS, 1_000, MAX_ITEM_DURATION_MS),
+  };
+  return updated;
 }
 
 export function normalizeScheduleItems(rawItems = []) {
@@ -232,6 +268,138 @@ export function serializeScheduleDocument(raw) {
     updatedAt: new Date().toISOString(),
   });
   return `${JSON.stringify(schedule, null, 2)}\n`;
+}
+
+/**
+ * Schedules sent from another app: `lyricdisplay://import-schedule?data=…`
+ * links and schedule sources (a URL that returns today's .ldsch document).
+ * Neither ever replaces the operator's schedule without asking.
+ */
+export const SCHEDULE_IMPORT_ACTION = 'import-schedule';
+const MAX_SCHEDULE_LINK_DATA_LENGTH = 24_000;
+const MAX_SCHEDULE_SOURCE_BYTES = 1024 * 1024;
+const OPERATOR_SCHEDULE_SETTINGS = [
+  'autoStartNext',
+  'showGlobalTimeDuringManualItems',
+  'showGlobalClockDuringPause',
+  'notificationsEnabled',
+  'indicator',
+];
+
+/** A received .ldsch document, with the automation settings its sender chose (the rest are the operator's). */
+export function readScheduleImport(raw) {
+  const schedule = parseScheduleDocument(raw);
+  const source = isPlainObject(raw) ? raw : JSON.parse(String(raw).replace(/^﻿/, ''));
+  return { schedule, settings: OPERATOR_SCHEDULE_SETTINGS.filter((key) => Object.hasOwn(source, key)) };
+}
+
+export function decodeScheduleLink(protocolUrl) {
+  let data = null;
+  try {
+    data = new URL(String(protocolUrl || '')).searchParams.get('data');
+  } catch {
+    data = null;
+  }
+  if (!data) throw new Error('This link does not contain a schedule');
+  if (data.length > MAX_SCHEDULE_LINK_DATA_LENGTH) throw new Error('The linked schedule is too large');
+
+  let text;
+  try {
+    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(data)) throw new Error('Invalid base64url');
+    const base64 = data.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+    JSON.parse(text);
+  } catch {
+    throw new Error('The linked schedule could not be read');
+  }
+  return readScheduleImport(text);
+}
+
+/**
+ * The imported running order with the operator's current automation
+ * settings wherever the sender left them out. The ideal end time belongs to
+ * a particular service, so it is never carried over from the old schedule.
+ */
+export function withOperatorScheduleSettings(imported, current, providedSettings = []) {
+  const next = normalizeScheduleDocument(imported);
+  const operator = normalizeScheduleDocument(current);
+  const merged = { ...next };
+  OPERATOR_SCHEDULE_SETTINGS.forEach((key) => {
+    if (!providedSettings.includes(key)) merged[key] = operator[key];
+  });
+  return normalizeScheduleDocument(merged);
+}
+
+/** Identifies a running order (title, start, items), ignoring automation settings and timestamps. */
+export function scheduleContentKey(raw) {
+  const schedule = normalizeScheduleDocument(raw);
+  return JSON.stringify([
+    schedule.title,
+    schedule.eventDate,
+    schedule.eventStartTime,
+    schedule.items.map((item) => [item.id, item.label, item.durationMs, item.timed, item.notes, item.plannedStartTime]),
+  ]);
+}
+
+/**
+ * Whether a schedule source has something new for the operator. `receivedKey` is
+ * the content key of the loaded schedule as it arrived, so edits made here since
+ * then are not mistaken for an update: `loaded` (identical), `edited` (the source is
+ * unchanged, the loaded schedule is not) or `changed` (the source has something else).
+ */
+export function compareSourceSchedule(sourceSchedule, loadedSchedule, receivedKey = '') {
+  const sourceKey = scheduleContentKey(sourceSchedule);
+  if (sourceKey === scheduleContentKey(loadedSchedule)) return 'loaded';
+  return receivedKey && sourceKey === receivedKey ? 'edited' : 'changed';
+}
+
+const LOCAL_SOURCE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export function normalizeScheduleSourceUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) throw new Error('Enter the schedule source address');
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error('Enter a full address, starting with https://');
+  }
+  const local = url.protocol === 'http:' && LOCAL_SOURCE_HOSTS.has(url.hostname);
+  if (url.protocol !== 'https:' && !local) throw new Error('The schedule source must use https://');
+  if (url.username || url.password) throw new Error('Put sign-in details in the access token, not the address');
+  return url.toString();
+}
+
+/**
+ * Asks a schedule source for its current schedule. Statuses: ok (with the
+ * schedule), none (204: nothing scheduled), unauthorized, offline, error.
+ */
+export async function requestScheduleSource({ url, token = '', fetchImpl = globalThis.fetch, timeoutMs = 15_000 } = {}) {
+  const target = normalizeScheduleSourceUrl(url);
+  let response;
+  try {
+    response = await fetchImpl(target, {
+      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return { status: 'offline', message: 'Could not reach the schedule source' };
+  }
+  if (response.status === 204) return { status: 'none' };
+  if (response.status === 401 || response.status === 403) {
+    return { status: 'unauthorized', message: 'The schedule source did not accept the access token' };
+  }
+  if (!response.ok) return { status: 'error', message: `The schedule source answered ${response.status}` };
+
+  try {
+    const text = await response.text();
+    if (text.length > MAX_SCHEDULE_SOURCE_BYTES) throw new Error('The schedule is too large');
+    return { status: 'ok', ...readScheduleImport(text) };
+  } catch (error) {
+    return { status: 'error', message: error?.message || 'The schedule source sent an unreadable schedule' };
+  }
 }
 
 const DURATION_TOKEN = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)\b/gi;
@@ -796,4 +964,32 @@ export function calculateScheduleProjection({
     isEstimate: manualItemCount > 0,
     status: varianceMs === null ? 'unconfigured' : (varianceMs > 0 ? 'behind' : 'on-track'),
   };
+}
+
+/** "victorycityyenagoa.org": where a schedule source's schedules come from, for the operator. */
+export function scheduleSourceHost(url) {
+  try {
+    return new URL(String(url || '')).host;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The latest check of the saved schedule source as one status line, and
+ * whether it needs attention (`warn`: unreachable or failing; `error`: the token
+ * was refused, which only a new token fixes). `formatTime` turns the check's time
+ * into the operator's clock format.
+ */
+export function describeScheduleSourceCheck(check, formatTime) {
+  if (!check) return { tone: 'idle', text: 'Not checked yet' };
+  const when = `Last checked ${formatTime(check.at)}`;
+  if (check.status === 'ok') {
+    const count = Number(check.itemCount) || 0;
+    return { tone: 'ok', text: `${when} · ${check.title} (${count} ${count === 1 ? 'item' : 'items'})` };
+  }
+  if (check.status === 'none') return { tone: 'ok', text: `${when} · nothing published for today` };
+  if (check.status === 'unauthorized') return { tone: 'error', text: `${when} · the access token was refused` };
+  if (check.status === 'offline') return { tone: 'warn', text: `${when} · couldn’t reach it` };
+  return { tone: 'warn', text: `${when} · ${check.message || 'it could not be checked'}` };
 }

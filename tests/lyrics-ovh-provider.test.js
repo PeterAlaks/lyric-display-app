@@ -91,3 +91,18 @@ test('lyrics.ovh getLyrics returns normalized lyric documents', async () => {
   assert.equal(lyric.credits, 'lyrics.ovh');
   assert.ok(lyric.sourceUrl.includes('Way%20Maker%20Sinach%20lyrics'));
 });
+
+test('lyrics.ovh getLyrics marks missing lyrics apart from provider failures', async () => {
+  const getWithResponse = (body, options) => getLyrics({
+    payload: { artist: 'Sinach', title: 'Way Maker' },
+  }, {
+    fetchImpl: async () => jsonResponse(body, options),
+  });
+
+  await assert.rejects(getWithResponse({ error: 'No lyrics found' }, { ok: false, status: 404 }), { code: 'LYRICS_NOT_FOUND' });
+  await assert.rejects(getWithResponse({ lyrics: '' }), { code: 'LYRICS_NOT_FOUND' });
+  await assert.rejects(
+    getWithResponse('<html><body>Bad gateway</body></html>', { ok: false, status: 502 }),
+    (error) => error.code === undefined && /502/.test(error.message) && !error.message.includes('<html>'),
+  );
+});

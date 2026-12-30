@@ -32,28 +32,28 @@ import { METADATA_OPTIONS } from '../../constants/songCanvas';
 import { TEXT_CASING } from '../../utils/textCasing';
 
 const HelpButton = ({ darkMode, showModal }) => (
-  <button
-    onClick={() => {
-      showModal({
-        title: 'Song Canvas Help',
-        headerDescription: 'Professional lyrics editor with powerful formatting tools',
-        component: 'SongCanvasHelp',
-        variant: 'info',
-        size: 'large',
-        dismissLabel: 'Got it'
-      });
-    }}
-    className={`rounded-lg p-1.5 transition-all ${darkMode
-      ? 'bg-transparent text-gray-400 hover:bg-blue-500/10 hover:text-blue-300 focus-visible:bg-blue-500/10 focus-visible:text-blue-300'
-      : 'bg-transparent text-gray-500 hover:bg-blue-50 hover:text-blue-600 focus-visible:bg-blue-50 focus-visible:text-blue-600'
-      }`}
-    title="Song Canvas Help"
-    aria-label="Open lyrics canvas help"
-  >
-    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-    </svg>
-  </button>
+  <Tooltip content="Song Canvas Help" side="bottom">
+    <button
+      onClick={() => {
+        showModal({
+          title: 'Song Canvas Help',
+          component: 'SongCanvasHelp',
+          variant: 'info',
+          size: 'large',
+          dismissLabel: 'Got it'
+        });
+      }}
+      className={`rounded-lg p-1.5 transition-all ${darkMode
+        ? 'bg-transparent text-gray-400 hover:bg-blue-500/10 hover:text-blue-300 focus-visible:bg-blue-500/10 focus-visible:text-blue-300'
+        : 'bg-transparent text-gray-500 hover:bg-blue-50 hover:text-blue-600 focus-visible:bg-blue-50 focus-visible:text-blue-600'
+        }`}
+      aria-label="Open lyrics canvas help"
+    >
+      <svg className="h-4.5 w-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    </button>
+  </Tooltip>
 );
 
 const SaveActions = ({
@@ -70,7 +70,7 @@ const SaveActions = ({
   toolbarGhostClass,
 }) => {
   const disabled = isContentEmpty || isTitleEmpty || (editMode && !hasUnsavedChanges);
-  const gradientActionClass = 'flex h-10 items-center gap-1.5 rounded-full bg-linear-to-r from-blue-400 to-purple-600 px-5 py-2.5 text-sm font-semibold text-white transition-all duration-200 hover:from-blue-500 hover:to-purple-700 disabled:from-gray-400 disabled:to-gray-500 disabled:text-white disabled:opacity-55';
+  const gradientActionClass = 'flex h-10 items-center gap-1.5 rounded-full bg-blue-500 px-5 py-2.5 text-sm font-semibold text-white transition-all duration-200 hover:bg-blue-400 disabled:bg-gray-400 disabled:text-white disabled:opacity-55';
 
   if (composeMode) {
     return (
@@ -142,7 +142,7 @@ const IconAction = ({
         disabled={disabled}
         variant="ghost"
         size="sm"
-        className={`h-8 w-8 shrink-0 p-0 ${toolbarGhostClass} ${selected
+        className={`control-group-item-squircle h-8 w-8 shrink-0 p-0 ${toolbarGhostClass} ${selected
           ? (darkMode ? 'bg-blue-500/15 text-blue-300' : 'bg-blue-100 text-blue-700')
           : ''}`}
         title={title}
@@ -184,7 +184,7 @@ const ToolbarDropdown = ({
           disabled={disabled}
           variant="ghost"
           size="sm"
-          className={`h-8 min-w-8 shrink-0 gap-0.5 px-1.5 ${toolbarGhostClass} ${open
+          className={`control-group-item-squircle h-8 min-w-8 shrink-0 gap-0.5 px-1.5 ${toolbarGhostClass} ${open
             ? (darkMode ? 'bg-blue-500/15 text-blue-300' : 'bg-blue-100 text-blue-700')
             : ''}`}
           aria-label={label}
@@ -198,7 +198,7 @@ const ToolbarDropdown = ({
 
       {open && (
         <div
-          className={`absolute top-full z-50 mt-2 max-h-80 w-max min-w-52 max-w-72 overflow-y-auto rounded-xl border py-1.5 text-[13px] shadow-xl backdrop-blur-xl ${align === 'right' ? 'right-0' : 'left-0'} ${menuClass}`}
+          className={`absolute top-full z-50 mt-2 max-h-80 w-max min-w-52 max-w-72 overflow-y-auto rounded-lg border py-1 text-[13px] shadow-lg ${align === 'right' ? 'right-0' : 'left-0'} ${menuClass}`}
           role="menu"
         >
           {items.map((item, index) => item.separator ? (
@@ -216,11 +216,11 @@ const ToolbarDropdown = ({
                 item.onSelect();
                 setOpenMenu(null);
               }}
-              className={`flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors ${item.emphasis ? 'font-semibold' : ''} ${item.disabled ? 'cursor-not-allowed opacity-45' : itemClass}`}
+              className={`mx-1 flex w-[calc(100%-0.5rem)] items-center gap-2.5 rounded-md px-3 py-2 text-left outline-none transition-colors ${item.emphasis ? 'font-semibold' : ''} ${item.disabled ? 'cursor-not-allowed opacity-45' : itemClass}`}
               role="menuitem"
             >
               {item.icon ? <item.icon className="h-4 w-4 shrink-0 opacity-75" /> : null}
-              <span className="min-w-0 whitespace-normal break-words">{item.label}</span>
+              <span className="min-w-0 whitespace-normal wrap-break-word">{item.label}</span>
             </button>
           ))}
         </div>
@@ -230,7 +230,7 @@ const ToolbarDropdown = ({
 };
 
 const ActionGroup = ({ children, darkMode }) => (
-  <div className={`flex items-center gap-2 rounded-xl border p-1 ${darkMode
+  <div className={`control-group-squircle flex items-center gap-2 border p-1 ${darkMode
     ? 'border-gray-700/70 bg-gray-950/30'
     : 'border-slate-200/90 bg-white/80 shadow-sm'
     }`}>
@@ -256,6 +256,7 @@ const SongCanvasHeader = ({
   handleAddDefaultTags,
   handleAddTranslationAtActiveLine,
   handleBack,
+  editorSwitcher = null,
   handleCleanup,
   handleChangeSelectionCase,
   handleCopy,
@@ -289,6 +290,8 @@ const SongCanvasHeader = ({
   searchBarVisible,
   showModal,
   songSections = [],
+  // The structured editor shares this header; text-only tools stay in place but disabled.
+  structured = false,
   title,
   toolbarGhostClass,
 }) => {
@@ -382,15 +385,14 @@ const SongCanvasHeader = ({
   ];
 
   return (
-    <header className={`relative border-b px-4 py-3 md:px-5 md:py-4 ${darkMode ? 'border-gray-800 bg-gray-900' : 'border-slate-200 bg-white'}`}>
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-blue-500/70 to-transparent" />
+    <header className={`relative border-b px-4 py-3 md:px-5 md:py-4 ${darkMode ? 'border-white/[0.07] bg-gray-900' : 'border-black/[0.07] bg-white'}`}>
 
       <div className="mb-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 md:mb-4">
         <div className="justify-self-start">
           <Tooltip content="Return to control panel" side="right">
             <button
               onClick={handleBack}
-              className={`flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 font-medium transition-all md:w-[120px] md:px-4 ${navButtonClass}`}
+              className={`flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 font-medium transition-all md:w-30 md:px-4 ${navButtonClass}`}
             >
               <ArrowLeft className="h-4 w-4" />
               <span className="hidden sm:inline">Back</span>
@@ -398,8 +400,8 @@ const SongCanvasHeader = ({
           </Tooltip>
         </div>
 
-        <div className="flex w-full max-w-lg min-w-0 items-center justify-self-center gap-2.5 px-1">
-          <FileText className={`hidden h-6 w-6 shrink-0 sm:block ${darkMode ? 'text-blue-300' : 'text-blue-600'}`} />
+        <div className="flex w-full max-w-lg min-w-0 items-center justify-self-start gap-2.5 px-1">
+          <FileText className={`hidden h-5 w-5 shrink-0 sm:block ${darkMode ? 'text-gray-500' : 'text-gray-400'}`} />
           <div className="min-w-0 flex-1">
             <label htmlFor="lyrics-file-name" className="sr-only">Lyrics file name</label>
             <Input
@@ -416,28 +418,27 @@ const SongCanvasHeader = ({
               placeholder="Untitled Lyrics"
               aria-label="Lyrics file name"
               title={title}
-              className={`h-9 min-w-0 truncate rounded-none px-0 py-0 text-left text-sm font-semibold sm:text-base md:text-lg ${titleInputClass}`}
+              className={`h-9 min-w-0 truncate rounded-none px-0 py-0 text-left text-base font-semibold md:text-base ${titleInputClass}`}
             />
           </div>
           {isTitlePrefilled && (
-            <span className={`hidden shrink-0 text-[10px] italic sm:inline ${darkMode ? 'text-blue-300/70' : 'text-blue-600/70'}`}>Auto-filled</span>
+            <span className={`hidden shrink-0 text-xs sm:inline ${darkMode ? 'text-gray-500' : 'text-gray-400'}`}>Auto-filled</span>
           )}
-          <HelpButton darkMode={darkMode} showModal={showModal} />
         </div>
 
-        <div className="justify-self-end">
-          {editMode ? (
+        <div className="flex items-center justify-self-end gap-1.5">
+          {editorSwitcher}
+          <HelpButton darkMode={darkMode} showModal={showModal} />
+          {editMode && (
             <Tooltip content="Start a new lyrics file" side="left">
               <button
                 onClick={handleStartNewSong}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 font-medium transition-all md:w-[120px] md:px-4 ${navButtonClass}`}
+                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 font-medium transition-all md:w-30 md:px-4 ${navButtonClass}`}
               >
                 <FilePlusCorner className="h-4 w-4" />
                 <span className="hidden sm:inline">New</span>
               </button>
             </Tooltip>
-          ) : (
-            <div className="w-8 sm:w-[72px] md:w-[120px]" />
           )}
         </div>
       </div>
@@ -451,7 +452,7 @@ const SongCanvasHeader = ({
               <IconAction onClick={handleRedo} disabled={!canRedo} title="Redo last change — Ctrl+Shift+Z" toolbarGhostClass={toolbarGhostClass} darkMode={darkMode}>
                 <Redo className="h-4 w-4" />
               </IconAction>
-              <IconAction onClick={handleSearchButtonClick} active={searchBarVisible} title="Search and replace — Ctrl+F" toolbarGhostClass={toolbarGhostClass} darkMode={darkMode}>
+              <IconAction onClick={handleSearchButtonClick} disabled={structured} active={searchBarVisible} title={structured ? 'Search and replace is available in the Classic editor' : 'Search and replace — Ctrl+F'} toolbarGhostClass={toolbarGhostClass} darkMode={darkMode}>
                 <Search className="h-4 w-4" />
               </IconAction>
             </ActionGroup>
@@ -473,11 +474,11 @@ const SongCanvasHeader = ({
               <ToolbarDropdown
                 align="right"
                 darkMode={darkMode}
-                disabled={!hasActiveLine}
+                disabled={structured || !hasActiveLine}
                 icon={Timer}
                 id="timestamp"
                 items={timestampItems}
-                label="Timestamp actions"
+                label={structured ? 'Timestamps are available in the Classic editor' : 'Timestamp actions'}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
                 toolbarGhostClass={toolbarGhostClass}
@@ -523,17 +524,18 @@ const SongCanvasHeader = ({
                 icon={ListOrdered}
                 id="section"
                 items={sectionItems}
-                label="Add song section"
+                label={structured ? 'Add a song section at the current slide' : 'Add song section'}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
                 toolbarGhostClass={toolbarGhostClass}
               />
               <ToolbarDropdown
                 darkMode={darkMode}
+                disabled={structured}
                 icon={Tags}
                 id="metadata"
                 items={metadataItems}
-                label="Add lyrics metadata"
+                label={structured ? 'Song details are in the side panel' : 'Add lyrics metadata'}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
                 toolbarGhostClass={toolbarGhostClass}
@@ -545,7 +547,7 @@ const SongCanvasHeader = ({
                 icon={CaseSensitive}
                 id="casing"
                 items={casingItems}
-                label="Change casing"
+                label={structured ? 'Change casing of the selection or current line' : 'Change casing'}
                 openMenu={openMenu}
                 setOpenMenu={setOpenMenu}
                 toolbarGhostClass={toolbarGhostClass}

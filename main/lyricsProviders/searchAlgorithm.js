@@ -22,8 +22,22 @@ try {
 }
 
 /**
- * Normalize text for comparison: remove accents, punctuation, extra spaces
- * Results are cached for performance
+ * Normalize text for comparison: remove accents, punctuation, extra spaces.
+ * Apostrophes and thousands separators close up, so "gods" finds "God's" and "10000" finds "10,000".
+ */
+export function normalizeSearchText(text) {
+    return String(text || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f'\u2018\u2019\u02bc`\u00b4]/g, '')
+        .replace(/(\d)[,.](?=\d{3}(?!\d))/g, '$1')
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * normalizeSearchText with cached results, for the short texts compared over and over while ranking
  */
 function normalizeText(text) {
     if (!text) return '';
@@ -32,14 +46,7 @@ function normalizeText(text) {
         return normalizationCache.get(text);
     }
 
-    const normalized = text
-        .toLowerCase()
-        .trim()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+    const normalized = normalizeSearchText(text);
 
     if (normalizationCache.size >= MAX_CACHE_SIZE) {
         const firstKey = normalizationCache.keys().next().value;
@@ -116,7 +123,7 @@ function getArtistLikelihood(candidate) {
     let bestScore = 0;
     for (const artist of normalizedArtists) {
         if (artist === normalized) return 1;
-        if (artist.includes(normalized) || normalized.includes(artist)) {
+        if (normalized.length >= 4 && (containsPhrase(artist, normalized) || containsPhrase(normalized, artist))) {
             bestScore = Math.max(bestScore, 0.9);
             continue;
         }
@@ -253,11 +260,42 @@ function getWords(text) {
 }
 
 /**
- * Check if a word exists as a complete word (not substring) in text
+ * Check if normalized text contains a normalized phrase, matching whole words only
  */
-function containsWholeWord(text, word) {
-    const regex = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-    return regex.test(text);
+function containsPhrase(text, phrase) {
+    return Boolean(phrase) && ` ${text} `.includes(` ${phrase} `);
+}
+
+/**
+ * Find where an artist's name sits in the query words. "and" is skipped on both sides because
+ * normalizing drops "&", so "Sons and Daughters" has to match "Sons & Daughters".
+ * @returns {[number, number] | null} Start and end (exclusive) word positions
+ */
+function findArtistSpan(queryWords, artistWords) {
+    const wanted = artistWords.filter((word) => word !== 'and');
+    if (wanted.length === 0) return null;
+
+    for (let start = 0; start < queryWords.length; start += 1) {
+        let matched = 0;
+        let end = start;
+        while (end < queryWords.length && matched < wanted.length) {
+            if (queryWords[end] === wanted[matched]) {
+                matched += 1;
+            } else if (matched === 0 || queryWords[end] !== 'and') {
+                break;
+            }
+            end += 1;
+        }
+        if (matched === wanted.length) return [start, end];
+    }
+    return null;
+}
+
+/**
+ * The query without the words that named the artist
+ */
+function titleWithoutSpan(words, [start, end], fallback) {
+    return [...words.slice(0, start), ...words.slice(end)].join(' ') || fallback;
 }
 
 /**
@@ -288,11 +326,14 @@ const VERSION_TERMS = {
 };
 
 const VERSION_TERM_ORDER = Object.keys(VERSION_TERMS);
+// Versions whose names are not also everyday words
+const UNAMBIGUOUS_VERSIONS = new Set(['acoustic', 'remix', 'instrumental', 'radio_edit', 'remastered']);
+const BUNDLED_HYMN_BOOST = 0.07;
 
 /**
  * Extract meaningful words
  */
-function getMeaningfulWords(text) {
+export function getMeaningfulWords(text) {
     const words = getWords(text);
     return words.filter(w => !STOP_WORDS.has(w) && w.length >= 2);
 }
@@ -452,7 +493,7 @@ export function bigramSimilarity(str1, str2) {
  * Analyze query to infer artist and title
  * Strategy:
  * 1. Check for explicit delimiters (" by ", " - ") - prefer rightmost occurrence
- * 2. Try to match against known artists (exact substring, then fuzzy)
+ * 2. Try to match against known artists (full name, then fuzzy)
  * 3. If no artist found, treat entire query as title
  * 
  * @param {string} query - The search query
@@ -506,22 +547,22 @@ export function analyzeQuery(query, options = {}) {
         const normalizedArtists = ensureArtistIndexes();
         const candidateIndexes = getArtistCandidates(normalized, meaningfulWords);
 
-        // Phase 1: Exact substring match (prefer longest match) within candidates
+        // Phase 1: The artist's full name appears in the query (prefer the longest name)
         let bestMatch = null;
-        let bestLength = 0;
+        let bestSpan = null;
         for (const idx of candidateIndexes) {
             const artist = normalizedArtists[idx];
-            if (normalized.includes(artist) && artist.length > bestLength) {
+            if (bestMatch && artist.length <= bestMatch.length) continue;
+            const span = findArtistSpan(words, getWords(artist));
+            if (span) {
                 bestMatch = artist;
-                bestLength = artist.length;
+                bestSpan = span;
             }
         }
 
         if (bestMatch) {
             inferredArtist = bestMatch;
-            const artistWords = getWords(bestMatch);
-            const remainingWords = words.filter(w => !artistWords.includes(w));
-            inferredTitle = remainingWords.join(' ').trim() || normalized;
+            inferredTitle = titleWithoutSpan(words, bestSpan, normalized);
             confidence = 0.75;
             addInterpretation(interpretations, {
                 inferredTitle,
@@ -536,6 +577,7 @@ export function analyzeQuery(query, options = {}) {
             let bestFuzzyScore = 0;
             let bestWordMatch = null;
             let bestWordScore = 0;
+            let bestWord = null;
 
             for (const idx of candidateIndexes) {
                 const artist = normalizedArtists[idx];
@@ -562,6 +604,7 @@ export function analyzeQuery(query, options = {}) {
                     if (wordScore > bestWordScore) {
                         bestWordMatch = artist;
                         bestWordScore = wordScore;
+                        bestWord = word;
                     }
                 }
             }
@@ -584,9 +627,10 @@ export function analyzeQuery(query, options = {}) {
 
             if (chosenMatch && chosenScore >= artistMatchThreshold) {
                 inferredArtist = chosenMatch;
-                const artistWords = getWords(chosenMatch);
-                const remainingWords = words.filter(w => !artistWords.includes(w));
-                inferredTitle = remainingWords.join(' ').trim() || normalized;
+                const misspelledIndex = preferWordHit ? words.lastIndexOf(bestWord) : -1;
+                const span = findArtistSpan(words, getWords(chosenMatch))
+                    || (misspelledIndex >= 0 ? [misspelledIndex, misspelledIndex + 1] : null);
+                inferredTitle = span ? titleWithoutSpan(words, span, normalized) : normalized;
                 confidence = chosenScore * 0.7;
                 addInterpretation(interpretations, {
                     inferredTitle,
@@ -601,13 +645,19 @@ export function analyzeQuery(query, options = {}) {
 
     if (!inferredTitle) {
         inferredTitle = normalized;
-        confidence = inferredArtist ? confidence : 0.5;
+        confidence = 0.5;
+    }
+
+    // Artists share names with ordinary words and titles contain "by", so unless the query marks
+    // the split with quotes or a separator, it may also be a title (or lyric) from start to end.
+    const isMarkedSplit = interpretations.some(({ source }) => /^(?:quoted|separator|artist_quoted)_/.test(source));
+    if (!isMarkedSplit) {
         addInterpretation(interpretations, {
-            inferredTitle,
-            inferredArtist,
-            confidence,
-            source: inferredArtist ? 'artist_inferred_title_fallback' : 'title_only',
-            score: confidence,
+            inferredTitle: normalized,
+            inferredArtist: null,
+            confidence: 0.5,
+            source: 'title_only',
+            score: 0.5,
         });
     }
 
@@ -665,46 +715,62 @@ export function calculateRelevanceScore(item, queryAnalysis, options = {}) {
 
     const titleNorm = normalizeText(item.title || '');
     const artistNorm = normalizeText(item.artist || '');
-    const itemVersionTokens = getItemVersionTokens(item, titleNorm);
+    const itemVersionTokens = getItemVersionTokens(item);
 
     let score = 0;
     const signals = {};
     let isExact = false;
     const quality = getProviderQualitySignals(item);
     const explicitSearchMatch = getExplicitSearchMatch(item);
+    const versionFit = scoreVersionFit(versionTokens, itemVersionTokens, titleNorm);
 
     // ===== TIER 1: Exact Matches (Highest Priority) =====
-    if (titleNorm === normalizedQuery) {
-        return {
-            score: clampScore(0.86 + quality.scoreDelta),
-            signals: { exactTitleMatch: true, ...quality.signals },
-            isExact: true,
-        };
+    // "10,000 Reasons (Bless the Lord)" is still 10,000 Reasons, just behind a title that says only that.
+    const baseTitleNorm = getBaseTitle(item.title) || titleNorm;
+    const matchTitle = (title) => {
+        if (titleNorm === title) return 1;
+        return baseTitleNorm === title ? 0.96 : 0;
+    };
+    const exactResult = (baseScore, exactSignals) => ({
+        score: clampScore(baseScore + quality.scoreDelta + versionFit.scoreDelta),
+        signals: { ...exactSignals, ...versionFit.signals, ...quality.signals },
+        isExact: true,
+    });
+
+    const queryTitleMatch = matchTitle(normalizedQuery);
+    if (queryTitleMatch > 0) {
+        // The bundled hymnal has one clean, sectioned text per hymn. Searching a hymn by name should
+        // offer it before the many recordings that share the name.
+        const isBundledHymn = item.provider === 'openHymnal';
+        return exactResult((0.86 * queryTitleMatch) + (isBundledHymn ? BUNDLED_HYMN_BOOST : 0), {
+            exactTitleMatch: true,
+            ...(isBundledHymn ? { bundledHymnBoost: true } : {}),
+        });
     }
     if (artistNorm === normalizedQuery) {
-        return {
-            score: clampScore(0.76 + quality.scoreDelta),
-            signals: { exactArtistMatch: true, ...quality.signals },
-            isExact: true,
-        };
+        return exactResult(0.76, { exactArtistMatch: true });
     }
 
-    const exactInterpretation = interpretations.find((interpretation) =>
-        interpretation?.inferredArtist
-        && interpretation?.inferredTitle
-        && titleNorm === interpretation.inferredTitle
-        && artistNorm === interpretation.inferredArtist
-    );
+    const creditedArtists = getCreditedArtists(item.artist);
+    const matchArtist = (artist) => {
+        if (artistNorm === artist) return 1;
+        return creditedArtists.includes(artist) ? 0.98 : 0;
+    };
+    let bestCombinedMatch = 0;
+    let exactInterpretation = null;
+    interpretations.forEach((interpretation) => {
+        if (!interpretation?.inferredArtist || !interpretation?.inferredTitle) return;
+        const combinedMatch = matchTitle(interpretation.inferredTitle) * matchArtist(interpretation.inferredArtist);
+        if (combinedMatch > bestCombinedMatch) {
+            bestCombinedMatch = combinedMatch;
+            exactInterpretation = interpretation;
+        }
+    });
     if (exactInterpretation) {
-        return {
-            score: clampScore(0.94 + quality.scoreDelta),
-            signals: {
-                exactCombinedMatch: true,
-                matchedInterpretation: summarizeInterpretation(exactInterpretation),
-                ...quality.signals,
-            },
-            isExact: true,
-        };
+        return exactResult(0.94 * bestCombinedMatch, {
+            exactCombinedMatch: true,
+            matchedInterpretation: summarizeInterpretation(exactInterpretation),
+        });
     }
 
     if (explicitSearchMatch?.field === 'lyrics') {
@@ -762,7 +828,7 @@ export function calculateRelevanceScore(item, queryAnalysis, options = {}) {
         for (const queryWord of meaningfulWords) {
             let wordMatched = false;
 
-            if (containsWholeWord(titleNorm, queryWord) || containsWholeWord(artistNorm, queryWord)) {
+            if (allDbWords.includes(queryWord)) {
                 matchedWords++;
                 wholeWordMatches++;
                 wordMatched = true;
@@ -829,39 +895,8 @@ export function calculateRelevanceScore(item, queryAnalysis, options = {}) {
     }
 
     // ===== TIER 7: Version/Arrangement Matching =====
-    const requestedVersions = new Set(versionTokens);
-    const itemVersions = new Set(itemVersionTokens);
-    if (requestedVersions.size > 0) {
-        const matchedVersions = [];
-        const missingVersions = [];
-
-        requestedVersions.forEach((token) => {
-            if (itemVersions.has(token)) {
-                matchedVersions.push(token);
-            } else {
-                missingVersions.push(token);
-            }
-        });
-
-        if (matchedVersions.length > 0) {
-            score += 0.12 * matchedVersions.length;
-            signals.versionMatches = matchedVersions;
-        }
-
-        if (missingVersions.length > 0) {
-            score -= 0.12 * missingVersions.length;
-            signals.versionMissing = missingVersions;
-        }
-
-        const extraVersions = itemVersionTokens.filter((token) => !requestedVersions.has(token));
-        if (extraVersions.length > 0) {
-            score -= 0.03 * extraVersions.length;
-            signals.extraVersionSignals = extraVersions;
-        }
-    } else if (itemVersionTokens.length > 0) {
-        score -= 0.025 * itemVersionTokens.length;
-        signals.unrequestedVersionPenalty = itemVersionTokens;
-    }
+    score += versionFit.scoreDelta;
+    Object.assign(signals, versionFit.signals);
 
     // ===== TIER 8: Provider/lyric Availability Quality =====
     score += quality.scoreDelta;
@@ -933,6 +968,37 @@ function scoreInterpretationMatch({
         signals,
         isExact,
     };
+}
+
+/**
+ * Compare the versions a query asks for with the versions a result is
+ */
+function scoreVersionFit(requestedTokens, itemTokens, titleNorm) {
+    const signals = {};
+    let scoreDelta = 0;
+
+    // "Live" in "I Live for You" is part of the title, not a request the title fails to meet.
+    const isInTitle = (token) => VERSION_TERMS[token].some((term) => containsPhrase(titleNorm, term));
+    const matched = requestedTokens.filter((token) => itemTokens.includes(token));
+    const missing = requestedTokens.filter((token) => !itemTokens.includes(token) && !isInTitle(token));
+    const unrequested = itemTokens.filter((token) => !requestedTokens.includes(token));
+
+    if (matched.length > 0) {
+        scoreDelta += 0.12 * matched.length;
+        signals.versionMatches = matched;
+    }
+    if (missing.length > 0) {
+        scoreDelta -= 0.12 * missing.length;
+        signals.versionMissing = missing;
+    }
+    if (unrequested.length > 0) {
+        unrequested.forEach((token) => {
+            scoreDelta -= token === 'instrumental' ? 0.12 : 0.025;
+        });
+        signals.unrequestedVersionPenalty = unrequested;
+    }
+
+    return { scoreDelta, signals };
 }
 
 function clampScore(score) {
@@ -1014,8 +1080,7 @@ export function mergeResults(chunks, options = {}) {
         scoringOptions = {},
         onMergeMeta = null,
         providerPenalties = null,
-        includeDedupDroppped = false,
-        includeDedupDropped = includeDedupDroppped,
+        includeDedupDropped = false,
     } = options;
 
     const queryAnalysis = analyzeQuery(query);
@@ -1052,7 +1117,7 @@ export function mergeResults(chunks, options = {}) {
             const providerPenalty = providerPenalties?.get?.(item.provider) || 0;
 
             scoredResults.push({
-                item,
+                item: { ...item, versions: getItemVersionTokens(item) },
                 score,
                 rawScore: score,
                 providerPenalty,
@@ -1099,6 +1164,7 @@ export function mergeResults(chunks, options = {}) {
     const merged = [];
     const seen = new Map();
     const droppedViaDedup = [];
+    const overLimit = [];
 
     if (filtered.length === 0 && scoredResults.length > 0) {
         filtered = scoredResults;
@@ -1106,9 +1172,12 @@ export function mergeResults(chunks, options = {}) {
     }
 
     for (const scored of filtered) {
-        if (merged.length >= limit) break;
-
         const item = scored.item;
+        if (merged.length >= limit) {
+            overLimit.push(item);
+            continue;
+        }
+
         const dedupKey = buildDedupKey(item);
 
         const existing = seen.get(dedupKey);
@@ -1143,7 +1212,7 @@ export function mergeResults(chunks, options = {}) {
 
     if (typeof onMergeMeta === 'function') {
         try {
-            onMergeMeta({ ...mergeMeta, lowQualityResults: [...lowQuality, ...droppedViaDedup] });
+            onMergeMeta({ ...mergeMeta, lowQualityResults: [...overLimit, ...lowQuality, ...droppedViaDedup] });
         } catch (err) {
             console.warn('[LyricsSearch] Failed to publish merge meta:', err?.message || err);
         }
@@ -1242,7 +1311,7 @@ function extractVersionTokens(text) {
     const tokens = new Set();
     VERSION_TERM_ORDER.forEach((key) => {
         const terms = VERSION_TERMS[key];
-        if (terms.some((term) => containsVersionTerm(normalized, term))) {
+        if (terms.some((term) => containsPhrase(normalized, term))) {
             tokens.add(key);
         }
     });
@@ -1250,29 +1319,63 @@ function extractVersionTokens(text) {
     return Array.from(tokens);
 }
 
-function containsVersionTerm(normalizedText, term) {
-    const normalizedTerm = normalizeText(term);
-    if (!normalizedTerm) return false;
-    const escaped = normalizedTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    return new RegExp(`\\b${escaped}\\b`, 'i').test(normalizedText);
+/**
+ * The title without its bracketed parts, or '' if nothing else is left
+ */
+function getBaseTitle(title) {
+    return normalizeText(String(title || '').replace(/[([][^)\]]*[)\]]/g, ' '));
 }
 
-function getItemVersionTokens(item, precomputedTitleNorm = null) {
-    const parts = [
-        precomputedTitleNorm || normalizeText(item?.title || ''),
-        normalizeText(item?.album || ''),
-        normalizeText(item?.snippet || ''),
+/**
+ * Everyone named in an artist credit such as "Bethel Music, Jenn Johnson" or "Leeland feat. Sinach"
+ */
+function getCreditedArtists(artist) {
+    return String(artist || '')
+        .split(/\s*(?:[,;/|&]|\s(?:feat|featuring|ft|with|x)\b\.?)\s*/i)
+        .map((name) => normalizeText(name))
+        .filter(Boolean);
+}
+
+/**
+ * Find the versions a title or album states. Words such as "live" and "cover" are also ordinary
+ * lyrics and title words, so those only count where versions are written: in brackets, after a
+ * separator, at the end, or in a phrase like "Live at".
+ */
+function extractStatedVersionTokens(text) {
+    const raw = String(text || '');
+    if (!raw) return [];
+
+    const isStatedIn = (part, minimumPrecedingWords) => {
+        const words = getWords(normalizeText(part));
+        return (token) => VERSION_TERMS[token].some((term) => {
+            const termWords = term.split(' ');
+            const startsPart = termWords.every((word, index) => words[index] === word);
+            const endsPart = termWords.every((word, index) => words[words.length - termWords.length + index] === word);
+            if (endsPart && words.length - termWords.length >= minimumPrecedingWords) return true;
+            return startsPart && /^(?:at|in|from|on|version|session|sessions|recording)$/.test(words[termWords.length] || '');
+        });
+    };
+
+    const bracketed = Array.from(raw.matchAll(/[([]([^)\]]*)[)\]]/g), (match) => match[1].split(/[,/]/)).flat();
+    const [heading, ...suffixes] = raw.replace(/[([][^)\]]*[)\]]/g, ' ').split(/\s[-\u2013\u2014|]\s/);
+    const checks = [
+        isStatedIn(heading, 2),
+        ...[...bracketed, ...suffixes].map((part) => isStatedIn(part, 0)),
     ];
 
+    const normalized = normalizeText(raw);
+    return VERSION_TERM_ORDER.filter((token) => (
+        checks.some((isStated) => isStated(token))
+        || (UNAMBIGUOUS_VERSIONS.has(token) && VERSION_TERMS[token].some((term) => term.length > 4 && containsPhrase(normalized, term)))
+    ));
+}
+
+function getItemVersionTokens(item) {
+    const tokens = new Set([item?.title, item?.album, item?.metadata?.version].flatMap(extractStatedVersionTokens));
     if (item?.metadata?.instrumental) {
-        parts.push('instrumental');
+        tokens.add('instrumental');
     }
-
-    if (item?.metadata?.version) {
-        parts.push(normalizeText(item.metadata.version));
-    }
-
-    return extractVersionTokens(parts.filter(Boolean).join(' '));
+    return VERSION_TERM_ORDER.filter((token) => tokens.has(token));
 }
 
 function durationBucketKey(duration) {

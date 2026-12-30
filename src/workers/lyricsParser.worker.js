@@ -1,5 +1,6 @@
 import { parseLrcContent } from '../../shared/lyricsParsing/lrcParser.js';
 import { parseTxtContent } from '../../shared/lyricsParsing/txtParser.js';
+import { readLyricFileText } from '../../shared/lyricImportRegistry.js';
 
 const RESULT_OK = 'success';
 const RESULT_ERROR = 'error';
@@ -7,13 +8,8 @@ const RESULT_ERROR = 'error';
 const getRawTextFromPayload = async (payload) => {
   if (!payload) return '';
   if (typeof payload.rawText === 'string') return payload.rawText;
-  if (payload.file && typeof payload.file.text === 'function') {
-    return await payload.file.text();
-  }
   if (payload.file && typeof payload.file.arrayBuffer === 'function') {
-    const buffer = await payload.file.arrayBuffer();
-    const decoder = new TextDecoder('utf-8');
-    return decoder.decode(buffer);
+    return readLyricFileText(payload.file);
   }
   if (payload.content && typeof payload.content === 'string') {
     return payload.content;

@@ -1,5 +1,4 @@
 export const START_FIRST_RUN_TOUR_EVENT = 'first-run-tour:start';
-export const FIRST_RUN_TOUR_STEP_EVENT = 'first-run-tour:step-change';
 
 export function shouldShowTelemetryConsent({
   consentDecided,
@@ -28,14 +27,15 @@ export function getTourCardPosition({
   preferred = 'right',
   gap = 18,
   margin = 16,
+  topMargin = margin,
 }) {
   const maxX = Math.max(margin, viewportWidth - cardWidth - margin);
-  const maxY = Math.max(margin, viewportHeight - cardHeight - margin);
+  const maxY = Math.max(topMargin, viewportHeight - cardHeight - margin);
 
   if (!targetRect) {
     return {
       left: clamp((viewportWidth - cardWidth) / 2, margin, maxX),
-      top: clamp((viewportHeight - cardHeight) / 2, margin, maxY),
+      top: clamp((viewportHeight - cardHeight) / 2, topMargin, maxY),
       placement: 'center',
     };
   }
@@ -47,9 +47,11 @@ export function getTourCardPosition({
   );
   const centeredY = clamp(
     targetRect.top + (targetRect.height - cardHeight) / 2,
-    margin,
+    topMargin,
     maxY
   );
+  if (preferred === 'inside') return { left: centeredX, top: centeredY, placement: 'inside' };
+
   const candidates = {
     right: {
       left: targetRect.right + gap,
@@ -72,7 +74,7 @@ export function getTourCardPosition({
     top: {
       left: centeredX,
       top: targetRect.top - gap - cardHeight,
-      fits: targetRect.top - gap - cardHeight >= margin,
+      fits: targetRect.top - gap - cardHeight >= topMargin,
       room: targetRect.top,
     },
   };
@@ -87,7 +89,7 @@ export function getTourCardPosition({
 
   return {
     left: clamp(candidate.left, margin, maxX),
-    top: clamp(candidate.top, margin, maxY),
+    top: clamp(candidate.top, topMargin, maxY),
     placement,
   };
 }

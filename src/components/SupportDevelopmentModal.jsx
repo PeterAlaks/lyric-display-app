@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ const animationDuration = 220;
 export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
   const [entering, setEntering] = useState(true);
   const [exiting, setExiting] = useState(false);
+  const dialogRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -33,6 +34,7 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
   }, [isOpen]);
 
   const handleClose = useCallback(() => {
+    if (dialogRef.current?.contains(document.activeElement)) document.activeElement.blur();
     setExiting(true);
     setTimeout(() => {
       setExiting(false);
@@ -74,16 +76,19 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
 
   const content = (
     <div
-      className="fixed inset-0 z-[1300] flex items-center justify-center px-4 py-10"
+      ref={dialogRef}
+      className="fixed inset-0 z-1300 flex items-center justify-center px-4 py-10 outline-none"
       style={{ top: topMenuHeight }}
       aria-modal="true"
       role="dialog"
       aria-labelledby="support-dev-modal-title"
+      data-modal-root="true"
+      tabIndex={-1}
     >
       {/* Backdrop */}
       <div
         className={cn(
-          'absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200',
+          'absolute inset-0 bg-black/40 transition-opacity duration-200',
           overlayStateClass
         )}
         onClick={handleClose}
@@ -92,11 +97,11 @@ export function SupportDevelopmentModal({ isOpen, onClose, isDark = false }) {
       {/* Modal Panel */}
       <div
         className={cn(
-          'relative transform rounded-2xl border shadow-2xl ring-1 transition-all duration-200 overflow-hidden',
-          'w-full max-w-4xl',
+          'relative transform rounded-xl border shadow-2xl transition-all duration-200 overflow-hidden',
+          'w-full max-w-[clamp(56rem,50vw,66rem)]',
           isDark
-            ? 'bg-gray-900 text-gray-50 border-gray-800 ring-blue-500/35'
-            : 'bg-white text-gray-900 border-gray-200 ring-blue-500/20',
+            ? 'bg-gray-900 text-gray-50 border-white/10'
+            : 'bg-white text-gray-900 border-black/10',
           panelStateClass
         )}
         style={{ maxHeight: 'calc(100vh - 80px)' }}

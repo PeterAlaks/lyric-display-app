@@ -1,6 +1,12 @@
 import { parseLrcContent } from './lyricsParsing/lrcParser.js';
 import { parseTxtContent } from './lyricsParsing/txtParser.js';
-import { getLyricParserType, normalizeLyricFileType } from './lyricImportRegistry.js';
+import {
+  documentFromProcessedLines,
+  isLdsongContent,
+  parseLdsongContent,
+  serializeLdsongDocument,
+} from './lyricsParsing/ldsong.js';
+import { decodeLyricText, getLyricParserType, normalizeLyricFileType } from './lyricImportRegistry.js';
 import {
   MAX_DOCX_ARCHIVE_ENTRIES,
   MAX_DOCX_ENTRY_BYTES,
@@ -26,16 +32,6 @@ const RTF_DESTINATIONS_TO_SKIP = new Set([
   'annotation',
   'themedata',
 ]);
-
-function decodeUtf8Bytes(bytes) {
-  if (bytes == null) return '';
-  const buffer = bytes instanceof ArrayBuffer
-    ? bytes
-    : ArrayBuffer.isView(bytes)
-      ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-      : bytes;
-  return new TextDecoder('utf-8').decode(buffer);
-}
 
 function decodeRtfBytes(bytes) {
   if (bytes == null) return '';
@@ -307,13 +303,12 @@ export async function extractLyricTextFromSource({
 
   let text = typeof rawText === 'string' ? rawText : null;
   if (text === null && path && typeof readFile === 'function') {
-    const content = await readFile(path, normalizedType === 'rtf' ? undefined : 'utf8');
-    text = normalizedType === 'rtf' && typeof content !== 'string'
-      ? decodeRtfBytes(content)
-      : String(content || '');
+    const content = await readFile(path);
+    if (typeof content === 'string') text = content;
+    else text = normalizedType === 'rtf' ? decodeRtfBytes(content) : decodeLyricText(content);
   }
   if (text === null && rawBytes) {
-    text = normalizedType === 'rtf' ? decodeRtfBytes(rawBytes) : decodeUtf8Bytes(rawBytes);
+    text = normalizedType === 'rtf' ? decodeRtfBytes(rawBytes) : decodeLyricText(rawBytes).replace(/^\uFEFF/, '');
   }
   if (text === null) text = '';
 
@@ -341,7 +336,66 @@ export async function parseLyricImportContent({
     readFile,
   });
 
-  return getLyricParserType(normalizedType) === 'lrc'
+  const parserType = getLyricParserType(normalizedType);
+  // Structured songs never go through the guessing parsers (parseTxtContent also detects them).
+  if (parserType === 'ldsong') {
+    return parseLdsongContent(extractedText);
+  }
+  return parserType === 'lrc'
     ? parseLrcContent(extractedText, parsingOptions)
     : parseTxtContent(extractedText, parsingOptions);
+}
+
+/**
+ * Convert imported song text (for example EasyWorship lyrics) into .ldsong text. The
+ * structure is guessed once with the user's parsing settings, then stored explicitly.
+ */
+export function createLdsongFromImportedText(text, { songMetadata = null, provenance = null, parsingOptions = {} } = {}) {
+  // Section tags are the structure being stored, so they are always isolated here, even
+  // when the user strips or keeps tags for plain-text display.
+  const parsed = parseTxtContent(String(text ?? ''), {
+    ...parsingOptions,
+    groupingConfig: { ...(parsingOptions?.groupingConfig || {}), structureTagMode: 'isolate' },
+  });
+  const document = documentFromProcessedLines(parsed.processedLines, {
+    songMetadata: { ...(parsed.songMetadata || {}), ...(songMetadata || {}) },
+    sectionTagPhrases: parsingOptions?.groupingConfig?.sectionTagPhrases,
+  });
+  if (provenance?.key && provenance?.value) document.extraHeaders.push(provenance);
+  return serializeLdsongDocument(document);
+}
+
+// LRC lyrics may open with tags such as [ar:Artist] before the first timed line.
+const TIMED_LRC_REGEX = /^(?:\[[a-z#]+:[^\]\n]*\]\s*)*\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]/i;
+
+/**
+ * Prepare lyrics returned by an online provider for loading. Song text is converted into
+ * .ldsong once, so the layout is stored explicitly; timed LRC lyrics stay LRC because
+ * .ldsong cannot hold timestamps.
+ * @returns {{ content: string, fileType: 'ldsong' | 'lrc' }}
+ */
+export function prepareLyricTextImport(lyric = {}, { providerName = '', parsingOptions = {}, importedOn = null } = {}) {
+  const content = String(lyric?.content ?? '');
+  const trimmed = content.trim();
+  if (TIMED_LRC_REGEX.test(trimmed)) return { content, fileType: 'lrc' };
+  if (isLdsongContent(content)) return { content, fileType: 'ldsong' };
+
+  const year = lyric?.year ?? lyric?.metadata?.year;
+  const album = lyric?.album || lyric?.albumName;
+  const source = String(providerName || lyric?.provider || '').trim();
+  return {
+    content: createLdsongFromImportedText(content, {
+      songMetadata: {
+        ...(lyric?.title ? { title: String(lyric.title) } : {}),
+        ...(lyric?.artist ? { artists: [String(lyric.artist)] } : {}),
+        ...(album ? { album: String(album) } : {}),
+        ...(year ? { year: String(year) } : {}),
+      },
+      provenance: source
+        ? { key: `Imported from ${source}`, value: importedOn || new Date().toISOString().split('T')[0] }
+        : null,
+      parsingOptions,
+    }),
+    fileType: 'ldsong',
+  };
 }

@@ -14,6 +14,7 @@ import {
   createTimedAbortController,
   getCircuitState,
   getProviderSearchTimeout,
+  isLyricsNotFoundError,
   normalizeSearchMode,
   recordProviderHealth,
 } from './providerReliability.js';
@@ -28,7 +29,15 @@ const providers = [
 
 const providerById = new Map(providers.map((mod) => [mod.definition.id, mod]));
 
-const searchCache = new TTLCache({ max: 100, ttlMs: 45_000 });
+// Each provider ranks far better with a full page of candidates to choose from than with only
+// the few that will be shown, so every search asks for a page and mergeResults applies the limit.
+const PROVIDER_RESULT_LIMIT = 20;
+// How long an unwanted request stays open. Switching from suggestions to a full search drops the
+// old search just before the new one starts, and the new one should pick up the same request.
+const ABANDONED_REQUEST_GRACE_MS = 400;
+
+const providerResponses = new TTLCache({ max: 200, ttlMs: 10 * 60_000 });
+const activeProviderRequests = new Map();
 const providerHealth = new Map();
 let healthStorePath = null;
 let pendingHealthSave = null;
@@ -109,6 +118,14 @@ function getProviderPenaltyMap() {
   return map;
 }
 
+function isOffline() {
+  try {
+    return electron?.net?.isOnline?.() === false;
+  } catch {
+    return false;
+  }
+}
+
 function buildProviderMeta(chunk, providerPenalties) {
   const health = providerHealth.get(chunk.provider.id) || null;
   const circuit = getCircuitState(health);
@@ -123,7 +140,120 @@ function buildProviderMeta(chunk, providerPenalties) {
     penalty: providerPenalties.get(chunk.provider.id) || 0,
     health,
     skipped: Boolean(chunk.skipped),
+    offline: Boolean(chunk.offline),
     circuitOpenUntil: circuit.openUntil,
+  };
+}
+
+function startProviderRequest(mod, query, key, timeoutMs) {
+  const { id, displayName } = mod.definition;
+  const timed = createTimedAbortController(null, timeoutMs);
+  const startedAt = Date.now();
+  const request = { timed, waiters: 0, abandonTimer: null, settled: false, promise: null };
+
+  const aborted = new Promise((_resolve, reject) => {
+    timed.signal.addEventListener('abort', () => reject(timed.signal.reason), { once: true });
+  });
+
+  request.promise = Promise.race([
+    mod.search(query, { limit: PROVIDER_RESULT_LIMIT, signal: timed.signal }),
+    aborted,
+  ]).then(
+    (response) => ({
+      results: Array.isArray(response?.results) ? response.results : [],
+      errors: Array.isArray(response?.errors) ? response.errors : [],
+    }),
+    (error) => ({ results: [], errors: [error?.message || 'Unknown provider error'] }),
+  ).then(({ results, errors }) => {
+    // Nobody is waiting any more. An unfinished request says nothing about the provider's health.
+    if (timed.signal.reason?.name === 'AbortError') throw timed.signal.reason;
+
+    const duration = Date.now() - startedAt;
+    if (errors.length > 0) {
+      console.warn(`[LyricsProvider] ${displayName} search failed after ${duration}ms:`, errors[0]);
+    } else {
+      if (duration > 3000) console.warn(`[LyricsProvider] ${displayName} search took ${duration}ms (SLOW)`);
+      providerResponses.set(key, { results, errors });
+    }
+    updateProviderHealth(id, { duration, errors });
+    return { results, errors, duration };
+  }).finally(() => {
+    request.settled = true;
+    timed.cancel();
+    clearTimeout(request.abandonTimer);
+    if (activeProviderRequests.get(key) === request) activeProviderRequests.delete(key);
+  });
+  request.promise.catch(() => { /* Every waiter may already have left. */ });
+
+  return request;
+}
+
+/**
+ * Ask one provider for a query. Searches for the same words share one request and its answer,
+ * which only stops early when every search waiting on it has been cancelled.
+ */
+function requestFromProvider(mod, query, { timeoutMs, signal, skipCache }) {
+  const key = `${mod.definition.id}::${query.toLowerCase().replace(/\s+/g, ' ')}`;
+  const cached = skipCache ? null : providerResponses.get(key);
+  if (cached) return Promise.resolve({ ...cached, duration: 0 });
+
+  let request = activeProviderRequests.get(key);
+  if (request) {
+    request.timed.extend(timeoutMs);
+  } else {
+    request = startProviderRequest(mod, query, key, timeoutMs);
+    activeProviderRequests.set(key, request);
+  }
+  request.waiters += 1;
+  clearTimeout(request.abandonTimer);
+
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      signal?.removeEventListener('abort', handleAbort);
+      request.waiters -= 1;
+      if (request.waiters > 0 || request.settled) return;
+      request.abandonTimer = setTimeout(() => request.timed.abort(), ABANDONED_REQUEST_GRACE_MS);
+    };
+    const handleAbort = () => {
+      leave();
+      reject(signal.reason || createAbortError());
+    };
+    signal?.addEventListener('abort', handleAbort, { once: true });
+    request.promise.then((response) => {
+      if (signal?.aborted) return;
+      leave();
+      resolve(response);
+    }, (error) => {
+      if (signal?.aborted) return;
+      leave();
+      reject(error);
+    });
+  });
+}
+
+async function searchProvider(mod, query, { mode, offline, signal, skipCache }) {
+  const { id, displayName, supportedFeatures } = mod.definition;
+  const skippedChunk = { provider: mod.definition, results: [], errors: [], duration: null, skipped: true };
+
+  if (offline && !supportedFeatures?.offline) {
+    return { ...skippedChunk, offline: true };
+  }
+
+  // Typing should not keep waiting on a provider that is down. A search the user asked for tries
+  // it again, so a provider that has recovered is not held back by earlier failures.
+  if (mode === 'suggestions' && getCircuitState(providerHealth.get(id)).open) {
+    return { ...skippedChunk, errors: [`${displayName} is paused after repeated failures.`] };
+  }
+
+  const response = await requestFromProvider(mod, query, {
+    timeoutMs: getProviderSearchTimeout(id, mode),
+    signal,
+    skipCache,
+  });
+  return {
+    provider: mod.definition,
+    ...response,
+    results: response.results.map((result) => ({ ...result, searchQuery: query })),
   };
 }
 
@@ -141,7 +271,23 @@ export const getProviderDefinitions = async () => {
   });
 };
 
-export const searchAllProviders = async (query, { limit = 10, skipCache = false, signal, onPartialResults, mode } = {}) => {
+/**
+ * Search every provider and merge what they return.
+ * @param {string} query
+ * @param {object} options
+ * @param {'suggestions' | 'full'} options.mode - Suggestions skip providers that keep failing
+ * @param {boolean} options.skipCache - Ask the providers again even if they answered recently
+ * @param {boolean} options.offline - Only use providers that work without a connection
+ * @param {Function} options.onPartialResults - Called with the merged results so far as each provider finishes
+ */
+export const searchAllProviders = async (query, {
+  limit = 10,
+  skipCache = false,
+  signal,
+  onPartialResults,
+  mode,
+  offline = isOffline(),
+} = {}) => {
   const trimmed = (query || '').trim();
   const searchMode = normalizeSearchMode({ mode, limit });
   if (!trimmed) {
@@ -173,176 +319,43 @@ export const searchAllProviders = async (query, { limit = 10, skipCache = false,
     throw signal.reason || createAbortError();
   }
 
-  const cacheKey = `${trimmed.toLowerCase()}::${limit}::${searchMode}`;
-  if (!skipCache) {
-    const cached = searchCache.get(cacheKey);
-    if (cached) {
-      return cached;
+  const finishedChunks = new Map();
+  const buildPayload = () => {
+    // Provider order, not finishing order, so equally ranked results do not swap places at the end.
+    const chunks = providers.map((mod) => finishedChunks.get(mod.definition.id)).filter(Boolean);
+    const providerPenalties = getProviderPenaltyMap();
+    let mergeMeta = null;
+    const results = mergeResults(chunks, {
+      limit,
+      query: trimmed,
+      providerPenalties,
+      includeDedupDropped: true,
+      onMergeMeta: (meta) => { mergeMeta = meta; },
+    });
+    return {
+      results,
+      meta: {
+        providers: chunks.map((chunk) => buildProviderMeta(chunk, providerPenalties)),
+        search: mergeMeta || undefined,
+      },
+      isComplete: finishedChunks.size === providers.length,
+    };
+  };
+
+  await Promise.all(providers.map(async (mod) => {
+    const chunk = await searchProvider(mod, trimmed, { mode: searchMode, offline, signal, skipCache });
+    if (signal?.aborted) return;
+
+    finishedChunks.set(mod.definition.id, chunk);
+    if (onPartialResults && finishedChunks.size < providers.length) {
+      onPartialResults(buildPayload());
     }
-  }
+  }));
 
-  const perProviderLimit = Math.min(Math.max(limit, 5), 15);
-  const completedChunks = [];
-  let partialMerged = [];
-  let mergeMeta = null;
-  let providerPenalties = getProviderPenaltyMap();
-
-  const executions = providers.map(async (mod) => {
-    const health = providerHealth.get(mod.definition.id) || null;
-    const circuit = getCircuitState(health);
-    if (circuit.open) {
-      const chunk = {
-        provider: mod.definition,
-        results: [],
-        errors: [`${mod.definition.displayName} is temporarily paused after repeated failures.`],
-        duration: 0,
-        skipped: true,
-      };
-
-      if (onPartialResults) {
-        completedChunks.push(chunk);
-        partialMerged = mergeResults(completedChunks, {
-          limit,
-          query: trimmed,
-          providerPenalties,
-          includeDedupDropped: true,
-          onMergeMeta: (meta) => { mergeMeta = meta; },
-        });
-        onPartialResults({
-          results: partialMerged,
-          meta: {
-            providers: completedChunks.map((c) => buildProviderMeta(c, providerPenalties)),
-            search: mergeMeta || undefined,
-          },
-          isComplete: false,
-        });
-      }
-
-      return chunk;
-    }
-
-    const startTime = Date.now();
-    const providerName = mod.definition.displayName;
-    const timeoutMs = getProviderSearchTimeout(mod.definition.id, searchMode);
-    const timed = createTimedAbortController(signal, timeoutMs);
-
-    try {
-      const result = await mod.search(trimmed, { limit: perProviderLimit, signal: timed.signal, timeoutMs });
-      const duration = Date.now() - startTime;
-
-      if (duration > 3000) {
-        console.warn(`[LyricsProvider] ${providerName} search took ${duration}ms (SLOW)`);
-      } else if (duration > 1000) {
-        console.log(`[LyricsProvider] ${providerName} search took ${duration}ms`);
-      }
-
-      const chunk = {
-        provider: mod.definition,
-        results: Array.isArray(result?.results)
-          ? result.results.map(r => ({ ...r, searchQuery: trimmed }))
-          : [],
-        errors: Array.isArray(result?.errors) ? result.errors : [],
-        duration,
-      };
-
-      updateProviderHealth(mod.definition.id, { duration, errors: chunk.errors });
-      providerPenalties = getProviderPenaltyMap();
-
-      if (onPartialResults) {
-        completedChunks.push(chunk);
-        partialMerged = mergeResults(completedChunks, {
-          limit,
-          query: trimmed,
-          providerPenalties,
-          includeDedupDropped: true,
-          onMergeMeta: (meta) => { mergeMeta = meta; },
-        });
-        onPartialResults({
-          results: partialMerged,
-          meta: {
-            providers: completedChunks.map((c) => buildProviderMeta(c, providerPenalties)),
-            search: mergeMeta || undefined,
-          },
-          isComplete: false,
-        });
-      }
-
-      return chunk;
-    } catch (error) {
-      const duration = Date.now() - startTime;
-      if (error?.name === 'AbortError') {
-        return {
-          provider: mod.definition,
-          results: [],
-          errors: [],
-          duration,
-          aborted: true,
-        };
-      }
-
-      console.error(`[LyricsProvider] ${providerName} failed after ${duration}ms:`, error.message);
-
-      const chunk = {
-        provider: mod.definition,
-        results: [],
-        errors: [error?.message || 'Unknown provider error'],
-        duration,
-      };
-
-      if (onPartialResults) {
-        completedChunks.push(chunk);
-      }
-
-      updateProviderHealth(mod.definition.id, { duration, errors: chunk.errors });
-      providerPenalties = getProviderPenaltyMap();
-
-      return chunk;
-    } finally {
-      timed.cancel();
-    }
-  });
-
-  const settledChunks = await Promise.allSettled(executions);
   if (signal?.aborted) {
     throw signal.reason || createAbortError();
   }
-
-  const chunks = settledChunks.map((settled, index) => {
-    if (settled.status === 'fulfilled') {
-      return settled.value;
-    }
-
-    const provider = providers[index].definition;
-    const message = settled.reason?.message || 'Unknown provider error';
-    console.error(`[LyricsProvider] ${provider.displayName} failed unexpectedly:`, message);
-    updateProviderHealth(provider.id, { duration: null, errors: [message] });
-    providerPenalties = getProviderPenaltyMap();
-
-    return {
-      provider,
-      results: [],
-      errors: [message],
-      duration: null,
-    };
-  });
-  const merged = mergeResults(chunks, {
-    limit,
-    query: trimmed,
-    providerPenalties,
-    includeDedupDropped: true,
-    onMergeMeta: (meta) => { mergeMeta = meta; },
-  });
-
-  const meta = {
-    providers: chunks.map((chunk) => buildProviderMeta(chunk, providerPenalties)),
-    search: mergeMeta || undefined,
-  };
-
-  const payload = { results: merged, meta, isComplete: true };
-  if (!signal?.aborted) {
-    searchCache.set(cacheKey, payload);
-  }
-  return payload;
+  return buildPayload();
 };
 
 export const fetchLyricsByProvider = async (providerId, payload, options = {}) => {
@@ -364,7 +377,12 @@ export const fetchLyricsByProvider = async (providerId, payload, options = {}) =
     updateProviderHealth(providerId, { duration: Date.now() - start, errors: [] });
     return result;
   } catch (error) {
-    updateProviderHealth(providerId, { duration: null, errors: [error?.message || 'lyrics fetch failed'] });
+    // A provider that answers "no lyrics for this song" is working, so only real failures count.
+    if (isLyricsNotFoundError(error)) {
+      updateProviderHealth(providerId, { duration: null, errors: [] });
+    } else if (!isOffline()) {
+      updateProviderHealth(providerId, { duration: null, errors: [error?.message || 'lyrics fetch failed'] });
+    }
     throw error;
   }
 };

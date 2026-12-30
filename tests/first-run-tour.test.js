@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getTourCardPosition, shouldShowTelemetryConsent } from '../src/utils/firstRunTour.js';
+import { isAnnouncementSurfaceCalm } from '../src/constants/modalEvents.js';
+
+test('announcements wait until the welcome tour is no longer active', () => {
+  const activeTourDocument = {
+    visibilityState: 'visible',
+    querySelector: (selector) => selector === '[aria-modal="true"]' ? {} : null,
+  };
+  const calmDocument = {
+    visibilityState: 'visible',
+    querySelector: () => null,
+  };
+
+  assert.equal(isAnnouncementSurfaceCalm(activeTourDocument), false);
+  assert.equal(isAnnouncementSurfaceCalm(calmDocument), true);
+});
+
+test('announcements wait while the app is hidden', () => {
+  const hiddenDocument = {
+    visibilityState: 'hidden',
+    querySelector: () => null,
+  };
+
+  assert.equal(isAnnouncementSurfaceCalm(hiddenDocument), false);
+});
 
 test('centers tour cards without a target', () => {
   const position = getTourCardPosition({
@@ -27,6 +51,34 @@ test('uses the preferred side when enough space is available', () => {
   assert.equal(position.placement, 'right');
   assert.equal(position.left, 318);
   assert.equal(position.top, 120);
+});
+
+test('keeps cards clear of the title bar', () => {
+  const position = getTourCardPosition({
+    targetRect: { left: 10, top: 80, right: 400, bottom: 130, width: 390, height: 50 },
+    cardWidth: 400,
+    cardHeight: 420,
+    viewportWidth: 1200,
+    viewportHeight: 800,
+    preferred: 'right',
+    topMargin: 48,
+  });
+
+  assert.equal(position.placement, 'right');
+  assert.equal(position.top, 48);
+});
+
+test('centers a card inside a large target when asked to', () => {
+  const position = getTourCardPosition({
+    targetRect: { left: 300, top: 40, right: 1200, bottom: 800, width: 900, height: 760 },
+    cardWidth: 400,
+    cardHeight: 460,
+    viewportWidth: 1200,
+    viewportHeight: 800,
+    preferred: 'inside',
+  });
+
+  assert.deepEqual(position, { left: 550, top: 190, placement: 'inside' });
 });
 
 test('falls back to a side that fits and keeps the card in the viewport', () => {

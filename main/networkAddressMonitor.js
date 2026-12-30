@@ -1,9 +1,9 @@
 import Store from 'electron-store';
 import './appIdentity.js';
 import { getLocalIPAddress } from './utils.js';
+import { getBackendPort } from './backend.js';
 
 const CHECK_INTERVAL_MS = 15_000;
-const DEFAULT_SERVER_PORT = 4000;
 const IPV4_PATTERN = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
 const networkStateStore = new Store({
@@ -33,10 +33,13 @@ async function checkNetworkAddress(requestRendererModal) {
   checkInProgress = true;
 
   try {
-    const currentAddress = await getLocalIPAddress();
+    const previousAddress = networkStateStore.get('lastKnownLocalIPAddress');
+    // Only a previous address that is no longer assigned counts as a change.
+    const currentAddress = await getLocalIPAddress({
+      preferredAddress: isUsableNetworkAddress(previousAddress) ? previousAddress : undefined,
+    });
     if (!isUsableNetworkAddress(currentAddress)) return;
 
-    const previousAddress = networkStateStore.get('lastKnownLocalIPAddress');
     if (!isUsableNetworkAddress(previousAddress)) {
       networkStateStore.set('lastKnownLocalIPAddress', currentAddress);
       return;
@@ -59,7 +62,7 @@ async function checkNetworkAddress(requestRendererModal) {
 
     warningInProgress = true;
     try {
-      const serverPort = Number(process.env.PORT) || DEFAULT_SERVER_PORT;
+      const serverPort = getBackendPort();
       await requestRendererModal({
         title: 'Network address changed',
         headerDescription: 'Review the new address and reconnect remote outputs.',

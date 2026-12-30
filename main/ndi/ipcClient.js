@@ -225,10 +225,15 @@ function createNdiIpcClient({ getIpcConfig, getNextSeq, getAuthToken = () => '' 
     });
   }
 
+  function isPersistentConnected() {
+    return Boolean(persistentReady && persistentSocket && !persistentSocket.destroyed);
+  }
+
   return {
     sendCommand,
     connectPersistentSocket,
     destroyPersistentSocket,
+    isPersistentConnected,
   };
 }
 

@@ -1,14 +1,15 @@
 // src/main.jsx
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import './i18n';
 import App from './App';
 import './styles/fonts.css';
 import './index.css';
 import useLyricsStore from './context/LyricsStore';
 import { registerChunkLoadRecovery } from './utils/chunkLoadRecovery';
+import { installRuntimeDiagnostics } from './utils/runtimeDiagnostics';
 
 registerChunkLoadRecovery();
+installRuntimeDiagnostics();
 
 if (typeof window !== 'undefined' && window.electronAPI) {
   try {

@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
-import { X, CheckCircle, XCircle, FileText, User, Clock } from 'lucide-react';
+import { X, CheckCircle, XCircle, User, Clock } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useControlSocket } from '../context/ControlSocketProvider';
 import { useLyricsState } from '../hooks/useStoreSelectors';
 import useToast from '../hooks/useToast';
 import { parseLrcContent } from '../../shared/lyricsParsing/lrcParser.js';
-import { parseTxtContent } from '../../shared/lyricsParsing/txtParser.js';
+import { parseLdsongContent } from '../../shared/lyricsParsing/ldsong.js';
+import { prepareLyricTextImport } from '../../shared/documentTextExtraction.js';
 import useLyricsStore from '../context/LyricsStore.js';
 import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { ModalActionButton, ModalFooter } from '@/components/modal/modalActions';
@@ -25,21 +26,24 @@ const DraftApprovalModal = ({ darkMode }) => {
 
     const processedDraftsRef = useRef(new Set());
     const displayDraftRef = useRef(null);
+    const dialogRef = useRef(null);
 
     const { emitLyricsDraftApprove, emitLyricsDraftReject } = useControlSocket();
     const { setLyrics, setRawLyricsContent, setLyricsFileName, setLyricsTimestamps, setLyricsEnhancedTimestamps, selectLine } = useLyricsState();
     const { showToast } = useToast();
     const lyricsParsingOptions = useLyricsStore((state) => state.lyricsParsingOptions);
 
-    const parseDraft = useCallback((rawText = '') => {
+    // Approved drafts load as structured songs: the layout is worked out once, here,
+    // with the desktop's parsing settings. Timed drafts stay LRC to keep their timing.
+    const parseDraft = useCallback((rawText = '', title = '') => {
         const hasLrcTimestamps = /[\[<]\d{1,2}:\d{2}(?:\.\d{1,3})?[\]>]/.test(String(rawText).trim());
-        return hasLrcTimestamps
-            ? parseLrcContent(rawText, lyricsParsingOptions)
-            : parseTxtContent(rawText, lyricsParsingOptions);
+        if (hasLrcTimestamps) return { ...parseLrcContent(rawText, lyricsParsingOptions), rawText };
+        const { content } = prepareLyricTextImport({ title, content: rawText }, { parsingOptions: lyricsParsingOptions });
+        return { ...parseLdsongContent(content), rawText: content };
     }, [lyricsParsingOptions]);
 
     const resolveDraftParsing = useCallback((draft) => {
-        if (typeof draft?.rawText === 'string') return parseDraft(draft.rawText);
+        if (typeof draft?.rawText === 'string') return parseDraft(draft.rawText, draft.title);
         return {
             processedLines: Array.isArray(draft?.processedLines) ? draft.processedLines : [],
             timestamps: [],
@@ -103,6 +107,17 @@ const DraftApprovalModal = ({ darkMode }) => {
         }
     }, [currentDraft, visible]);
 
+    // A draft can arrive mid-song, so it never takes focus by itself: live shortcuts keep working
+    // until the operator clicks or tabs into it. Once inside, focus moves off the pressed button
+    // for the next draft, or Space and Enter would approve it unread.
+    const hasPendingDraft = Boolean(currentDraft) || draftQueue.length > 0;
+    useLayoutEffect(() => {
+        const focused = document.activeElement;
+        if (!dialogRef.current?.contains(focused)) return;
+        if (hasPendingDraft) dialogRef.current.focus({ preventScroll: true });
+        else focused.blur();
+    }, [currentDraft, hasPendingDraft]);
+
     const handleApprove = useCallback(async () => {
         if (!currentDraft || isProcessing) return;
 
@@ -115,7 +130,8 @@ const DraftApprovalModal = ({ darkMode }) => {
             const enhancedTimestamps = parsed.enhancedTimestamps || [];
 
             setLyrics(processedLines);
-            setRawLyricsContent(currentDraft.rawText);
+            const rawText = typeof parsed.rawText === 'string' ? parsed.rawText : currentDraft.rawText;
+            setRawLyricsContent(rawText);
             setLyricsFileName(currentDraft.title);
             setLyricsTimestamps(timestamps);
             setLyricsEnhancedTimestamps(enhancedTimestamps);
@@ -124,7 +140,7 @@ const DraftApprovalModal = ({ darkMode }) => {
             const success = emitLyricsDraftApprove({
                 draftId: currentDraft.draftId,
                 title: currentDraft.title,
-                rawText: currentDraft.rawText,
+                rawText,
                 processedLines
             });
 
@@ -239,31 +255,37 @@ const DraftApprovalModal = ({ darkMode }) => {
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center"
-            style={{ top: topMenuHeight }}>
+            ref={dialogRef}
+            className="fixed inset-0 z-50 flex items-center justify-center outline-none"
+            style={{ top: topMenuHeight }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="draft-approval-title"
+            data-modal-root="true"
+            tabIndex={-1}
+        >
             {/* Backdrop */}
             <div
-                className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
+                className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${exiting || entering ? 'opacity-0' : 'opacity-100'}`}
                 onClick={handleDismiss}
             />
 
             {/* Modal */}
             <div className={`
-        relative w-full max-w-2xl mx-4 max-h-[90vh] rounded-2xl border shadow-2xl ring-1 overflow-hidden
-        ${darkMode ? 'bg-gray-900 text-gray-50 border-slate-800/80 ring-blue-500/35' : 'bg-white text-gray-900 border-slate-200/80 ring-blue-500/20'}
+        relative w-full max-w-[clamp(42rem,36vw,48rem)] mx-4 max-h-[90vh] rounded-xl border shadow-2xl overflow-hidden
+        ${darkMode ? 'bg-[#1c1c1f] text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'}
         transition-all duration-200 ease-out
-        ${(exiting || entering) ? 'opacity-0 translate-y-8 scale-95' : 'opacity-100 translate-y-0 scale-100'}
+        ${(exiting || entering) ? 'opacity-0 scale-[0.97]' : 'opacity-100 scale-100'}
       `}>
                 {/* Header */}
                 <div className={`
           px-6 py-4 border-b flex items-center justify-between
-          ${darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#f8fafc]'}
+          ${darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'}
         `}>
                     <div className="flex items-center gap-3">
-                        <FileText className="w-6 h-6 text-blue-500" />
                         <div>
-                            <h2 className="text-xl font-bold">Lyrics Draft Approval</h2>
-                            <p className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                            <h2 id="draft-approval-title" className="text-base font-semibold leading-6">Lyrics Draft Approval</h2>
+                            <p className={`mt-0.5 text-[13px] ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
                                 {draftQueue.length > 1 ? `${draftQueue.length} drafts pending` : 'Review and approve'}
                             </p>
                         </div>
@@ -273,9 +295,9 @@ const DraftApprovalModal = ({ darkMode }) => {
                         variant="ghost"
                         size="icon"
                         disabled={isProcessing}
-                        className={darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}
+                        className={`-mr-2 h-8 w-8 ${darkMode ? 'text-gray-400 hover:bg-white/10 hover:text-gray-100' : 'text-gray-400 hover:bg-black/5 hover:text-gray-700'}`}
                     >
-                        <X className="w-6 h-6" />
+                        <X className="h-4 w-4" />
                     </Button>
                 </div>
 

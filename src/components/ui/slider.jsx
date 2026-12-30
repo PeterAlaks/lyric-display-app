@@ -8,13 +8,15 @@ import { cn } from "@/lib/utils"
 const Slider = React.forwardRef(({ className, ...props }, ref) => (
   <SliderPrimitive.Root
     ref={ref}
+    data-slider-root
     className={cn(
-      "relative flex h-[18px] w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55",
+      "relative flex h-4.5 w-full touch-none select-none items-center data-disabled:cursor-not-allowed data-disabled:opacity-55",
       className
     )}
     {...props}>
     <SliderPrimitive.Track
-      className="relative h-1.5 w-full grow cursor-pointer overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+      data-slider-track
+      className="relative h-1.5 w-full grow cursor-pointer overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600">
       <SliderPrimitive.Range className="absolute h-full bg-black dark:bg-blue-400" />
     </SliderPrimitive.Track>
     <SliderPrimitive.Thumb

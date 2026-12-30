@@ -1,6 +1,7 @@
 import { ChevronRight, Globe2, Key, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { writePersistentStorageItem } from '@/utils/persistentStorage';
 
 const providerLogoMap = {
   lyricsOvh: '/logos/lyricsovh-logo.png',
@@ -35,7 +36,7 @@ const FeaturedLibraries = ({ compact = false, darkMode, providerDefinitions }) =
             <img
               src={providerLogoMap[provider.id]}
               alt={provider.displayName}
-              className={compact ? 'max-h-7 max-w-[6.5rem] object-contain' : 'h-9 w-auto object-contain'}
+              className={compact ? 'max-h-7 max-w-26 object-contain' : 'h-9 w-auto object-contain'}
             />
           </a>
         ))}
@@ -160,31 +161,25 @@ const ProviderStatus = ({ compact = false, darkMode, hasKeyProviders, providerSt
             <div className={compact ? 'mb-1 flex items-center justify-between gap-2' : 'contents'}>
               <span className="font-medium">{provider.displayName}</span>
               {provider.skipped && (
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-yellow-500">Skipped</span>
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-yellow-500">{provider.offline ? 'Offline' : 'Paused'}</span>
               )}
             </div>
             <div className={compact ? 'flex flex-wrap items-center gap-2' : 'flex flex-wrap items-center gap-2'}>
-              <span className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${darkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-200/40 text-gray-600'}`}>
+              <span className={`rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${darkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-200/40 text-gray-600'}`}>
                 {provider.count} hit{provider.count === 1 ? '' : 's'}
               </span>
-              {provider.duration != null && (
-                <span className={`text-[10px] ${provider.duration > 3000 ? 'text-red-500' : provider.duration > 1200 ? 'text-yellow-500' : 'text-gray-500'}`}>
+              {provider.duration > 0 && (
+                <span className={`text-xs ${provider.duration > 3000 ? 'text-red-500' : provider.duration > 1200 ? 'text-yellow-500' : 'text-gray-500'}`}>
                   {provider.duration}ms
                 </span>
               )}
-              {provider.penalty > 0 && (
-                <span className="text-[10px] text-yellow-500">penalty -{provider.penalty}</span>
-              )}
               {provider.health?.requests > 0 && (
-                <span className={`text-[10px] ${provider.health.failures > 0 ? 'text-red-500' : 'text-gray-500'}`}>
+                <span className={`text-xs ${provider.health.failures > 0 ? 'text-red-500' : 'text-gray-500'}`}>
                   {Math.round((provider.health.failures / provider.health.requests) * 100)}% fail
                 </span>
               )}
-              {provider.circuitOpenUntil && (
-                <span className="text-[10px] text-yellow-500">circuit open</span>
-              )}
               {provider.errors?.[0] && (
-                <span className={compact ? 'block w-full truncate text-[10px] text-red-500' : 'text-[10px] text-red-500'} title={provider.errors[0]}>
+                <span className={compact ? 'block w-full truncate text-xs text-red-500' : 'text-xs text-red-500'} title={provider.errors[0]}>
                   {provider.errors[0]}
                 </span>
               )}
@@ -226,7 +221,7 @@ const ProviderAdvancedPanel = ({
               const newExpanded = !advancedExpanded;
               setAdvancedExpanded(newExpanded);
               try {
-                localStorage.setItem('lyricdisplay_advancedExpanded', newExpanded.toString());
+                writePersistentStorageItem('lyricdisplay_advancedExpanded', newExpanded.toString());
               } catch (err) {
                 console.warn('Failed to save advanced section state:', err);
               }

@@ -1,21 +1,10 @@
 import { parseLyrics } from './parseLyrics.js';
 import { parseLrcContent } from '../../shared/lyricsParsing/lrcParser.js';
 import { parseTxtContent } from '../../shared/lyricsParsing/txtParser.js';
-import { normalizeLyricFileType } from '../../shared/lyricImportRegistry.js';
+import { normalizeLyricFileType, readLyricFileText } from '../../shared/lyricImportRegistry.js';
 import { parseLyricImportContent } from '../../shared/documentTextExtraction.js';
 
-export const parseLrc = (file, options = {}) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = (event) => {
-    try {
-      resolve(parseLrcContent(event.target.result || '', options));
-    } catch (error) {
-      reject(error);
-    }
-  };
-  reader.onerror = (error) => reject(error);
-  reader.readAsText(file);
-});
+export const parseLrc = async (file, options = {}) => parseLrcContent(await readLyricFileText(file), options);
 
 let workerInstance = null;
 let workerInitAttempted = false;
@@ -101,16 +90,8 @@ const sendToWorker = (payload) => {
 const readRawTextFromFile = async (file) => {
   if (!file) return null;
 
-  if (typeof file.text === 'function') {
-    return file.text();
-  }
-
-  if (typeof file.arrayBuffer === 'function') {
-    const buffer = await file.arrayBuffer();
-    return new TextDecoder('utf-8').decode(buffer);
-  }
-
-  return null;
+  if (typeof file.arrayBuffer === 'function') return readLyricFileText(file);
+  return typeof file.text === 'function' ? file.text() : null;
 };
 
 const readRawBytesFromFile = async (file) => {

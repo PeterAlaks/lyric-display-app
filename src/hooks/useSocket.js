@@ -6,8 +6,14 @@ import { resolveBackendOrigin } from '../utils/network';
 import useSocketEvents from './useSocketEvents';
 import { connectionManager, getAdvancedSettings } from '../utils/connectionManager';
 import { logDebug, logError, logWarn } from '../utils/logger';
+import { recordSocketEvent } from '../utils/runtimeDiagnostics';
 
 const LONG_BACKOFF_WARNING_MS = 4000;
+const createClientInstanceId = (role) => {
+  const randomId = globalThis.crypto?.randomUUID?.()
+    || `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  return `${String(role || 'client').slice(0, 24)}:${randomId}`;
+};
 
 const useSocket = (role = 'output', options = {}) => {
   const { enabled = true, preview = false, purpose = role } = options;
@@ -17,7 +23,7 @@ const useSocket = (role = 'output', options = {}) => {
   const cleanupTimeoutRef = useRef(null);
 
   const [connectionStatus, setConnectionStatus] = useState('disconnected');
-  const clientId = useMemo(() => `${role}_${Date.now()}`, [role]);
+  const clientId = useMemo(() => createClientInstanceId(role), [role]);
 
   const {
     authStatus,
@@ -195,9 +201,11 @@ const useSocket = (role = 'output', options = {}) => {
 
     clearBackoffWarning();
 
-    try {
-      connectionManager.startConnectionAttempt(clientId);
+    // A superseded attempt (StrictMode cleanup, forced reconnect, retry) must not open a socket.
+    const attempt = connectionManager.startConnectionAttempt(clientId);
+    const isStaleAttempt = () => !connectionManager.isCurrentAttempt(clientId, attempt);
 
+    try {
       setAuthStatus('authenticating');
       setConnectionStatus('connecting');
 
@@ -210,6 +218,7 @@ const useSocket = (role = 'output', options = {}) => {
         logError('Token acquisition failed:', tokenError);
         throw tokenError;
       }
+      if (isStaleAttempt()) return;
 
       if (!token) {
         throw new Error('Authentication token was not provided');
@@ -219,6 +228,7 @@ const useSocket = (role = 'output', options = {}) => {
       logDebug(`Connecting socket to: ${socketUrl} (${clientId})`);
 
       await cleanupSocket();
+      if (isStaleAttempt()) return;
 
       const settings = getAdvancedSettings();
       const socketOptions = {
@@ -226,7 +236,7 @@ const useSocket = (role = 'output', options = {}) => {
         timeout: settings.connectionTimeout,
         reconnection: false,
         forceNew: true,
-        auth: { token, preview: Boolean(preview), purpose },
+        auth: { token, preview: Boolean(preview), purpose, instanceId: clientId },
       };
 
       socketRef.current = io(socketUrl, socketOptions);
@@ -235,6 +245,7 @@ const useSocket = (role = 'output', options = {}) => {
         const socket = socketRef.current;
         const resolvedClientType = getClientType();
         const isDesktopApp = resolvedClientType === 'desktop';
+        socket.onAny(recordSocketEvent);
 
         const handleConnect = () => {
           logDebug(`Socket connected successfully: ${clientId}`);
@@ -246,6 +257,14 @@ const useSocket = (role = 'output', options = {}) => {
 
         const handleConnectError = (error) => {
           logError(`Socket connection error (${clientId}):`, error);
+          if (error?.data?.code === 'OUTPUT_UNAVAILABLE') {
+            window.dispatchEvent?.(new CustomEvent('output-route-unavailable', {
+              detail: { output: error.data.output || resolvedClientType },
+            }));
+            setConnectionStatus('disconnected');
+            disposeCurrentSocket(socket, 'output_unavailable');
+            return;
+          }
           connectionManager.recordConnectionFailure(clientId, error);
           if (error?.message?.includes('Authentication') || error?.message?.includes('token')) {
             handleAuthError(error.message, false);
@@ -284,6 +303,7 @@ const useSocket = (role = 'output', options = {}) => {
       }
 
     } catch (error) {
+      if (isStaleAttempt()) return;
       logError(`Socket connection failed (${clientId}):`, error);
       connectionManager.recordConnectionFailure(clientId, error);
       setAuthStatus('failed');

@@ -38,16 +38,18 @@ flowchart LR
 
 | Concern | Development | Packaged application |
 | --- | --- | --- |
-| Renderer URL | Vite on `http://localhost:5173` | Backend serves `dist/` on `http://127.0.0.1:4000` |
+| Renderer URL | Vite on `http://localhost:5173` | Backend serves `dist/` on `http://127.0.0.1:<port>` (`4000` by default) |
 | Router | `BrowserRouter` | `BrowserRouter` |
 | Backend | Electron forks `server/index.js` with `NODE_ENV=development` | Electron forks the ASAR-packaged backend with `NODE_ENV=production` and a real `userData` working directory |
-| API/socket access | Vite proxies `/api`, `/socket.io`, and `/media` to port `4000`; Electron renderers resolve port `4000` directly | Same origin as the backend-served renderer |
+| API/socket access | Vite proxies `/api`, `/socket.io`, and `/media` to port `4000`; Electron development resolves port `4000` directly | Same origin as the backend-served renderer; the launch-time production port comes from Advanced preferences |
 | Native bridge | Electron windows only | Electron windows only |
 | Persistent profile | Isolated `LyricDisplay-Dev` Electron, Chromium, backend, and credential namespaces | Production `LyricDisplay` profile with legacy-data migration |
 
 The backend is a separate npm package with its own [`server/package.json`](../server/package.json) and lockfile. A clean checkout therefore needs both root and server dependencies installed. Backend production dependencies are also listed in the root manifest so electron-builder can package and resolve them beside the ASAR-hosted server; keep the two manifests aligned when those dependencies change. The optional `lyricdisplay-ndi/` directory is a separately cloned, ignored repository, not part of this repository's tracked tree.
 
-Development and packaged profiles can coexist on disk, but they intentionally retain the same backend and external-control ports and therefore are not supported concurrently. Backend readiness probes carry a per-child challenge so one profile cannot mistake the other profile's running backend for its own.
+Development and packaged profiles can coexist on disk. Development always uses backend port `4000`; packaged builds default to `4000` but can select another production port in Advanced preferences. Backend readiness probes carry a per-child challenge so one profile cannot mistake another backend for its own.
+
+Persistent Electron renderer state is mirrored through the preload bridge into the native `renderer-persistent-storage` store. On first use it adopts the active origin's existing browser storage; after that, the native snapshot remains authoritative when the packaged server port changes. This prevents a new HTTP origin from replaying onboarding or resetting timer, output, and workspace state. Port changes are rejected while the requested port is occupied; if a saved port becomes occupied later, native startup recovery can select another available port without discarding renderer state. Browser-only clients continue to use their own origin-scoped storage.
 
 Electron-builder smart-unpacks the native runtime modules required by the packaged app. Packaging filters remove compiler sources and intermediate build products from `better-sqlite3` and `@julusian/midi`, but retain their runtime `.node` binaries and published prebuilds for each target platform.
 
@@ -57,7 +59,7 @@ Windows upgrades intentionally retain electron-builder's default atomic NSIS rep
 
 ```text
 lyric-display-app/
-|-- .github/                 # Funding metadata and release/platform-build workflows
+|-- .github/                 # Funding metadata and CI, release, and platform-build workflows
 |-- build/                   # Tracked electron-builder/installer resources (not build output)
 |-- docs/                    # Architecture, API contracts, build, and recovery docs
 |-- main/                    # Electron main-process implementation
@@ -91,12 +93,12 @@ Generated or machine-local paths are `node_modules/`, `server/node_modules/`, `d
 ### Electron startup
 
 1. [`main.js`](../main.js) establishes app identity and the custom media scheme, takes the single-instance lock, initializes file logging, registers IPC, and wires protocol/file-open lifecycle events.
-2. [`main/startup.js`](../main/startup.js) starts the backend, obtains the backend-generated admin key, prewarms providers/fonts, initializes display/NDI/external-control services, and creates the main window.
+2. [`main/startup.js`](../main/startup.js) starts the backend, loads the saved song index alongside it, obtains the backend-generated admin key, prewarms providers/fonts, initializes display/NDI/external-control services, and creates the main window.
 3. [`main/backend.js`](../main/backend.js) forks [`server/index.js`](../server/index.js), passes the user-data paths and app-session ID, waits for health readiness, mirrors logs, and applies bounded restart recovery.
 4. [`main/windows.js`](../main/windows.js) creates secured `BrowserWindow` instances and loads either the Vite route or the backend-served clean route.
 5. [`src/main.jsx`](../src/main.jsx) initializes the persisted Zustand store, chunk recovery, global styles, and the React root. [`src/App.jsx`](../src/App.jsx) selects the router and route tree.
 
-Headless OBS Dock mode follows the same backend startup but deliberately skips creating renderer windows. Its relaunch/protocol behavior is owned by [`main/obsDockStartup.js`](../main/obsDockStartup.js), [`main/tray.js`](../main/tray.js), and the app-control backend route.
+Headless OBS Dock mode follows the same backend startup but deliberately skips creating renderer windows. Its relaunch/protocol behavior is owned by [`main/obsDockStartup.js`](../main/obsDockStartup.js), [`main/tray.js`](../main/tray.js), and the app-control backend route. [`main/obsDockRuntime.js`](../main/obsDockRuntime.js) holds the parts that need no Electron APIs: where the launcher page is published for OBS, the session handed to the next launch on a mode switch, and the tray helper's output protocol.
 
 ### Renderer routes
 
@@ -112,6 +114,7 @@ The source of truth is [`src/App.jsx`](../src/App.jsx). Custom output routes are
 | `/output3` ... `/output6` | `pages/OutputPage.jsx` | Custom socket-driven lyric outputs |
 | `/stage` | `pages/Stage.jsx` | Stage display: current/next/previous lyrics, timer, messages, upcoming song |
 | `/time` | `pages/TimeDisplay.jsx` | Dedicated timer/clock projection |
+| `/preview` | `pages/Preview.jsx` | Projected preview grid; one `output-discovery` socket with purpose `preview` receives read-only display state for every feed, which it draws with the output, stage, and time frames |
 | `/timer-control` | `components/TimerControlModule.jsx` | Dedicated authoritative timer controller |
 | `/obs-setup` | `pages/ObsSetup.jsx` | OBS WebSocket/source creation UI |
 | `/lyric-video-live-output` | `pages/LyricVideoLiveOutput.jsx` | Live visual output from the video studio state |
@@ -132,8 +135,10 @@ Passive display routes skip the global modal/toast providers. Output, stage, tim
 | [`main/windowSecurity.js`](../main/windowSecurity.js) | Route-to-preload-role policy |
 | [`main/singleInstance.js`](../main/singleInstance.js) | Single-instance lock and second-launch dispatch |
 | [`main/fileHandler.js`](../main/fileHandler.js) | OS file association and pending-open handling |
+| [`main/scheduleImport.js`](../main/scheduleImport.js) | Schedule links (`lyricdisplay://import-schedule`) and the schedule source (address, stored token, fetch) |
 | [`main/lyricFiles.js`](../main/lyricFiles.js) | Canonical path validation, extraction, recent-file updates, and write grants for local lyric files |
-| [`main/fileNavigator.js`](../main/fileNavigator.js) | Persistent indexed roots, filesystem watching, search records, previews, and safe browse/open resolution |
+| [`main/fileNavigator.js`](../main/fileNavigator.js) | Indexed roots and the song library, startup loading, filesystem watching, update broadcasts, previews, and safe browse/open resolution |
+| [`main/fileNavigatorIndex.js`](../main/fileNavigatorIndex.js) | Song index engine without Electron: saved SQLite copy, in-memory search and folder listings, and reconciling folders by saving only the songs that changed |
 | [`main/menuBridge.js`](../main/menuBridge.js) | Native menu construction and renderer menu events |
 | [`main/modalBridge.js`](../main/modalBridge.js) | Promise-based requests from main process to renderer modals |
 | [`main/tray.js`](../main/tray.js) | Desktop/headless system tray |
@@ -267,13 +272,13 @@ Supporting realtime modules:
 | --- | --- |
 | `state.js` | In-memory authoritative lyrics, selection, outputs, stage, timer, setlist, clients, drafts, registry, and safety state |
 | `broadcast.js` | Permission/client-aware broadcast helpers |
-| `sessionPersistence.js` | Debounced schema-versioned state snapshot and restore |
+| `sessionPersistence.js` | Debounced schema-versioned state snapshot and restore; a running stage timer is kept across a backend restart within the same app session and reset on a new launch |
 | `setlistValidation.js` | Size, shape, and count validation for socket setlist payloads |
 | `timerScheduler.js` | Server-side timer boundary scheduling |
 | `liveSafety.js` | Safety policy enforcement for mutating live actions |
 | `actionLog.js` | Bounded audit history |
 | `stateDiagnostics.js` | Health/diagnostic summaries without exposing sensitive state |
-| `utils.js` | Plain-object, size, permission, and normalization helpers |
+| `utils.js` | Plain-object, size, permission, and normalization helpers, plus `guardSocketHandlers`, which contains handler exceptions so one bad payload cannot terminate the backend |
 
 The backend accepts authenticated client types defined in `server/config/clientTypes.js`: desktop, web, OBS Dock, output clients, stage, and mobile. Permissions are assigned in `server/auth/permissions.js`; all mutating handlers must enforce the relevant permission and live-safety rule before changing state.
 
@@ -305,10 +310,13 @@ src/
 
 ### Components
 
-- [`components/LyricDisplayApp.jsx`](../src/components/LyricDisplayApp.jsx) is the control-panel feature coordinator. Its extracted view pieces are in `components/LyricDisplayApp/`; orchestration behavior belongs in `hooks/LyricDisplayApp/`.
+- [`components/LyricDisplayApp.jsx`](../src/components/LyricDisplayApp.jsx) is the control-panel feature coordinator. Its extracted view pieces are in `components/LyricDisplayApp/` (including `LiveStatusBar.jsx`, the live/next/clock readout under the lyric list); orchestration behavior belongs in `hooks/LyricDisplayApp/`.
+- [`components/ObsDockLayout.jsx`](../src/components/ObsDockLayout.jsx) and `components/ObsDock/` are the OBS dock controller. It shares its lyric list, shortcuts, and output settings rows (`OutputSettingsPanel compact`) with the desktop; how it finds LyricDisplay and signs in lives in [`utils/lyricDisplayDock.js`](../src/utils/lyricDisplayDock.js).
 - [`components/LyricsList.jsx`](../src/components/LyricsList.jsx), `components/LyricsList/`, and `hooks/LyricsList/` own virtualized lyric rows, selection, grouping, history, context menus, and section navigation.
-- [`components/NewSongCanvas.jsx`](../src/components/NewSongCanvas.jsx), `components/NewSongCanvas/`, and `hooks/NewSongCanvas/` own authoring, clipboard/history, search, measurements, timestamps, drafts, and saving.
-- [`components/OutputSettingsPanel.jsx`](../src/components/OutputSettingsPanel.jsx), its directory, and `hooks/OutputSettingsPanel/` own output styling controls. Shared output rendering belongs in [`components/output/LyricVisualFrame.jsx`](../src/components/output/LyricVisualFrame.jsx).
+- `/new-song` hosts two editors, chosen by [`components/routes/SongEditorRoute.jsx`](../src/components/routes/SongEditorRoute.jsx): new songs follow the remembered preference, `.ldsong` songs open structured, and other files, mobile drafts, and the lyric-video flow open classic.
+- [`components/SongEditor.jsx`](../src/components/SongEditor.jsx) and `components/SongEditor/` are the structured editor; its document operations, paste layout, fit checks, and editor choice live in [`utils/songDocumentEditing.js`](../src/utils/songDocumentEditing.js).
+- [`components/NewSongCanvas.jsx`](../src/components/NewSongCanvas.jsx), `components/NewSongCanvas/`, and `hooks/NewSongCanvas/` own the classic text canvas: authoring, clipboard/history, search, measurements, timestamps, drafts, and saving. `hooks/NewSongCanvas/useFileSave.js` saves for both editors (`documentFormat: 'ldsong'` for structured songs).
+- [`components/OutputSettingsPanel.jsx`](../src/components/OutputSettingsPanel.jsx), its directory, and `hooks/OutputSettingsPanel/` own output styling controls. Shared output rendering belongs in [`components/output/LyricVisualFrame.jsx`](../src/components/output/LyricVisualFrame.jsx). `OutputFrame` in [`pages/OutputPage.jsx`](../src/pages/OutputPage.jsx) is the store-driven lyric output; output windows wrap it with their socket, while Preview Outputs renders it directly in a box scaled from the chosen resolution (the song editor and Lyric Video Studio do the same with `LyricVisualFrame`), so renderer layout must size against its frame rather than the window (no `vw`/`vh`). `StageOutputFrame` (`pages/Stage.jsx`) and `TimeOutputFrame` (`pages/TimeDisplay.jsx`) follow the same split: their window pages pass no viewport and keep real `vw`/`vh`, while previews pass the drawn resolution and `toViewportLength` in `utils/outputLabels.js` resolves the same layout in pixels.
 - `components/LyricVideoStudio/` plus the lyric-video pages/utilities own preview, transport, timeline, styling, and export UX.
 - `components/UserPreferencesModal/` and its hooks own preference editing; its indexed-folder page manages navigator sources through the file-navigator IPC, while ordinary preference persistence crosses preload IPC into `main/userPreferences.js`.
 - `components/routes/` decides which routes get the control socket provider and desktop shell.
@@ -340,7 +348,7 @@ This store is both UI state and a local persistence cache. The backend remains a
 - `src/utils/asyncLyricsParser.js` chooses Electron IPC, browser worker, or synchronous parsing based on runtime and format.
 - `src/utils/parseLyrics.js`, `lyricsFormat.js`, `lyricLineNavigation.js`, and timestamp helpers adapt parsed lyric data for UI behavior.
 - `src/utils/network.js`, `clientType.js`, `secureTokenStore.js`, and `connectionManager.js` own renderer network/auth connection details.
-- `src/utils/maxLinesCalculator.js`, `paint.js`, `outputLabels.js`, and `outputTemplates.js` support output presentation/settings.
+- `src/utils/maxLinesCalculator.js`, `paint.js`, `outputLabels.js`, and `outputTemplates.js` support output presentation/settings. `maxLinesCalculator.js` holds the DOM-free max-lines rules; `src/hooks/useMaxLinesFit.js` measures them against a hidden probe beside the lyric in `LyricVisualFrame.jsx`.
 - `src/utils/timerUtils.js` supports renderer display/control calculations; authoritative validation/revision logic belongs in `shared/timerAuthority.js` and server realtime modules.
 - `src/utils/logger.js` is the renderer logging facade. Keep sensitive values out of all log calls.
 
@@ -350,16 +358,20 @@ This store is both UI state and a local persistence cache. The backend remains a
 
 | File or directory | Responsibility |
 | --- | --- |
-| `lyricsParsing/` | Text/LRC parsing, cleanup, grouping, translation, structure tags, sections, line splitting, runtime config |
+| `lyricsParsing/` | Text/LRC parsing, cleanup, grouping, translation, structure tags, sections and section hotkeys, reusable section markers, line splitting, runtime config |
+| `lyricsParsing/ldsong.js` | LyricDisplay Song (`.ldsong`) reader, canonical writer, strict runtime conversion, document-from-parse conversion, and import helpers; specified in [`LDSONG_FORMAT.md`](LDSONG_FORMAT.md) |
+| `lyricsParsing/songMetadata.js` | `# Key: value` header and LRC tag metadata, loader metadata merging, display-safe song credits, CCLI number normalization, credit footer text |
 | `documentTextExtraction.js` | Markdown/RTF/DOCX extraction and unified import parsing |
-| `lyricImportRegistry.js` | Supported extensions, parser types, labels, accept strings, dialog filters |
+| `lyricImportRegistry.js` | Supported extensions, parser types, labels, accept strings, dialog filters, and decoding song files saved as UTF-8, UTF-16, or Windows-1252 |
 | `lyricImportLimits.js` | Import and extracted-document size limits |
-| `fileNavigatorSearch.js` | Normalization, query filters, typo-tolerant relevance scoring, LRC previews, and match snippets |
+| `fileNavigatorSearch.js` | Normalization, query filters, tiered relevance scoring (titles, lyric lines, looser matches, misspellings), previews, match snippets, and highlighting |
 | `outputRegistry.js` | Default output IDs, custom-output count, routable IDs |
 | `setlistLimits.js` | Setlist count, payload, item, and string limits |
+| `setlistNavigation.js` | Locating the loaded setlist entry by item ID (name fallback) and non-wrapping next/previous resolution |
+| `stageMessages.js` | Stage message count/length limits and normalization used by the server, stage display, and stage settings |
 | `timerAuthority.js` | Revisioned timer validation, clock localization, boundary advancement |
 | `sessionReconciliation.js` | Desktop persisted-state vs backend-session bootstrap policy |
-| `commandSafetyPolicy.js` | Focus/live-safety policy for operator commands |
+| `commandSafetyPolicy.js` | Focus/live-safety policy for operator commands, including the Ctrl/Cmd+C copy-versus-clear rule |
 | `apiContractRegistry.js` | Audited REST/realtime names and permissions |
 | `productionReadiness.js` | Output, projection, and NDI pre-service health evaluation |
 | `data/knownArtists.json` | Artist detection data |
@@ -442,12 +454,13 @@ renderer client type + device/session ID
   -> role-filtered currentState snapshot
 ```
 
-Desktop credentials cross from backend child to Electron over process IPC and are never sent to arbitrary browser clients. Web/mobile controllers use the join-code flow; OBS Dock has pairing/local-headless flows. Output/stage clients receive read-oriented permissions.
+Desktop credentials cross from backend child to Electron over process IPC and are never sent to arbitrary browser clients. Web/mobile controllers use the join-code flow; OBS Dock signs in locally while Dock Mode is running, which makes it the primary controller, and otherwise uses a join code. Output/stage clients receive read-oriented permissions.
 
 ## Where to Make a Change
 
 | Feature | Start here | Usually inspect/update too |
 | --- | --- | --- |
+| Change the song format or editor | `shared/lyricsParsing/ldsong.js`, `src/utils/songDocumentEditing.js` | `docs/LDSONG_FORMAT.md`, `tests/ldsong-format.test.js`, structured editor components, importers in `main/easyWorship.js` and `main/presentation.js` |
 | Add an import format | `shared/lyricImportRegistry.js`, `shared/documentTextExtraction.js` | import limits, `main/ipc/files.js`, async parser, file associations in `package.json`, tests |
 | Change lyric parsing/grouping | `shared/lyricsParsing/` | worker/async parser, user parsing preferences, parsing/import tests |
 | Change lyric selection/cueing | `LyricsList` hooks/components | control emitters, `lyricsHandlers.js`, output/stage readers, command safety |
@@ -455,6 +468,7 @@ Desktop credentials cross from backend child to Electron over process IPC and ar
 | Change output count/IDs | `shared/outputRegistry.js` | routes, output store, server state/handlers, display IPC, NDI registration, contracts/tests |
 | Change stage display | `pages/Stage.jsx`, `StageSettingsPanel.jsx` | stage slice, stage handlers, timer/messages, templates |
 | Change timer behavior | `TimerControlModule.jsx`, `shared/timerAuthority.js` | timer slice/utils, stage handlers/scheduler, Stage/TimeDisplay, timer tests |
+| Change the schedule format or imports | `shared/scheduleUtils.js` | `docs/LDSCH_FORMAT.md`, `tests/schedule-utils.test.js`, `ScheduleCreatorWizard.jsx`, `main/scheduleImport.js`, `src/hooks/useScheduleImports.js` |
 | Change setlists | `SetlistModal.jsx`, setlist hooks | shared limits, server handler/validation, main `.ldset` storage/export, tests |
 | Add an online lyrics provider | `main/lyricsProviders/providers/` | provider index/reliability/search, IPC lyrics handler, search modal, provider tests/logos |
 | Change background/user media | output settings/media modal | server routes/media services, URL resolver/rendering, auth permissions, media tests |
@@ -491,7 +505,7 @@ The project uses Node's built-in test runner. Test filenames generally mirror th
 | NDI/external control | NDI installer/client/settings/CLI, external-control, OSC security tests |
 | Renderer/package integration | `npm run build`; package workflows under `.github/workflows/` |
 
-[`scripts/check-static.js`](../scripts/check-static.js) checks syntax/import hygiene and invokes API contract validation. Other scripts write build metadata, update versions/docs, verify update blockmaps, register the development protocol, and drive releases. Tag-based multi-platform release behavior is defined in [`.github/workflows/build-release.yml`](../.github/workflows/build-release.yml); manual packaging verification is in `test-platform-builds.yml`.
+[`scripts/check-static.js`](../scripts/check-static.js) checks syntax/import hygiene and invokes API contract validation. Other scripts write build metadata, update versions/docs, verify update blockmaps, register the development protocol, and drive releases. Every push to `master` and every pull request runs static checks, unit tests, a renderer build, and the renderer-storage smoke test in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Tag-based multi-platform release behavior is defined in [`.github/workflows/build-release.yml`](../.github/workflows/build-release.yml); manual packaging verification is in `test-platform-builds.yml`.
 
 Documentation-only changes do not require starting a dev server. For behavior changes, use the narrowest relevant checks first, then the root static/unit suite and production renderer build before handoff.
 

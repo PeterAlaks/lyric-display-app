@@ -103,7 +103,11 @@ export const createSessionSnapshot = ({ appSessionId = sessionAppId } = {}) => (
   currentStageSettings: state.currentStageSettings || {},
   currentIsOutputOn: Boolean(state.currentIsOutputOn),
   currentStageEnabled: state.currentStageEnabled !== false,
-  currentStageTimerState: sanitizePersistedStageTimerState(state.currentStageTimerState || null),
+  // A running timer is wall-clock anchored, so it can resume after a backend restart in
+  // the same app session; a snapshot without a session can only be restored as idle.
+  currentStageTimerState: appSessionId
+    ? state.currentStageTimerState || null
+    : sanitizePersistedStageTimerState(state.currentStageTimerState || null),
   currentStageMessages: Array.isArray(state.currentStageMessages) ? state.currentStageMessages : [],
   setlistFiles: appSessionId && Array.isArray(state.setlistFiles) ? state.setlistFiles : [],
   registeredOutputs: Array.from(state.registeredOutputs || []),
@@ -173,24 +177,33 @@ export const applySessionSnapshot = (snapshot, { appSessionId = sessionAppId } =
     : {};
   state.currentIsOutputOn = typeof snapshot.currentIsOutputOn === 'boolean' ? snapshot.currentIsOutputOn : false;
   state.currentStageEnabled = typeof snapshot.currentStageEnabled === 'boolean' ? snapshot.currentStageEnabled : true;
+  const isSameAppSession = Boolean(snapshot.appSessionId && appSessionId && snapshot.appSessionId === appSessionId);
   state.currentStageTimerState = snapshot.currentStageTimerState && typeof snapshot.currentStageTimerState === 'object'
-    ? sanitizePersistedStageTimerState(snapshot.currentStageTimerState)
+    ? (isSameAppSession ? snapshot.currentStageTimerState : sanitizePersistedStageTimerState(snapshot.currentStageTimerState))
     : state.currentStageTimerState;
   state.currentStageMessages = Array.isArray(snapshot.currentStageMessages) ? snapshot.currentStageMessages : [];
-  const persistedSetlist = snapshot.appSessionId
-    && appSessionId
-    && snapshot.appSessionId === appSessionId
+  const persistedSetlist = isSameAppSession
     ? validatePersistedSetlistFiles(snapshot.setlistFiles)
     : { valid: true, files: [] };
   state.setlistFiles = persistedSetlist.valid ? persistedSetlist.files : [];
   if (Array.isArray(snapshot.registeredOutputs)) {
     registerOutputs(snapshot.registeredOutputs);
     for (const [outputId, settings] of objectToMap(snapshot.outputSettings)) {
-      state.outputSettings.set(outputId, settings || {});
+      if (state.registeredOutputs.has(outputId)) {
+        state.outputSettings.set(outputId, settings || {});
+      }
     }
     for (const [outputId, enabled] of objectToMap(snapshot.outputEnabled)) {
-      state.outputEnabled.set(outputId, enabled !== false);
+      if (state.registeredOutputs.has(outputId)) {
+        state.outputEnabled.set(outputId, enabled !== false);
+      }
     }
+  }
+  for (const outputId of Array.from(state.outputSettings.keys())) {
+    if (!state.registeredOutputs.has(outputId)) state.outputSettings.delete(outputId);
+  }
+  for (const outputId of Array.from(state.outputEnabled.keys())) {
+    if (!state.registeredOutputs.has(outputId)) state.outputEnabled.delete(outputId);
   }
   if (snapshot.liveSafety && typeof snapshot.liveSafety === 'object') {
     state.liveSafety = {
@@ -275,4 +288,16 @@ export function schedulePersistSessionState() {
     writeSnapshot();
   }, SAVE_DEBOUNCE_MS);
   saveTimer.unref?.();
+}
+
+/** Write any change still waiting on the save debounce, for use just before the backend exits. */
+export async function flushPersistedSessionState() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (saveInFlight) await saveInFlight.catch(() => {});
+    await writeSnapshot();
+  } else if (saveInFlight) {
+    await saveInFlight.catch(() => {});
+  }
 }

@@ -6,7 +6,7 @@
 
 Real-time lyric control and multi-output display for live events, worship services, streaming, and production environments.
 
-**Version:** 6.8.1 · **License:** GPL-3.0-or-later
+**Version:** 7.0.8 · **License:** GPL-3.0-or-later
 
 [Download LyricDisplay](https://github.com/PeterAlaks/lyric-display-app/releases/latest) · [Installation guide](INSTALLATION.md) · [Contributing](CONTRIBUTING.md) · [Architecture map](docs/PROJECT_STRUCTURE.md)
 
@@ -18,11 +18,15 @@ Key capabilities include:
 
 - Two default lyric outputs, up to four custom outputs, a stage display, and a timer display.
 - Independent typography, positioning, transitions, backgrounds, media, and full-screen styling per output.
+- A structured song editor that saves LyricDisplay Songs (`.ldsong`), whose sections and slides display identically on every computer, alongside the classic text canvas.
 - Text, LRC, Markdown, RTF, and DOCX imports, plus `.ldset` setlists and `.ldsch` event schedules.
-- A keyboard-first local file navigator with indexed filename/path search, TXT/LRC lyric search and previews, recent files, and watched source folders.
+- A keyboard-first local file navigator with instant filename/path search, forgiving lyric search and previews for LDSONG/TXT/LRC songs, recent files, and watched source folders.
 - A compact indexed-folder save picker with keyboard navigation, safe overwrite confirmation, and an optional native Save As escape hatch.
-- Bounded indexing safeguards: up to 10 focused source folders, 512 MB of supported files per folder, and capped searchable TXT/LRC content memory.
+- Bounded indexing safeguards: up to 20 focused source folders, 512 MB of supported files per folder, and capped searchable TXT/LRC content memory.
 - Built-in song editing, translation grouping, timestamps, search, autoplay, and lyric video export.
+- Presentation-clicker and keyboard-first live control, Shift + letter section jumps, a broadcast-style live tally, and a live/next status bar.
+- Reusable song parts (write a chorus, bridge, tag, or verse once and repeat it with a bare marker), and setlists that can repeat a song.
+- Per-output song credits with title, writers, copyright, CCLI song number, and your CCLI licence number.
 - Online lyric providers and EasyWorship/presentation import workflows.
 - OBS Browser Source creation, a compact OBS Dock mode, and generic browser URLs for other production software.
 - A schedule-driven timer with intelligent agenda import, manual items, transitions, and ideal-end tracking.
@@ -54,6 +58,8 @@ http://localhost:4000/output1
 
 LyricDisplay must remain running while browser sources or remote controllers are in use. See the [integration guide](INSTALLATION.md#browser-output-urls) for all output routes.
 
+Packaged builds use port `4000` by default. The production port can be changed under **Preferences > Advanced**; restart the app before using the updated URLs.
+
 ## Development
 
 ### Prerequisites
@@ -72,7 +78,7 @@ npm --prefix server install
 npm run electron-dev
 ```
 
-The full development command starts Vite and Electron; Electron starts and monitors the backend. The backend uses port `4000`, and Vite uses port `5173`.
+The full development command starts Vite and Electron; Electron starts and monitors the backend. Development keeps the backend on port `4000`, and Vite uses port `5173`. The packaged app's configurable production-port preference does not alter the development topology.
 
 ### Common Commands
 
@@ -98,6 +104,8 @@ NDI development uses the separate [lyricdisplay-ndi](https://github.com/PeterAla
 | [Repository and architecture map](docs/PROJECT_STRUCTURE.md) | Process boundaries, file ownership, runtime flows, and feature-to-file lookup |
 | [HTTP API](docs/openapi.yaml) | REST routes and schemas |
 | [Realtime API](docs/asyncapi.yaml) | Socket.IO events and payloads |
+| [LyricDisplay Song format](docs/LDSONG_FORMAT.md) | The `.ldsong` structured song file specification |
+| [LyricDisplay Schedule format](docs/LDSCH_FORMAT.md) | The `.ldsch` timer schedule specification, schedule links and schedule sources |
 | [Cross-platform builds](docs/crossplatformbuilds.md) | Platform packaging notes |
 | [Release recovery](docs/RELEASE_RECOVERY.md) | Update rehearsal, schema compatibility, and rollback |
 
@@ -114,6 +122,8 @@ LyricDisplay is free software licensed under the [GNU General Public License, ve
 Developed by Peter Alakembi with contributions from David Okaliwe and the LyricDisplay community.
 
 Lyric provider content and metadata remain the property of their respective rights holders. NDI is a trademark of Vizrt NDI AB; LyricDisplay is not affiliated with or endorsed by Vizrt NDI AB. See [TRADEMARK](TRADEMARK) for project trademark terms.
+
+Third-party software and media credits are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Support
 

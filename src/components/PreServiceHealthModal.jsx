@@ -62,7 +62,7 @@ const getDashboardState = ({ failCount, warnCount, checks, loading }) => {
     return {
       status: 'warn',
       label: 'Checking readiness',
-      detail: 'Running service-critical checks before reporting status.',
+      detail: 'Running event-critical checks before reporting status.',
     };
   }
   if (failCount > 0) {
@@ -75,14 +75,14 @@ const getDashboardState = ({ failCount, warnCount, checks, loading }) => {
   if (warnCount > 0) {
     return {
       status: 'warn',
-      label: 'Review before service',
+      label: 'Review before going live',
       detail: `${warnCount} advisory check${warnCount === 1 ? '' : 's'} should be reviewed before production.`,
     };
   }
   return {
     status: 'pass',
     label: 'Production ready',
-    detail: 'Service-critical systems are reporting healthy status.',
+    detail: 'Event-critical systems are reporting healthy status.',
   };
 };
 
@@ -282,7 +282,7 @@ export default function PreServiceHealthModal({ darkMode }) {
 
   return (
     <div className="flex min-h-0 flex-col overflow-hidden" style={{ maxHeight: 'calc(100vh - 190px)' }}>
-      <div className={`flex items-center justify-between gap-4 border-b px-5 py-4 ${darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#f8fafc]'}`}>
+      <div className={`flex items-center justify-between gap-4 border-b px-5 py-4 ${darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#fafafa]'}`}>
         <div className="min-w-0">
           <p className={`text-sm font-semibold ${darkMode ? 'text-gray-100' : 'text-gray-900'}`}>
             Production readiness dashboard
@@ -321,7 +321,7 @@ export default function PreServiceHealthModal({ darkMode }) {
                   <p className="mt-0.5 text-xs leading-relaxed opacity-85">{dashboardState.detail}</p>
                 </div>
               </div>
-              <div className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${darkMode ? 'border-white/10 bg-black/20' : 'border-black/5 bg-white/70'}`}>
+              <div className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${darkMode ? 'border-white/10 bg-black/20' : 'border-black/5 bg-white/70'}`}>
                 {passCount}/{checks.length || 0} checks passed
               </div>
             </div>

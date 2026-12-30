@@ -1,8 +1,5 @@
 import React from 'react';
-
-const getIntroDurationMs = (intro = {}) => (
-  intro?.enabled ? Math.max(0, Number(intro.durationMs) || 0) : 0
-);
+import { getIntroDurationMs, getIntroOpacity } from '../../utils/lyricVideoTimeline';
 
 export const isIntroActive = (intro, currentTimeMs) => (
   Boolean(intro?.enabled) && Math.max(0, Number(currentTimeMs) || 0) < getIntroDurationMs(intro)
@@ -14,14 +11,10 @@ export default function IntroOverlay({
   currentTimeMs,
   canvasHeight = 1080,
 }) {
-  const durationMs = getIntroDurationMs(intro);
-  const safeTimeMs = Math.max(0, Number(currentTimeMs) || 0);
-  if (!intro?.enabled || safeTimeMs >= durationMs) return null;
+  if (!isIntroActive(intro, currentTimeMs)) return null;
 
   const safeCanvasHeight = Math.max(180, Number(canvasHeight) || 1080);
-  const fadeMs = Math.max(250, Math.min(900, durationMs / 3));
-  const remainingMs = Math.max(0, durationMs - safeTimeMs);
-  const opacity = Math.max(0, Math.min(1, safeTimeMs / fadeMs, remainingMs / fadeMs));
+  const opacity = getIntroOpacity(intro, currentTimeMs);
   const titleFontSize = Math.round(Math.min(104, Math.max(42, safeCanvasHeight * 0.078)));
   const subtitleFontSize = Math.round(Math.min(54, Math.max(24, safeCanvasHeight * 0.04)));
   const detailsFontSize = Math.round(Math.min(32, Math.max(18, safeCanvasHeight * 0.024)));

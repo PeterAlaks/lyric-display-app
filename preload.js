@@ -1,6 +1,114 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const getBrowserStorage = () => {
+  try {
+    return window.localStorage || null;
+  } catch {
+    return null;
+  }
+};
+
+const readBrowserStorageEntries = () => {
+  const storage = getBrowserStorage();
+  if (!storage) return [];
+
+  const entries = [];
+  try {
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (typeof key !== 'string' || !key) continue;
+      const value = storage.getItem(key);
+      if (typeof value === 'string') entries.push([key, value]);
+    }
+  } catch {
+    return [];
+  }
+  return entries;
+};
+
+const currentRendererPort = Number(window.location.port || process.env.PORT);
+const nativeStorageEntries = new Map();
+let nativeStorageAvailable = false;
+let browserStorageMirrorReady = false;
+
+try {
+  const result = ipcRenderer.sendSync('renderer-storage:initialize', {
+    currentPort: currentRendererPort,
+    legacyEntries: readBrowserStorageEntries(),
+  });
+  if (result?.success && Array.isArray(result.entries)) {
+    for (const [key, value] of result.entries) {
+      if (typeof key === 'string' && typeof value === 'string') {
+        nativeStorageEntries.set(key, value);
+      }
+    }
+    nativeStorageAvailable = true;
+
+    const storage = getBrowserStorage();
+    if (storage) {
+      if (result.source === 'native') storage.clear();
+      for (const [key, value] of nativeStorageEntries) storage.setItem(key, value);
+      browserStorageMirrorReady = true;
+    }
+  }
+} catch (error) {
+  console.error('[RendererStorage] Native persistence initialization failed:', error);
+}
+
+const sendStorageMutation = (mutation) => {
+  if (!nativeStorageAvailable) return;
+  ipcRenderer.send('renderer-storage:mutate', {
+    currentPort: currentRendererPort,
+    ...mutation,
+  });
+};
+
+const persistentStorage = {
+  getItem: (rawKey) => {
+    const key = String(rawKey);
+    const storage = getBrowserStorage();
+    if (!nativeStorageAvailable) return storage?.getItem(key) ?? null;
+
+    if (browserStorageMirrorReady && storage) {
+      const browserValue = storage.getItem(key);
+      const nativeValue = nativeStorageEntries.get(key) ?? null;
+      if (browserValue !== nativeValue) {
+        if (browserValue === null) {
+          nativeStorageEntries.delete(key);
+          sendStorageMutation({ type: 'remove', key });
+        } else {
+          nativeStorageEntries.set(key, browserValue);
+          sendStorageMutation({ type: 'set', key, value: browserValue });
+        }
+      }
+      return browserValue;
+    }
+
+    return nativeStorageEntries.get(key) ?? null;
+  },
+  setItem: (rawKey, rawValue) => {
+    const key = String(rawKey);
+    const value = String(rawValue);
+    try { getBrowserStorage()?.setItem(key, value); } catch { }
+    if (!nativeStorageAvailable) return;
+    nativeStorageEntries.set(key, value);
+    sendStorageMutation({ type: 'set', key, value });
+  },
+  removeItem: (rawKey) => {
+    const key = String(rawKey);
+    try { getBrowserStorage()?.removeItem(key); } catch { }
+    if (!nativeStorageAvailable) return;
+    nativeStorageEntries.delete(key);
+    sendStorageMutation({ type: 'remove', key });
+  },
+};
+
 contextBridge.exposeInMainWorld('electronAPI', {
+  persistentStorage: {
+    getItem: (key) => persistentStorage.getItem(key),
+    setItem: (key, value) => persistentStorage.setItem(key, value),
+    removeItem: (key) => persistentStorage.removeItem(key),
+  },
   tokenStore: {
     get: (payload) => ipcRenderer.invoke('token-store:get', payload),
     set: (payload) => ipcRenderer.invoke('token-store:set', payload),
@@ -14,12 +122,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   loadLyricsFile: () => ipcRenderer.invoke('load-lyrics-file'),
   parseLyricsFile: (payload) => ipcRenderer.invoke('parse-lyrics-file', payload),
   fileNavigator: {
-    getState: () => ipcRenderer.invoke('file-navigator:get-state'),
+    getState: (options) => ipcRenderer.invoke('file-navigator:get-state', options),
     getSaveDestinations: (preferredDirectory) => ipcRenderer.invoke('file-navigator:save-destinations', preferredDirectory),
     addRoot: () => ipcRenderer.invoke('file-navigator:add-root'),
     createLyricsFolder: () => ipcRenderer.invoke('file-navigator:create-lyrics-folder'),
     removeRoot: (rootPath) => ipcRenderer.invoke('file-navigator:remove-root', rootPath),
     reindex: () => ipcRenderer.invoke('file-navigator:reindex'),
+    convertTextSongs: () => ipcRenderer.invoke('file-navigator:convert-text-songs'),
     search: (payload) => ipcRenderer.invoke('file-navigator:search', payload),
     browse: (directoryPath) => ipcRenderer.invoke('file-navigator:browse', directoryPath),
     prepareSave: (payload) => ipcRenderer.invoke('file-navigator:prepare-save', payload),
@@ -64,6 +173,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getRuntimeInfo: () => ipcRenderer.invoke('app:get-runtime-info'),
   getLogPaths: () => ipcRenderer.invoke('app:get-log-paths'),
   clearSystemLogs: () => ipcRenderer.invoke('app:logs:clear'),
+  resetAppData: () => ipcRenderer.invoke('app:data:reset-and-relaunch'),
   signalStartupReady: (payload) => ipcRenderer.send('app:renderer-ready', payload),
   obsDockStartup: {
     get: () => ipcRenderer.invoke('app:obs-dock-startup:get'),
@@ -256,6 +366,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },
+  notifyModalBridgeReady: () => ipcRenderer.invoke('modal-bridge:ready'),
   resolveModalRequest: (id, result) => ipcRenderer.invoke('modal-bridge:resolve', { id, result }),
   rejectModalRequest: (id, error) => ipcRenderer.invoke('modal-bridge:reject', { id, error: error?.message || error || 'cancelled' }),
   lyrics: {
@@ -290,6 +401,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   display: {
     getProjectionState: () => ipcRenderer.invoke('display:get-projection-state'),
+    onProjectionStateChanged: (callback) => {
+      const channel = 'display:projection-state-changed';
+      const handler = (_event, payload) => callback?.(payload);
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
     projectOutput: (payload) => ipcRenderer.invoke('display:project-output', payload),
     stopProjection: (payload) => ipcRenderer.invoke('display:stop-projection', payload),
     openOutputWindow: (outputKey) => ipcRenderer.invoke('display:open-output-window', { outputKey }),
@@ -298,6 +415,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getAll: () => ipcRenderer.invoke('display:get-all'),
     getPrimary: () => ipcRenderer.invoke('display:get-primary'),
     getById: (displayId) => ipcRenderer.invoke('display:get-by-id', { displayId }),
+  },
+  scheduleImport: {
+    take: () => ipcRenderer.invoke('schedule-import:take'),
+    onPending: (callback) => {
+      const channel = 'schedule-import:pending';
+      const handler = () => callback?.();
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
+    getSource: () => ipcRenderer.invoke('schedule-source:get'),
+    setSource: (payload) => ipcRenderer.invoke('schedule-source:set', payload),
+    clearSource: () => ipcRenderer.invoke('schedule-source:clear'),
+    checkSource: (payload) => ipcRenderer.invoke('schedule-source:check', payload),
   },
   setlist: {
     save: (setlistData, defaultName) => ipcRenderer.invoke('setlist:save', { setlistData, defaultName }),
@@ -442,10 +572,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 contextBridge.exposeInMainWorld('electronStore', {
   getDarkMode: () => {
     try {
-      const store = JSON.parse(localStorage.getItem('lyrics-store'));
-      return store?.state?.darkMode || false;
+      const store = JSON.parse(persistentStorage.getItem('lyrics-store'));
+      const darkMode = store?.state?.darkMode;
+      return typeof darkMode === 'boolean' ? darkMode : true;
     } catch {
-      return false;
+      return true;
     }
   }
 });

@@ -395,7 +395,7 @@ const useMenuHandlers = (closeMenu) => {
     closeMenu();
     showModal({
       title: 'Production Readiness Check',
-      headerDescription: 'Review service-critical connection, output, NDI, display, media, and safety status',
+      headerDescription: 'Review event-critical connection, output, NDI, display, media, and safety status',
       component: 'PreServiceHealth',
       variant: 'info',
       size: 'lg',
@@ -463,7 +463,7 @@ const useMenuHandlers = (closeMenu) => {
           onSelect: () => {
             showModal({
               title: 'Production Readiness Check',
-              headerDescription: 'Review service-critical connection, output, NDI, display, media, and safety status',
+              headerDescription: 'Review event-critical connection, output, NDI, display, media, and safety status',
               component: 'PreServiceHealth',
               variant: 'info',
               size: 'lg',
@@ -530,11 +530,12 @@ const useMenuHandlers = (closeMenu) => {
       component: 'AboutApp',
       variant: 'info',
       size: 'md',
+      customLayout: true,
+      scrollBehavior: 'none',
+      hideHeader: true,
+      hideFooter: true,
       version: appVersion,
-      actions: [
-        { label: 'Close', value: { action: 'close' }, variant: 'outline' },
-        { label: 'Check for Updates', value: { action: 'checkUpdates' } }
-      ]
+      actions: [],
     });
 
     if (result?.action === 'checkUpdates') {
@@ -546,7 +547,6 @@ const useMenuHandlers = (closeMenu) => {
     closeMenu();
     showModal({
       title: 'Preferences',
-      headerDescription: 'Configure application settings and preferences',
       component: 'UserPreferences',
       variant: 'info',
       size: 'lg',

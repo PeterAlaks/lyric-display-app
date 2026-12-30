@@ -2,6 +2,7 @@ import React from 'react';
 import { Globe, ListMusic, MonitorUp, Moon, Settings, Sun, Timer, View } from 'lucide-react';
 import { Tooltip } from '@/components/ui/tooltip';
 import AuthStatusIndicator from '../AuthStatusIndicator';
+import useHasActiveProjection from '../../hooks/useHasActiveProjection';
 
 export default function ControlPanelHeaderActions({
   authStatus,
@@ -11,6 +12,7 @@ export default function ControlPanelHeaderActions({
   handleOpenOnlineLyricsSearch,
   handleOpenSetlist,
   handleOpenTimerControl,
+  handleOpenProjectOutput,
   iconButtonClass,
   maxSetlistFiles,
   refreshAuthToken,
@@ -19,6 +21,8 @@ export default function ControlPanelHeaderActions({
   showModal,
   themeMode,
 }) {
+  const hasActiveProjection = useHasActiveProjection();
+
   return (
     <div className="mb-6">
       <div className="grid grid-cols-8 gap-2 w-full">
@@ -67,26 +71,6 @@ export default function ControlPanelHeaderActions({
           </button>
         </Tooltip>
 
-        <Tooltip content="Application preferences and settings" side="bottom">
-          <button
-            className={iconButtonClass(false)}
-            onClick={() => {
-              showModal({
-                title: 'Preferences',
-                headerDescription: 'Configure application settings and preferences',
-                component: 'UserPreferences',
-                variant: 'info',
-                size: 'lg',
-                actions: [],
-                allowBackdropClose: false,
-                customLayout: true
-              });
-            }}
-          >
-            <Settings className="h-4 w-4" />
-          </button>
-        </Tooltip>
-
         <Tooltip content="Preview all output displays" side="bottom">
           <button
             aria-label="Preview Outputs"
@@ -97,9 +81,8 @@ export default function ControlPanelHeaderActions({
                 headerDescription: 'Preview output, stage, time, and custom displays regardless of live visibility.',
                 component: 'PreviewOutputs',
                 variant: 'info',
-                size: 'large',
+                size: 'xl',
                 dismissLabel: 'Close',
-                className: 'max-w-4xl'
               });
             }}
           >
@@ -107,25 +90,14 @@ export default function ControlPanelHeaderActions({
           </button>
         </Tooltip>
 
-        <Tooltip content="Project an output to this monitor or an external display" side="bottom">
+        <Tooltip content={hasActiveProjection ? 'Projection active - manage projected outputs' : 'Project an output to this monitor or an external display'} side="bottom">
           <button
             data-tour="project-output"
-            aria-label="Project to display"
+            aria-label={hasActiveProjection ? 'Project to display (projection active)' : 'Project to display'}
             className={iconButtonClass(false)}
-            onClick={() => {
-              showModal({
-                title: 'Project to Display',
-                headerDescription: 'Choose what to show and where it should appear.',
-                component: 'ProjectOutput',
-                variant: 'info',
-                size: 'lg',
-                className: 'max-w-4xl',
-                actions: [],
-                customLayout: true,
-              });
-            }}
+            onClick={handleOpenProjectOutput}
           >
-            <MonitorUp className="h-4 w-4" />
+            <MonitorUp className={`h-4 w-4 ${hasActiveProjection ? 'text-emerald-500' : ''}`} />
           </button>
         </Tooltip>
 
@@ -135,6 +107,25 @@ export default function ControlPanelHeaderActions({
             onClick={handleOpenTimerControl}
           >
             <Timer className="h-4 w-4" />
+          </button>
+        </Tooltip>
+
+        <Tooltip content="Application preferences and settings" side="bottom">
+          <button
+            className={iconButtonClass(false)}
+            onClick={() => {
+              showModal({
+                title: 'Preferences',
+                component: 'UserPreferences',
+                variant: 'info',
+                size: 'lg',
+                actions: [],
+                allowBackdropClose: false,
+                customLayout: true
+              });
+            }}
+          >
+            <Settings className="h-4 w-4" />
           </button>
         </Tooltip>
 

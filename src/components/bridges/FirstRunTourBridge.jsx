@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import useLyricsStore from '../../context/LyricsStore';
 import useIsPackagedApp from '../../hooks/useIsPackagedApp';
 import { useDarkModeState } from '../../hooks/useStoreSelectors';
 import useModal from '../../hooks/useModal';
 import { shouldShowTelemetryConsent, START_FIRST_RUN_TOUR_EVENT } from '../../utils/firstRunTour';
-import FirstRunTour from '../FirstRunTour';
+
+// The tour draws a real output, which only the people taking it need to load.
+const FirstRunTour = lazy(() => import('../FirstRunTour'));
 
 const FIRST_RUN_DELAY_MS = 900;
 
@@ -90,8 +91,6 @@ export default function FirstRunTourBridge() {
       component: 'TelemetryConsent',
       variant: 'info',
       size: 'sm',
-      className: 'max-w-lg',
-      icon: <Info className="h-6 w-6 text-blue-600 dark:text-blue-300" aria-hidden />,
       customLayout: true,
       dismissible: false,
       actions: [],
@@ -102,12 +101,14 @@ export default function FirstRunTourBridge() {
   return (
     <>
       {tourSession && (
-        <FirstRunTour
-          key={tourSession}
-          darkMode={darkMode}
-          onFinish={closeAndRemember}
-          onSkip={closeAndRemember}
-        />
+        <Suspense fallback={null}>
+          <FirstRunTour
+            key={tourSession}
+            darkMode={darkMode}
+            onFinish={closeAndRemember}
+            onSkip={closeAndRemember}
+          />
+        </Suspense>
       )}
     </>
   );

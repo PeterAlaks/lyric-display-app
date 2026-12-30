@@ -15,6 +15,8 @@ import {
   migratePreferences,
 } from './preferenceMigrations.js';
 import { toStorageWriteFailure } from '../shared/storageErrors.js';
+import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
+import { normalizeCcliNumber } from '../shared/lyricsParsing/songMetadata.js';
 
 const preferenceWriteFailure = (error) => toStorageWriteFailure(error, {
   subject: 'preferences',
@@ -26,13 +28,14 @@ const preferencesStore = new Store({
   defaults: {
     // General Settings
     general: {
-      appLanguage: 'en',
       autoCheckForUpdates: true,
       confirmOnClose: true,
       liveSafetyMode: false,
       previewLines: false,
       toastSoundsMuted: false,
+      toastSoundDeviceId: '',
       skipSectionTitlesOnKeyboard: true,
+      ccliLicenseNumber: '',
       startMinimized: false,
       minimizeToTray: false,
     },
@@ -51,6 +54,7 @@ const preferencesStore = new Store({
     // Lyrics Formatting Settings
     formatting: {
       enableCleanupOnPaste: true,
+      pasteLinesPerSlide: 2,
       capitalizeFirstLetter: true,
       capitalizeReligiousTerms: true,
       capitalizedWords: [...DEFAULT_CAPITALIZED_WORDS],
@@ -101,7 +105,7 @@ const preferencesStore = new Store({
 
     // Appearance Settings
     appearance: {
-      themeMode: 'light', // 'light', 'dark', 'system'
+      themeMode: 'dark', // 'light', 'dark', 'system'
       showTooltips: true,
       showTutorialPopovers: true,
       showCanvasFloatingToolbar: true,
@@ -111,6 +115,7 @@ const preferencesStore = new Store({
 
     // Advanced Settings
     advanced: {
+      serverPort: DEFAULT_BACKEND_PORT,
       enableDebugLogging: false,
       disableHardwareAcceleration: false,
       connectionTimeout: 10000,
@@ -189,8 +194,11 @@ export function getPreference(path) {
  */
 export function setPreference(path, value) {
   try {
-    preferencesStore.set(path, value);
-    console.log(`[UserPreferences] Set ${path}:`, value);
+    const nextValue = path === 'advanced.serverPort'
+      ? normalizeBackendPort(value)
+      : value;
+    preferencesStore.set(path, nextValue);
+    console.log(`[UserPreferences] Set ${path}:`, nextValue);
     return { success: true };
   } catch (error) {
     console.error(`[UserPreferences] Failed to set preference ${path}:`, error);
@@ -206,7 +214,10 @@ export function setPreference(path, value) {
 export function updatePreferenceCategory(category, values) {
   try {
     const current = preferencesStore.get(category) || {};
-    preferencesStore.set(category, { ...current, ...values });
+    const nextValues = category === 'advanced' && Object.hasOwn(values || {}, 'serverPort')
+      ? { ...values, serverPort: normalizeBackendPort(values.serverPort) }
+      : values;
+    preferencesStore.set(category, { ...current, ...nextValues });
     console.log(`[UserPreferences] Updated category ${category}`);
     return { success: true };
   } catch (error) {
@@ -224,7 +235,9 @@ export function saveAllPreferences(preferences) {
     const nextPreferences = { ...preferencesStore.store };
     Object.entries(preferences).forEach(([category, values]) => {
       if (values && typeof values === 'object') {
-        nextPreferences[category] = values;
+        nextPreferences[category] = category === 'advanced'
+          ? { ...values, serverPort: normalizeBackendPort(values.serverPort) }
+          : values;
       }
     });
     preferencesStore.store = nextPreferences;
@@ -273,6 +286,12 @@ export function resetAllToDefaults() {
  * Get parsing configuration for use in lyrics parser
  * @returns {object} Parsing configuration
  */
+export function getSongCreditsConfig() {
+  return {
+    ccliLicenseNumber: normalizeCcliNumber(getPreference('general.ccliLicenseNumber')),
+  };
+}
+
 export function getParsingConfig() {
   try {
     const parsing = preferencesStore.get('parsing');

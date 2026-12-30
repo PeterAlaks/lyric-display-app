@@ -35,7 +35,7 @@ const SearchBar = ({
           value={searchQuery}
           onChange={(e) => onSearch(e.target.value)}
           data-search-input
-          className={`w-full rounded-full border pl-10 pr-24 shadow-none transition-all ${inputHeightClass} ${inputToneClass}`}
+          className={`w-full rounded-full border pl-10 ${searchQuery ? 'pr-24' : 'pr-4'} shadow-none transition-all ${inputHeightClass} ${inputToneClass}`}
         />
         <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center gap-1">
           {searchQuery && totalMatches > 0 && (

@@ -3,6 +3,7 @@ import { readFile, stat } from 'fs/promises';
 import path from 'path';
 import { parseLyricImportContent } from '../../shared/documentTextExtraction.js';
 import {
+  decodeLyricText,
   getLyricOpenDialogFilters,
   normalizeLyricFileType,
 } from '../../shared/lyricImportRegistry.js';
@@ -248,7 +249,7 @@ export function registerFileHandlers({ getMainWindow }) {
 
       if (finalFileType === 'txt') {
         const groupingContent = content ?? (
-          validatedFilePath ? await readFile(validatedFilePath, 'utf8') : null
+          validatedFilePath ? decodeLyricText(await readFile(validatedFilePath)) : null
         );
         parsingOptions.groupingPlan = requestedGroupingPlan || (
           !ignoreSavedGroupingPlan && typeof groupingContent === 'string'

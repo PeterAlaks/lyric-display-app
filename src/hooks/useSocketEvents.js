@@ -7,6 +7,10 @@ import { normalizeLyricFileType } from '../../shared/lyricImportRegistry.js';
 import { localizeAuthoritativeTimerState } from '../../shared/timerAuthority.js';
 import { REALTIME_EVENTS } from '../../shared/apiContractRegistry.js';
 import {
+  isCustomOutputRouteId,
+  isRoutableOutputId,
+} from '../../shared/outputRegistry.js';
+import {
   emitDesktopSessionBootstrap,
   getDesktopBootstrapOutputIds,
   isLyricsFileNamePayload,
@@ -16,8 +20,8 @@ import {
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const isOutputId = (value) => typeof value === 'string' && value.startsWith('output');
-const isRoutableOutput = (value) => value === 'stage' || isOutputId(value);
-const isCustomOutputId = (value) => isOutputId(value) && value !== 'output1' && value !== 'output2';
+const isRoutableOutput = (value) => value === 'stage' || isRoutableOutputId(value);
+const isMetricsOutput = (value) => value === 'time' || isRoutableOutput(value);
 const isPassiveDisplayRole = (role) => role === 'stage' || isOutputId(role);
 const localizeTimerState = (timerState, serverNow = null) => (
   localizeAuthoritativeTimerState(timerState, Date.now(), serverNow)
@@ -77,7 +81,7 @@ const normalizeOutputRegistry = (payload) => {
   if (!isPlainObject(payload) || !Array.isArray(payload.outputs)) return null;
   const uniqueOutputs = Array.from(
     new Set(
-      payload.outputs.filter((id) => typeof id === 'string')
+      payload.outputs.filter((outputId) => isRoutableOutputId(outputId))
     )
   );
   return { outputs: uniqueOutputs };
@@ -104,6 +108,9 @@ const useSocketEvents = (role, clientPurpose = role) => {
   const desktopBootstrapSocketRef = useRef(null);
 
   const setupApplicationEventHandlers = useCallback((socket, clientType, isDesktopApp) => {
+    // The preview grid draws every output and the stage itself, so it takes their updates too.
+    const isPreviewGrid = role === 'output-discovery' && clientPurpose === 'preview';
+    const receivesStageDisplayEvents = role === 'stage' || isPreviewGrid;
     if (role === 'timer-control') {
       const applyTimerSnapshot = (state, source) => {
         if (!isPlainObject(state)) {
@@ -197,6 +204,21 @@ const useSocketEvents = (role, clientPurpose = role) => {
       }
     };
 
+    // Passive displays receive credits and the active setlist item instead of the
+    // controller-only song metadata and lyric source.
+    const applyDisplaySongContext = (payload) => {
+      if (!isPassiveDisplayRole(role) || !isPlainObject(payload)) return;
+      if (isPlainObject(payload.songCredits)) {
+        setSongMetadata(payload.songCredits);
+      }
+      if (hasOwn(payload, 'setlistItemId')) {
+        const setlistItemId = typeof payload.setlistItemId === 'string' ? payload.setlistItemId : null;
+        if (useLyricsStore.getState().lyricsSource?.setlistItemId !== setlistItemId) {
+          setLyricsSource({ setlistItemId });
+        }
+      }
+    };
+
     const applySnapshot = (rawState, source) => {
       if (!isPlainObject(rawState)) {
         logWarn(`Ignoring invalid ${source} payload`);
@@ -247,6 +269,7 @@ const useSocketEvents = (role, clientPurpose = role) => {
       if (hasOwn(state, 'songMetadata') && isPlainObject(state.songMetadata) && !preserveLocalDesktopState) {
         setSongMetadata(state.songMetadata);
       }
+      if (!preserveLocalDesktopState) applyDisplaySongContext(state);
       if (hasOwn(state, 'lyricsParsingOptions') && isPlainObject(state.lyricsParsingOptions)) {
         setLyricsParsingOptions(state.lyricsParsingOptions);
       }
@@ -296,7 +319,7 @@ const useSocketEvents = (role, clientPurpose = role) => {
         setPreviewSettings(state.previewSettings);
       }
 
-      if (role === 'stage') {
+      if (receivesStageDisplayEvents) {
         if (state.stageMessages) {
           window.dispatchEvent(new CustomEvent('stage-messages-update', {
             detail: state.stageMessages,
@@ -317,6 +340,10 @@ const useSocketEvents = (role, clientPurpose = role) => {
 
     socket.on(REALTIME_EVENTS.lyricsParsingOptionsUpdate, (options) => {
       if (isPlainObject(options)) setLyricsParsingOptions(options);
+    });
+
+    socket.on(REALTIME_EVENTS.songCreditsUpdate, (songCredits) => {
+      applyDisplaySongContext({ songCredits });
     });
 
     socket.on('lineUpdate', (payload) => {
@@ -362,6 +389,7 @@ const useSocketEvents = (role, clientPurpose = role) => {
       if (isPlainObject(payloadObject?.songMetadata)) {
         setSongMetadata(payloadObject.songMetadata);
       }
+      applyDisplaySongContext(payloadObject);
       if (!isSameLyrics) {
         selectLine(null);
       }
@@ -399,28 +427,34 @@ const useSocketEvents = (role, clientPurpose = role) => {
     });
 
     socket.on('outputRemoved', (payload) => {
-      if (!isPlainObject(payload) || !isOutputId(payload.output)) return;
+      if (!isPlainObject(payload) || !isCustomOutputRouteId(payload.output)) return;
       const { output } = payload;
       const store = useLyricsStore.getState();
       if (typeof store.removeCustomOutput === 'function') {
         store.removeCustomOutput(output);
       }
+      window.dispatchEvent?.(new CustomEvent('output-route-unavailable', {
+        detail: { output },
+      }));
     });
 
     socket.on('outputUnavailable', (payload) => {
-      if (!isPlainObject(payload) || !isOutputId(payload.output)) return;
+      if (!isPlainObject(payload) || !isCustomOutputRouteId(payload.output)) return;
       const { output } = payload;
       const store = useLyricsStore.getState();
       if (typeof store.removeCustomOutput === 'function') {
         store.removeCustomOutput(output);
       }
+      window.dispatchEvent?.(new CustomEvent('output-route-unavailable', {
+        detail: { output },
+      }));
     });
 
     socket.on('outputsRegistry', (payload) => {
       const normalized = normalizeOutputRegistry(payload);
       if (!normalized) return;
       const customOutputs = normalized.outputs
-        .filter((id) => isCustomOutputId(id));
+        .filter((id) => isCustomOutputRouteId(id));
       const store = useLyricsStore.getState();
       if (typeof store.setCustomOutputs === 'function') {
         if (isDesktopApp && desktopBootstrapSocketRef.current === socket.id) {
@@ -435,12 +469,16 @@ const useSocketEvents = (role, clientPurpose = role) => {
         }
         store.setCustomOutputs(customOutputs);
       }
+      window.dispatchEvent?.(new CustomEvent('output-registry-updated', {
+        detail: { outputs: normalized.outputs },
+      }));
     });
 
     const shouldHandleOutputMetrics =
       role === 'control' ||
       role === 'stage' ||
       (typeof role === 'string' && role.startsWith('output') && role !== 'output-discovery');
+    const shouldHandleStyleUpdates = shouldHandleOutputMetrics || isPreviewGrid;
 
     socket.on('styleUpdate', (payload) => {
       if (!isPlainObject(payload) || !isPlainObject(payload.settings)) return;
@@ -451,10 +489,10 @@ const useSocketEvents = (role, clientPurpose = role) => {
         return;
       }
 
-      if (!shouldHandleOutputMetrics || !isRoutableOutput(output)) return;
+      if (!shouldHandleStyleUpdates || !isRoutableOutput(output)) return;
       logDebug('Received style update for', output, ':', settings);
 
-      if (output === 'stage' && role === 'stage') {
+      if (output === 'stage' && receivesStageDisplayEvents) {
 
         updateOutputSettings(output, settings);
       } else if (output !== 'stage') {
@@ -466,25 +504,14 @@ const useSocketEvents = (role, clientPurpose = role) => {
 
     if (shouldHandleOutputMetrics) {
       socket.on('outputMetrics', (payload) => {
-        if (!isPlainObject(payload) || !isOutputId(payload.output) || !isPlainObject(payload.metrics)) {
+        if (!isPlainObject(payload) || !isMetricsOutput(payload.output) || !isPlainObject(payload.metrics)) {
           return;
         }
         const { output, metrics, allInstances, instanceCount } = payload;
         try {
-          const updates = {
-            autosizerActive: metrics?.autosizerActive ?? false,
-            primaryViewportWidth: metrics?.viewportWidth ?? null,
-            primaryViewportHeight: metrics?.viewportHeight ?? null,
-            allInstances: allInstances || null,
-            instanceCount: Number.isFinite(instanceCount) ? instanceCount : 1,
-          };
-
-          if (typeof output === 'string' && output.startsWith('output')) {
-            updateOutputSettings(output, updates);
-
-            if (instanceCount > 1) {
-              logDebug(`${output}: ${instanceCount} instances detected, using primary (${metrics.viewportWidth}x${metrics.viewportHeight})`);
-            }
+          useLyricsStore.getState().applyOutputPresence?.(output, { instanceCount, metrics, allInstances });
+          if (instanceCount > 1) {
+            logDebug(`${output}: ${instanceCount} instances detected, using primary (${metrics.viewportWidth}x${metrics.viewportHeight})`);
           }
         } catch (e) {
           logWarn('Failed to apply output metrics:', e?.message || e);
@@ -498,7 +525,7 @@ const useSocketEvents = (role, clientPurpose = role) => {
     });
     socket.on('stageTimerRejected', dispatchTimerRejection);
 
-    if (role === 'stage') {
+    if (receivesStageDisplayEvents) {
       socket.on('stageMessagesUpdate', (messages) => {
         logDebug('Received stage messages update:', messages);
         window.dispatchEvent(new CustomEvent('stage-messages-update', {
@@ -688,7 +715,7 @@ const useSocketEvents = (role, clientPurpose = role) => {
     socket.on('periodicStateSync', (state) => {
       applySnapshot(state, 'periodicStateSync');
     });
-  }, [role, setLyrics, setLyricsSections, setLineToSection, setLyricsTimestamps, setLyricsEnhancedTimestamps, selectLine, updateOutputSettings, setSetlistFiles, setIsDesktopApp, setLyricsFileName, setRawLyricsContent, setLyricsSource, setSongMetadata, setLyricsParsingOptions, setPreviewSettings]);
+  }, [role, clientPurpose, setLyrics, setLyricsSections, setLineToSection, setLyricsTimestamps, setLyricsEnhancedTimestamps, selectLine, updateOutputSettings, setSetlistFiles, setIsDesktopApp, setLyricsFileName, setRawLyricsContent, setLyricsSource, setSongMetadata, setLyricsParsingOptions, setPreviewSettings]);
 
   const registerAuthenticatedHandlers = useCallback(({
     socket,
@@ -731,6 +758,13 @@ const useSocketEvents = (role, clientPurpose = role) => {
 
     socket.on('connect_error', (error) => {
       logError('Socket connection error:', error);
+      if (error?.data?.code === 'OUTPUT_UNAVAILABLE') {
+        window.dispatchEvent?.(new CustomEvent('output-route-unavailable', {
+          detail: { output: error.data.output || clientType },
+        }));
+        setConnectionStatus('disconnected');
+        return;
+      }
       setConnectionStatus('error');
 
       if (error.message?.includes('Authentication') || error.message?.includes('token')) {

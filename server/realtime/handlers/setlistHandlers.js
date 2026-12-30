@@ -1,5 +1,7 @@
 import { parseLrcContent } from '../../../shared/lyricsParsing/lrcParser.js';
 import { parseTxtContent } from '../../../shared/lyricsParsing/txtParser.js';
+import { parseLdsongContent } from '../../../shared/lyricsParsing/ldsong.js';
+import { applySongMetadataHeader } from '../../../shared/lyricsParsing/songMetadata.js';
 import {
   normalizeLyricFileType,
   stripLyricImportExtension,
@@ -92,7 +94,7 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
       const initialCount = state.setlistFiles.length;
       const fileToRemove = state.setlistFiles.find(file => file.id === fileId);
 
-      if (!hasPermission(socket, 'admin:full') &&
+      if (!hasPermission(socket, 'setlist:delete') &&
         fileToRemove?.addedBy?.sessionId !== sessionId) {
         socket.emit('permissionError', 'You can only remove files you added');
         return;
@@ -147,7 +149,7 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
     }
 
     const existing = state.setlistFiles[fileIndex];
-    if (!hasPermission(socket, 'admin:full') && existing?.addedBy?.sessionId !== sessionId) {
+    if (!hasPermission(socket, 'setlist:delete') && existing?.addedBy?.sessionId !== sessionId) {
       socket.emit('permissionError', 'You can only update files you added');
       finish({ success: false, error: 'You can only update files you added' });
       return;
@@ -223,6 +225,7 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
       let editableRawContent = file.content;
       let sections = [];
       let lineToSection = {};
+      let headerMetadata = null;
       const finalFileType = normalizeLyricFileType({
         fileType: file.fileType,
         fileName: file.originalName,
@@ -239,15 +242,19 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
         editableRawContent = file.content;
         sections = parsed.sections || [];
         lineToSection = parsed.lineToSection || {};
+        headerMetadata = parsed.songMetadata || null;
       } else {
-        const parsed = parseTxtContent(file.content, {
-          ...parsingOptions,
-          groupingPlan: file.metadata?.groupingPlan || null,
-        });
+        const parsed = finalFileType === 'ldsong'
+          ? parseLdsongContent(file.content)
+          : parseTxtContent(file.content, {
+            ...parsingOptions,
+            groupingPlan: file.metadata?.groupingPlan || null,
+          });
         processedLines = parsed.processedLines;
         timestamps = [];
         sections = parsed.sections || [];
         lineToSection = parsed.lineToSection || {};
+        headerMetadata = parsed.songMetadata || null;
       }
 
       const cleanDisplayName = stripLyricImportExtension(file.displayName || file.originalName || '') || file.displayName;
@@ -264,14 +271,14 @@ export function registerSetlistHandlers({ io, socket, hasPermission, clientType,
         filePath: file.metadata?.filePath || null,
         fileName: file.originalName || cleanDisplayName || '',
         setlistItemId: file.id,
-        ...(isLrc ? {} : { groupingPlan: file.metadata?.groupingPlan || null }),
+        ...(isLrc || finalFileType === 'ldsong' ? {} : { groupingPlan: file.metadata?.groupingPlan || null }),
       };
-      state.currentSongMetadata = {
+      state.currentSongMetadata = applySongMetadataHeader({
         ...(file.metadata || {}),
         title: file.metadata?.title || cleanDisplayName || '',
         lyricLines: processedLines.length,
         filePath: file.metadata?.filePath || null,
-      };
+      }, headerMetadata, { override: !file.metadata });
       state.currentLyricsSections = sections;
       state.currentLineToSection = lineToSection;
       schedulePersistSessionState();

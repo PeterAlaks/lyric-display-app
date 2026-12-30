@@ -14,6 +14,13 @@ import {
   BACKEND_INSTANCE_HEADER,
   BACKEND_INSTANCE_TOKEN_ENV,
 } from '../shared/backendInstance.js';
+import {
+  DEFAULT_BACKEND_PORT,
+  normalizeBackendPort,
+  resolveRuntimeBackendPort,
+} from '../shared/backendPort.js';
+import * as userPreferences from './userPreferences.js';
+import { takeCarriedSessionId } from './obsDockRuntime.js';
 
 let backendProcess = null;
 let backendStopRequested = false;
@@ -21,7 +28,8 @@ let backendRestartTimer = null;
 let lastStartOptions = {};
 let backendMessageHandler = null;
 let backendStatusHandler = null;
-export const backendAppSessionId = randomUUID();
+let runtimeBackendPort = null;
+export const backendAppSessionId = takeCarriedSessionId() || randomUUID();
 
 const BACKEND_TAIL_LIMIT = 64 * 1024;
 const BACKEND_RESTART_WINDOW_MS = 5 * 60_000;
@@ -29,6 +37,34 @@ const BACKEND_SOFT_STARTUP_TIMEOUT_MS = 30_000;
 const BACKEND_HARD_STARTUP_TIMEOUT_MS = 120_000;
 const MAX_BACKEND_RESTARTS = 3;
 let backendRestartAttempts = [];
+
+export function getBackendPort() {
+  if (runtimeBackendPort === null) {
+    runtimeBackendPort = resolveRuntimeBackendPort({
+      isPackaged: app.isPackaged,
+      configuredPort: userPreferences.getPreference('advanced.serverPort'),
+      environmentPort: process.env.PORT,
+    });
+    process.env.PORT = String(runtimeBackendPort);
+  }
+
+  return runtimeBackendPort;
+}
+
+export function getBackendPortStatus() {
+  const configuredPort = normalizeBackendPort(
+    userPreferences.getPreference('advanced.serverPort'),
+    DEFAULT_BACKEND_PORT
+  );
+  const backendPort = getBackendPort();
+
+  return {
+    backendPort,
+    configuredPort,
+    configurable: app.isPackaged,
+    pendingRestart: app.isPackaged && configuredPort !== backendPort,
+  };
+}
 
 function notifyBackendStatus(payload) {
   if (typeof backendStatusHandler !== 'function') return;
@@ -105,6 +141,13 @@ function scheduleBackendRestart(reason) {
 
     startBackend(lastStartOptions).catch((error) => {
       console.error('[Backend] Runtime restart failed:', error);
+      // The process may be hung rather than gone; the next attempt needs its port.
+      const failedProcess = backendProcess;
+      backendProcess = null;
+      try { failedProcess?.kill('SIGKILL'); } catch { }
+      // A hung start can outlast the counting window, so keep a run of failures inside it.
+      backendRestartAttempts = backendRestartAttempts.map(() => Date.now());
+      scheduleBackendRestart(error?.message || 'restart failed');
     });
   }, delayMs);
   backendRestartTimer.unref?.();
@@ -120,7 +163,7 @@ async function waitForBackendHealth(instanceToken, maxAttempts = 60, intervalMs 
       timeout.unref?.();
       let response;
       try {
-        response = await fetch('http://127.0.0.1:4000/api/health/ready', {
+        response = await fetch(`http://127.0.0.1:${getBackendPort()}/api/health/ready`, {
           method: 'GET',
           headers: {
             [BACKEND_INSTANCE_HEADER]: instanceToken,
@@ -154,14 +197,18 @@ async function waitForBackendHealth(instanceToken, maxAttempts = 60, intervalMs 
   return false;
 }
 
-export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth = false, parsingConfig = null } = {}) {
+export function startBackend({
+  allowLocalObsDockAuth = false,
+  parsingConfig = null,
+  songCreditsConfig = null,
+} = {}) {
   return new Promise((resolve, reject) => {
     if (backendProcess && !backendProcess.killed) {
       if (parsingConfig) {
         syncBackendParsingConfig(parsingConfig);
       }
-      if (obsDockPairingToken) {
-        registerObsDockPairingToken(obsDockPairingToken);
+      if (songCreditsConfig) {
+        syncBackendSongCreditsConfig(songCreditsConfig);
       }
       if (allowLocalObsDockAuth) {
         lastStartOptions = { ...lastStartOptions, allowLocalObsDockAuth: true };
@@ -175,7 +222,7 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
       return;
     }
 
-    lastStartOptions = { allowLocalObsDockAuth, parsingConfig };
+    lastStartOptions = { allowLocalObsDockAuth, parsingConfig, songCreditsConfig };
     backendStopRequested = false;
     if (backendRestartTimer) {
       clearTimeout(backendRestartTimer);
@@ -186,6 +233,7 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
     const userDataDir = app.getPath('userData');
     const backendDataDir = path.join(userDataDir, 'backend');
     const backendInstanceToken = randomUUID();
+    const backendPort = getBackendPort();
 
     const child = fork(serverPath, [], {
       // ASAR paths are readable by Electron's Node runtime but cannot be used
@@ -194,6 +242,7 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
       cwd: app.isPackaged ? userDataDir : path.dirname(serverPath),
       env: {
         ...process.env,
+        PORT: String(backendPort),
         NODE_ENV: app.isPackaged ? 'production' : 'development',
         [RUNTIME_PROFILE_ENV]: app.isPackaged
           ? PRODUCTION_RUNTIME_PROFILE
@@ -203,7 +252,7 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
         [BACKEND_INSTANCE_TOKEN_ENV]: backendInstanceToken,
         LYRICDISPLAY_APP_SESSION_ID: backendAppSessionId,
         LYRICDISPLAY_PARSING_CONFIG: serializeParsingConfig(parsingConfig),
-        LYRICDISPLAY_OBS_DOCK_PAIRING_TOKEN: obsDockPairingToken || process.env.LYRICDISPLAY_OBS_DOCK_PAIRING_TOKEN || '',
+        LYRICDISPLAY_CCLI_LICENSE_NUMBER: String(songCreditsConfig?.ccliLicenseNumber || ''),
         LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH: allowLocalObsDockAuth || process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH === '1' ? '1' : ''
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -351,6 +400,7 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
                 requestId: msg.requestId,
                 success: result?.success !== false,
                 error: result?.error || null,
+                data: result?.data ?? null,
               });
             } catch (error) {
               console.warn('[Backend] Failed to send app-control response:', error);
@@ -375,7 +425,10 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
 
       if (msg?.status === 'error' && msg?.error === 'EADDRINUSE' && !isResolved) {
         console.error(`Backend failed: Port ${msg.port} is already in use`);
-        rejectStartup(new Error('PORT_IN_USE'));
+        const portConflict = new Error('PORT_IN_USE');
+        portConflict.code = 'PORT_IN_USE';
+        portConflict.port = normalizeBackendPort(msg.port, backendPort);
+        rejectStartup(portConflict);
         return;
       }
 
@@ -407,18 +460,6 @@ export function startBackend({ obsDockPairingToken = null, allowLocalObsDockAuth
   });
 }
 
-export function registerObsDockPairingToken(token) {
-  if (!backendProcess || !token) return false;
-
-  try {
-    backendProcess.send({ type: 'obs-dock-pairing-token', token });
-    return true;
-  } catch (error) {
-    console.warn('[Backend] Failed to send LyricDisplay Dock pairing token:', error);
-    return false;
-  }
-}
-
 export function syncBackendParsingConfig(config) {
   lastStartOptions = { ...lastStartOptions, parsingConfig: config };
   if (!backendProcess || backendProcess.killed) return false;
@@ -432,12 +473,45 @@ export function syncBackendParsingConfig(config) {
   }
 }
 
+export function syncBackendSongCreditsConfig(config) {
+  lastStartOptions = { ...lastStartOptions, songCreditsConfig: config };
+  if (!backendProcess || backendProcess.killed) return false;
+
+  try {
+    backendProcess.send({ type: 'song-credits-config', config });
+    return true;
+  } catch (error) {
+    console.warn('[Backend] Failed to synchronize song credits configuration:', error);
+    return false;
+  }
+}
+
 export function setBackendMessageHandler(handler) {
   backendMessageHandler = typeof handler === 'function' ? handler : null;
 }
 
 export function setBackendStatusHandler(handler) {
   backendStatusHandler = typeof handler === 'function' ? handler : null;
+}
+
+/** Let the backend save the session and exit by itself, for a restart that continues the session. */
+export function stopBackendAfterSaving(limitMs = 2500) {
+  backendStopRequested = true;
+  const child = backendProcess;
+  if (!child?.connected) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const limit = setTimeout(resolve, limitMs);
+    child.once('exit', () => {
+      clearTimeout(limit);
+      resolve();
+    });
+    try {
+      child.disconnect();
+    } catch (error) {
+      console.warn('[Backend] Could not ask the backend to finish:', error);
+    }
+  });
 }
 
 export function stopBackend() {

@@ -1,5 +1,11 @@
 export const LYRIC_IMPORT_FORMATS = [
   {
+    fileType: 'ldsong',
+    parserType: 'ldsong',
+    label: 'LyricDisplay Song',
+    extensions: ['ldsong'],
+  },
+  {
     fileType: 'txt',
     parserType: 'txt',
     label: 'Text',
@@ -81,6 +87,25 @@ export function stripLyricImportExtension(fileName = '') {
   return String(fileName || '').replace(LYRIC_IMPORT_EXTENSION_PATTERN, '');
 }
 
+/**
+ * A loaded song's file name with exactly one lyric extension: kept when the name already has a
+ * registered one (whatever its length), added from the format otherwise. Names doubled by
+ * earlier reloads, such as "Song.ldsong.ldsong", are collapsed back to one extension.
+ */
+export function resolveLyricImportFileName(fileName = '', fileType = 'txt') {
+  let name = String(fileName || '').trim();
+  if (!name) return '';
+  if (!getLyricImportFormatForName(name)) {
+    const extension = getLyricImportFormatForType(fileType)?.extensions?.[0] || 'txt';
+    return `${name}.${extension}`;
+  }
+  const extension = name.slice(name.lastIndexOf('.'));
+  while (name.toLowerCase().endsWith(`${extension}${extension}`.toLowerCase())) {
+    name = name.slice(0, -extension.length);
+  }
+  return name;
+}
+
 export function getLyricParserType(fileType) {
   return getLyricImportFormatForType(fileType)?.parserType || 'txt';
 }
@@ -101,6 +126,7 @@ export function getLyricsAcceptAttribute({ includeSetlist = false } = {}) {
 export function getLyricOpenDialogFilters() {
   return [
     { name: 'Lyric Files', extensions: LYRIC_IMPORT_EXTENSIONS },
+    { name: 'LyricDisplay Songs', extensions: ['ldsong'] },
     { name: 'Text and LRC', extensions: ['txt', 'lrc'] },
     { name: 'Documents', extensions: ['docx', 'rtf', 'md', 'markdown'] },
   ];
@@ -114,4 +140,30 @@ export function normalizeLyricFileType({ fileType, fileName, fallback = 'txt' } 
   if (inferredFormat) return inferredFormat.fileType;
 
   return getLyricImportFormatForType(fallback)?.fileType || 'txt';
+}
+
+/**
+ * Decode the bytes of a song file. Songs are UTF-8 today, but Notepad and other older Windows
+ * editors saved Windows-1252 or UTF-16, where reading as UTF-8 turns every curly apostrophe and
+ * accented letter into "\uFFFD".
+ * @param {ArrayBuffer | ArrayBufferView} bytes
+ */
+export function decodeLyricText(bytes) {
+  const view = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes || 0);
+  if (view[0] === 0xff && view[1] === 0xfe) return new TextDecoder('utf-16le').decode(view);
+  if (view[0] === 0xfe && view[1] === 0xff) return new TextDecoder('utf-16be').decode(view);
+
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(view);
+  const damaged = text.match(/\uFFFD/g)?.length || 0;
+  if (damaged === 0) return text;
+  // A UTF-8 song with a stray bad byte still has more good accents than bad ones.
+  const intact = text.match(/[^\x00-\x7f\uFFFD]/g)?.length || 0;
+  return intact > damaged ? text : new TextDecoder('windows-1252').decode(view);
+}
+
+/** Read a picked or dropped song file in the browser. */
+export async function readLyricFileText(file) {
+  return decodeLyricText(await file.arrayBuffer()).replace(/^\uFEFF/, '');
 }

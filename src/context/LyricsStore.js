@@ -7,6 +7,7 @@ import { normalizeAppearanceTransitions } from '../../shared/transitionSettings.
 import { normalizePreviewSettings } from '../../shared/previewSettings.js';
 import { normalizeTimerControlSettings, normalizeTimerDisplaySettings } from '../utils/timerUtils';
 import { createSolidPaint } from '../utils/paint';
+import { setToastSoundOutputDevice } from '../utils/toastSounds';
 import { createAppShellSlice } from './lyricsStore/appShellSlice.js';
 import { createAutoplaySlice } from './lyricsStore/autoplaySlice.js';
 import { createLyricsSessionSlice } from './lyricsStore/lyricsSessionSlice.js';
@@ -17,9 +18,18 @@ import {
 } from './lyricsStore/outputSlice.js';
 import { createPreferencesSlice } from './lyricsStore/preferencesSlice.js';
 import { createSetlistSlice } from './lyricsStore/setlistSlice.js';
-import { createStageSlice } from './lyricsStore/stageSlice.js';
+import { createStageSlice, normalizeStageSettings } from './lyricsStore/stageSlice.js';
 import { createTimerSlice } from './lyricsStore/timerSlice.js';
-import i18n, { normalizeLanguageCode } from '../i18n';
+import {
+  createCoalescedPersistStorage,
+  getPersistentStorage,
+  isLocalPassiveDisplayWindow,
+} from '../utils/persistentStorage.js';
+
+const lyricsStorePersistStorage = createCoalescedPersistStorage({
+  getStorage: getPersistentStorage,
+  canWrite: () => !isLocalPassiveDisplayWindow(),
+});
 
 const normalizePaintSettingUpdates = (settings = {}) => {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {};
@@ -100,17 +110,6 @@ export async function loadPreferencesIntoStore(store) {
     }
 
     if (window.electronAPI?.preferences?.get) {
-      const result = await window.electronAPI.preferences.get('general.appLanguage');
-      if (result.success && typeof result.value === 'string') {
-        const language = normalizeLanguageCode(result.value);
-        store.getState().setAppLanguage(language);
-        if (i18n.language !== language) {
-          await i18n.changeLanguage(language);
-        }
-      }
-    }
-
-    if (window.electronAPI?.preferences?.get) {
       const result = await window.electronAPI.preferences.get('appearance.showTooltips');
       if (result.success && typeof result.value === 'boolean') {
         store.getState().setShowTooltips(result.value);
@@ -139,6 +138,13 @@ export async function loadPreferencesIntoStore(store) {
     }
 
     if (window.electronAPI?.preferences?.get) {
+      const result = await window.electronAPI.preferences.get('general.toastSoundDeviceId');
+      if (result.success) {
+        setToastSoundOutputDevice(typeof result.value === 'string' ? result.value : '');
+      }
+    }
+
+    if (window.electronAPI?.preferences?.get) {
       const result = await window.electronAPI.preferences.get('general.skipSectionTitlesOnKeyboard');
       if (result.success && typeof result.value === 'boolean') {
         store.getState().setSkipSectionTitlesOnKeyboard(result.value);
@@ -157,6 +163,12 @@ export async function loadPreferencesIntoStore(store) {
       const result = await window.electronAPI.preferences.get('formatting.enableCleanupOnPaste');
       if (result.success && typeof result.value === 'boolean') {
         store.getState().setCanvasCleanupOnPaste(result.value);
+      }
+    }
+    if (window.electronAPI?.preferences?.get) {
+      const result = await window.electronAPI.preferences.get('formatting.pasteLinesPerSlide');
+      if (result.success && result.value != null) {
+        store.getState().setPasteLinesPerSlide(result.value);
       }
     }
     if (window.electronAPI?.preferences?.get) {
@@ -220,6 +232,7 @@ const useLyricsStore = create(
     }),
     {
       name: 'lyrics-store',
+      storage: lyricsStorePersistStorage,
       partialize: (state) => {
         const persisted = {
           lyrics: state.lyrics,
@@ -232,7 +245,6 @@ const useLyricsStore = create(
           lineToSection: state.lineToSection,
           stageEnabled: state.stageEnabled,
           darkMode: state.darkMode,
-          appLanguage: state.appLanguage,
           themeMode: state.themeMode,
           previewSettings: state.previewSettings,
           skipSectionTitlesOnKeyboard: state.skipSectionTitlesOnKeyboard,
@@ -252,12 +264,8 @@ const useLyricsStore = create(
       onRehydrateStorage: () => (state) => {
         if (state) {
           rehydrateOutputState(state);
-          const language = normalizeLanguageCode(state.appLanguage);
-          state.appLanguage = language;
-          if (i18n.language !== language) {
-            i18n.changeLanguage(language);
-          }
           state.previewSettings = normalizePreviewSettings(state.previewSettings);
+          state.stageSettings = normalizeStageSettings(state.stageSettings);
           state.timerDisplaySettings = normalizeTimerDisplaySettings(state.timerDisplaySettings);
           state.timerControlSettings = normalizeTimerControlSettings(state.timerControlSettings);
         }

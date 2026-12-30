@@ -29,6 +29,7 @@ import {
   resolveAuthoritativeCompanionLocation,
 } from './ndi/launchConfig.js';
 import { DEFAULT_OUTPUT_IDS } from '../shared/outputRegistry.js';
+import { getBackendPort } from './backend.js';
 
 const isDev = !app.isPackaged;
 
@@ -92,7 +93,7 @@ let companionStopRequested = false;
 let companionRestartTimer = null;
 let companionRestartAttempts = [];
 
-const DEFAULT_BACKEND_PORT = Number(process.env.PORT) || 4000;
+const DEFAULT_BACKEND_PORT = getBackendPort();
 const DEFAULT_BACKEND_HOST = '127.0.0.1';
 const COMPANION_BOOTSTRAP_MAX_ATTEMPTS = 20;
 const COMPANION_BOOTSTRAP_BASE_DELAY_MS = 250;
@@ -476,6 +477,11 @@ async function requestStats() {
 function startStatsLoop() {
   if (statsInterval) clearInterval(statsInterval);
   statsInterval = setInterval(() => {
+    // Re-establish the persistent channel if it dropped, instead of opening a
+    // new TCP connection for every poll.
+    if (companionReady && !ipcClient.isPersistentConnected()) {
+      connectPersistentSocket();
+    }
     requestStats().catch((err) => {
       console.warn('[NDI] Telemetry poll failed:', err?.message || err);
     });
@@ -630,7 +636,7 @@ async function launchCompanion() {
       host: ipcConfig.host,
       port: ipcConfig.port,
       authToken: companionAuthToken,
-      appUrl: isDev ? 'http://localhost:5173' : 'http://127.0.0.1:4000',
+      appUrl: isDev ? 'http://localhost:5173' : `http://127.0.0.1:${DEFAULT_BACKEND_PORT}`,
       hashRouting: false,
     });
     const args = launchConfig.args;
@@ -811,6 +817,11 @@ function setOutputSetting(outputKey, key, value) {
   if (!Object.prototype.hasOwnProperty.call(normalized, key)) {
     return { success: false, error: 'Invalid setting key' };
   }
+  if (normalized[key] === current[key]) {
+    // No-op changes must not reach the companion: older companions rebuild the
+    // NDI source on every enable_output, which receivers see as a source swap.
+    return { success: true, unchanged: true };
+  }
 
   ndiStore.set(`outputs.${safeOutputKey}.${key}`, normalized[key]);
   if (companionProcess) {
@@ -964,6 +975,11 @@ export function registerNdiIpcHandlers() {
       customWidth: width,
       customHeight: height,
     });
+    if (current.resolution === normalized.resolution
+      && current.customWidth === normalized.customWidth
+      && current.customHeight === normalized.customHeight) {
+      return { success: true, unchanged: true };
+    }
     ndiStore.set(`outputs.${safeOutputKey}.resolution`, normalized.resolution);
     ndiStore.set(`outputs.${safeOutputKey}.customWidth`, normalized.customWidth);
     ndiStore.set(`outputs.${safeOutputKey}.customHeight`, normalized.customHeight);
@@ -1012,8 +1028,9 @@ export function registerNdiIpcHandlers() {
 }
 
 export function cleanupNdiManager() {
-  stopCompanion();
-  console.log('[NDI] Manager cleaned up');
+  return stopCompanion().finally(() => {
+    console.log('[NDI] Manager cleaned up');
+  });
 }
 
 export default {

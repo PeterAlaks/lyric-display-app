@@ -3,12 +3,47 @@ import { networkInterfaces } from 'node:os';
 export const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export const isOutputClientType = (type) => typeof type === 'string' && type.startsWith('output');
 export const isOutputDiscoveryClientType = (type) => type === 'output-discovery';
+export const getOutputPresenceId = (clientType, clientPurpose = null) => {
+  if (isOutputClientType(clientType) && !isOutputDiscoveryClientType(clientType)) return clientType;
+  if (clientType === 'stage') return clientPurpose === 'time-display' ? 'time' : 'stage';
+  return null;
+};
 export const isValidLineIndex = (index, lineCount) => {
   if (index === null) return true;
   return Number.isInteger(index)
     && index >= 0
     && Number.isInteger(lineCount)
     && index < lineCount;
+};
+
+// Socket.IO dispatches handlers from process.nextTick, so an exception escapes to
+// the process-level handler and terminates the backend. Contain each handler.
+export const guardSocketHandlers = (socket, { onError } = {}) => {
+  const register = socket.on.bind(socket);
+  const report = (eventName, error) => {
+    try {
+      onError?.(eventName, error);
+    } catch {
+    }
+  };
+
+  socket.on = (eventName, handler) => {
+    if (typeof handler !== 'function') return register(eventName, handler);
+    return register(eventName, (...args) => {
+      try {
+        const result = handler(...args);
+        if (result && typeof result.then === 'function') {
+          return result.catch((error) => report(eventName, error));
+        }
+        return result;
+      } catch (error) {
+        report(eventName, error);
+        return undefined;
+      }
+    });
+  };
+
+  return socket;
 };
 
 export const getPrimaryOutputInstance = (instances = []) => {

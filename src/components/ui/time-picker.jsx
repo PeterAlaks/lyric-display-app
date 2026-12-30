@@ -4,6 +4,7 @@ import { Check, ChevronDown, Clock3, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import { SlidingTabIndicator } from '@/components/ui/sliding-tab-indicator'
 
 const TIME_VALUE_PATTERN = /^(\d{2}):(\d{2})$/
 
@@ -178,7 +179,7 @@ const TimePicker = React.forwardRef(({
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           className={cn(
-            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-[11px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50',
+            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-50',
             invalid
               ? (darkMode ? 'border-red-400/60 bg-red-500/5 focus-visible:ring-red-400/40' : 'border-red-400 bg-red-50/30 focus-visible:ring-red-400/30')
               : (darkMode ? 'border-slate-700 bg-slate-950/55 focus-visible:ring-blue-500/40' : 'border-slate-300 bg-white focus-visible:ring-blue-500/30'),
@@ -195,20 +196,27 @@ const TimePicker = React.forwardRef(({
       <PopoverContent
         align="start"
         sideOffset={6}
-        className={cn('z-[1600] w-[290px] rounded-xl p-0 shadow-xl', surfaceClass, contentClassName)}
+        className={cn('z-1600 w-72.5 rounded-xl p-0 shadow-xl', surfaceClass, contentClassName)}
       >
         <div className={cn('flex items-center justify-between border-b px-4 py-3', darkMode ? 'border-slate-800' : 'border-slate-200')}>
           <p className="text-xs font-semibold">Select time</p>
-          <div className={cn('flex rounded-lg p-1', darkMode ? 'bg-slate-800' : 'bg-slate-100')}>
+          <div
+            className={cn('tab-switcher-squircle relative isolate flex rounded-2xl p-1', darkMode ? 'bg-slate-800' : 'bg-slate-100')}
+            role="tablist"
+            aria-label="Hour format"
+          >
+            <SlidingTabIndicator className={darkMode ? 'bg-slate-950 shadow-sm' : 'bg-white shadow-sm'} />
             {['12', '24'].map((format) => (
               <button
                 key={format}
                 type="button"
+                role="tab"
+                aria-selected={hourFormat === format}
                 onClick={() => changeHourFormat(format)}
                 className={cn(
-                  'rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-colors',
+                  'tab-switcher-item-squircle relative z-10 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors',
                   hourFormat === format
-                    ? (darkMode ? 'bg-slate-950 text-white shadow-sm' : 'bg-white text-slate-900 shadow-sm')
+                    ? (darkMode ? 'text-white' : 'text-slate-900')
                     : mutedClass
                 )}
               >
@@ -249,7 +257,7 @@ const TimePicker = React.forwardRef(({
                     type="button"
                     onClick={() => commitParts({ ...parts, period })}
                     className={cn(
-                      'rounded text-[9px] font-bold transition-colors',
+                      'rounded text-[11px] font-bold transition-colors',
                       parts.period === period
                         ? 'bg-blue-600 text-white shadow-sm'
                         : mutedClass
@@ -264,22 +272,22 @@ const TimePicker = React.forwardRef(({
 
           <div className="min-h-4">
             {invalid ? (
-              <p className={cn('text-[10px] leading-relaxed', darkMode ? 'text-red-300' : 'text-red-600')}>{invalidMessage}</p>
+              <p className={cn('text-xs leading-relaxed', darkMode ? 'text-red-300' : 'text-red-600')}>{invalidMessage}</p>
             ) : preview ? (
-              <p className={cn('text-[10px] leading-relaxed', mutedClass)}>{preview}</p>
+              <p className={cn('text-xs leading-relaxed', mutedClass)}>{preview}</p>
             ) : (
-              <p className={cn('text-[10px] leading-relaxed', mutedClass)}>Choose an hour and minute.</p>
+              <p className={cn('text-xs leading-relaxed', mutedClass)}>Choose an hour and minute.</p>
             )}
           </div>
         </div>
 
         <div className={cn('flex items-center justify-between border-t px-3 py-2.5', darkMode ? 'border-slate-800' : 'border-slate-200')}>
           {allowClear && value ? (
-            <Button type="button" size="sm" variant="ghost" onClick={() => onChange?.('')} className={cn('h-7 px-2 text-[10px]', mutedClass)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => onChange?.('')} className={cn('h-7 px-2 text-xs', mutedClass)}>
               <X className="h-3 w-3" /> Clear
             </Button>
           ) : <span />}
-          <Button type="button" size="sm" onClick={() => setOpen(false)} disabled={invalid || !value} className="h-7 px-2.5 text-[10px]">
+          <Button type="button" size="sm" onClick={() => setOpen(false)} disabled={invalid || !value} className="h-7 px-2.5 text-xs">
             <Check className="h-3 w-3" /> Done
           </Button>
         </div>

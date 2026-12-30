@@ -9,7 +9,6 @@ import rateLimit from 'express-rate-limit';
 import registerSocketEvents, { getOutputRegistry, hasOutput } from './events.js';
 import SimpleSecretManager from './security/secretManager.js';
 import { createTokenService } from './auth/tokens.js';
-import { registerObsDockPairingToken } from './auth/obsDockPairing.js';
 import { createRequestAuthenticator } from './auth/httpAuth.js';
 import { createSocketAuthenticator } from './auth/socketAuth.js';
 import { hasPermission } from './auth/permissions.js';
@@ -28,11 +27,13 @@ import { registerHealthRoutes } from './routes/health.js';
 import { registerIntegrationRoutes } from './routes/integrations.js';
 import { registerAppControlRoutes } from './routes/appControl.js';
 import { registerTemplateRoutes } from './routes/templates.js';
-import { loadPersistedSessionState } from './realtime/sessionPersistence.js';
+import { flushPersistedSessionState, loadPersistedSessionState } from './realtime/sessionPersistence.js';
+import { scheduleStageTimerBoundary } from './realtime/timerScheduler.js';
 import { setLyricsParsingConfig } from './realtime/lyricsParsingConfig.js';
-import { emitControllerEvent } from './realtime/broadcast.js';
+import { emitControllerEvent, setCcliLicenseNumber } from './realtime/broadcast.js';
 import { notifyOutputPresenceChange } from './realtime/state.js';
 import { REALTIME_EVENTS } from '../shared/apiContractRegistry.js';
+import { DEFAULT_BACKEND_PORT, normalizeBackendPort } from '../shared/backendPort.js';
 import { isStorageCapacityError, toStorageWriteFailure } from '../shared/storageErrors.js';
 
 dotenv.config();
@@ -86,13 +87,9 @@ const ADMIN_TOKEN_EXPIRY = secrets.ADMIN_TOKEN_EXPIRY || process.env.ADMIN_TOKEN
 
 global.controllerJoinCode = String(Math.floor(100000 + Math.random() * 900000));
 
-if (process.env.LYRICDISPLAY_OBS_DOCK_PAIRING_TOKEN) {
-  registerObsDockPairingToken(process.env.LYRICDISPLAY_OBS_DOCK_PAIRING_TOKEN);
-}
-
 const app = express();
 const server = http.createServer(app);
-const PORT = process.env.PORT || 4000;
+const PORT = normalizeBackendPort(process.env.PORT, DEFAULT_BACKEND_PORT);
 const isDev = process.env.NODE_ENV === 'development';
 
 const tokenService = createTokenService({
@@ -136,7 +133,7 @@ registerOutputRoutes(app, { getOutputRegistry, hasOutput });
 registerIntegrationRoutes(app, { getOutputRegistry, port: PORT });
 registerAppControlRoutes(app, { localhostOnly });
 registerTemplateRoutes(app, { localhostOnly });
-registerAuthRoutes(app, { secrets, tokenService, localhostOnly });
+registerAuthRoutes(app, { secrets, tokenService, localhostOnly, hasOutput });
 registerConnectionRoutes(app, { authenticateRequest });
 registerMediaRoutes(app, {
   authenticateRequest,
@@ -156,9 +153,11 @@ const io = new Server(server, {
 
 io.use(createSocketAuthenticator({
   verifyToken: tokenService.verifyToken,
+  hasOutput,
 }));
 
 registerSocketEvents(io, { hasPermission });
+scheduleStageTimerBoundary(io);
 
 registerHealthRoutes(app, {
   io,
@@ -170,16 +169,13 @@ registerHealthRoutes(app, {
 });
 
 process.on('message', (message) => {
-  if (message?.type === 'obs-dock-pairing-token') {
-    const registered = registerObsDockPairingToken(message.token);
-    if (registered) {
-      console.log('Registered temporary OBS dock pairing token');
-    }
+  if (message?.type === 'obs-dock-local-auth') {
+    process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = message.enabled ? '1' : '';
     return;
   }
 
-  if (message?.type === 'obs-dock-local-auth') {
-    process.env.LYRICDISPLAY_OBS_DOCK_LOCAL_AUTH = message.enabled ? '1' : '';
+  if (message?.type === 'song-credits-config') {
+    setCcliLicenseNumber(io, message.config?.ccliLicenseNumber);
     return;
   }
 
@@ -193,6 +189,19 @@ process.on('message', (message) => {
   }
 });
 
+// The IPC channel closes when Electron exits, however it exits. Outside Windows nothing else ends
+// this process, and a leftover backend would keep the port from the next launch.
+process.once('disconnect', () => {
+  console.log('Electron has exited; stopping the backend');
+  const exitTimer = setTimeout(() => process.exit(0), 1500);
+  flushPersistedSessionState()
+    .catch((error) => console.warn('Failed to save the session before exit:', error))
+    .finally(() => {
+      clearTimeout(exitTimer);
+      process.exit(0);
+    });
+});
+
 if (!isDev) {
   const frontendPath = path.join(__dirname, '..', 'dist');
   app.use(express.static(frontendPath));
@@ -200,6 +209,11 @@ if (!isDev) {
   app.get('/{*splat}', (req, res) => {
     if (req.path.startsWith('/api/')) {
       return res.status(404).json({ error: 'API endpoint not found' });
+    }
+    const customOutputMatch = req.path.match(/^\/(output[3-6])\/?$/);
+    if (customOutputMatch && !hasOutput(customOutputMatch[1])) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(404).sendFile('index.html', { root: frontendPath });
     }
     return res.sendFile('index.html', { root: frontendPath });
   });

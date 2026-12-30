@@ -1,9 +1,10 @@
 /**
- * Fetch with automatic timeout and abort support
+ * Fetch with automatic timeout and abort support. Both stay in force until the whole body
+ * has arrived, so a server that sends headers and then stalls cannot hang the caller.
  * @param {string} url 
  * @param {object} options 
  * @param {number} timeoutMs - Timeout in milliseconds (default 10s)
- * @returns {Promise<Response>}
+ * @returns {Promise<Response>} Response whose body is already downloaded
  */
 export async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
     const controller = new AbortController();
@@ -33,25 +34,36 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
             ...restOptions,
             signal: controller.signal,
         });
-        clearTimeout(timeoutId);
-        if (externalSignal) {
-            externalSignal.removeEventListener('abort', handleExternalAbort);
-        }
-        return response;
+        const body = await response.arrayBuffer();
+        return new Response(body.byteLength > 0 ? body : null, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        });
     } catch (error) {
-        clearTimeout(timeoutId);
-        if (externalSignal) {
-            externalSignal.removeEventListener('abort', handleExternalAbort);
+        if (externalAbortReason) {
+            throw externalAbortReason;
         }
-        if (error.name === 'AbortError') {
-            if (externalAbortReason) {
-                throw externalAbortReason;
-            }
-            if (timedOut) {
-                throw new Error(`Request timeout after ${timeoutMs}ms`);
-            }
-            throw error;
+        if (timedOut) {
+            throw new Error(`Request timeout after ${timeoutMs}ms`);
+        }
+        // Node reports every DNS, refused, and dropped connection as "fetch failed".
+        if (error?.name === 'TypeError') {
+            throw new Error(`Could not connect to ${new URL(url).hostname}`, { cause: error });
         }
         throw error;
+    } finally {
+        clearTimeout(timeoutId);
+        externalSignal?.removeEventListener('abort', handleExternalAbort);
     }
+}
+
+/**
+ * Describe a failed provider response: its status, plus any short plain-text explanation.
+ * HTML error pages are left out because the message can be shown to the user.
+ */
+export async function describeFailedResponse(response) {
+    const body = await response.text().catch(() => '');
+    const detail = /^\s*</.test(body) ? '' : body.replace(/\s+/g, ' ').trim().slice(0, 160);
+    return detail ? `${response.status} ${detail}` : String(response.status);
 }

@@ -40,6 +40,7 @@ export default function LyricRow({
   highlightedLineIndex,
   isStructureTagLine,
   getNormalGroupLines,
+  isOutputOn = true,
   density = 'default',
 }) {
   const compact = density === 'dock' || density === 'compact';
@@ -52,11 +53,16 @@ export default function LyricRow({
   const isBatchSelected = selectedIndices?.has(index);
   const isActiveSearchMatch = index === highlightedLineIndex && Boolean(searchQuery);
   const timestamp = Array.isArray(lyricsTimestamps) ? lyricsTimestamps[index] : null;
+  const isLive = index === selectedLine;
+  const isPreview = index === previewLine && !isLive;
+  const tallyLabel = isPreview ? 'Preview' : isLive ? (isOutputOn ? 'Live' : 'Cued') : null;
+  const isUngroupHovered = isDesktopApp && currentLine?.type === 'normal-group' && hoveredLineIndex === index;
+  const showTally = Boolean(tallyLabel) && (!isUngroupHovered || tallyLabel === 'Live');
   const hasTimestamp = typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0;
 
   if (typeof currentLine === 'string' && isStructureTagLine(currentLine)) {
     if (!virtualized) {
-      return <div data-line-index={index} className={`${compact ? 'px-2 h-1' : 'px-4 h-2'} pointer-events-none`} />;
+      return <div data-line-index={index} className={`${compact ? 'px-2 h-1' : 'px-3 h-2'} pointer-events-none`} />;
     }
 
     return (
@@ -72,7 +78,7 @@ export default function LyricRow({
     <div
       data-line-index={virtualized ? index : undefined}
       style={virtualized ? getVirtualizedStyle(style) : undefined}
-      className={virtualized ? undefined : compact ? 'px-2' : 'px-4'}
+      className={virtualized ? undefined : compact ? 'px-2' : 'px-3'}
     >
       {sectionLabel && (
         <div className={`${compact ? 'text-[10px]' : 'text-xs'} font-semibold ${compact ? 'mb-1' : virtualized ? 'mb-3' : 'mb-2'} flex items-center gap-2 ${getSectionClassName(isActiveSection, darkMode, virtualized, compact)}`}>
@@ -83,6 +89,7 @@ export default function LyricRow({
       <div
         data-line-index={virtualized ? undefined : index}
         data-preview-line={index === previewLine ? 'true' : undefined}
+        aria-current={isLive ? 'true' : undefined}
         className={`${getLineClassName(index, virtualized, isBatchSelected)} relative`}
         onClick={(event) => handleRowClick(event, index)}
         onContextMenu={(event) => handleContextMenuOpen(event, index)}
@@ -92,10 +99,10 @@ export default function LyricRow({
         onMouseEnter={() => setHoveredLineIndex(index)}
         onMouseLeave={() => setHoveredLineIndex(null)}
       >
-        <div className={hasTimestamp ? 'flex items-stretch gap-3 pr-9' : 'pr-9'}>
+        <div className={`${hasTimestamp ? 'flex items-stretch gap-3 ' : ''}${showTally ? (compact ? 'pr-14' : 'pr-18') : 'pr-9'}`}>
           {hasTimestamp && (
             <div
-              className={`shrink-0 self-stretch rounded-md border px-2 py-1 font-mono ${compact ? 'w-[4.5rem] text-[10px]' : 'w-[5.25rem] text-[11px]'} flex items-center justify-center ${darkMode
+              className={`shrink-0 self-stretch rounded-md border px-2 py-1 font-mono ${compact ? 'w-18 text-[10px]' : 'w-21 text-[11px]'} flex items-center justify-center ${darkMode
                 ? 'border-gray-600 bg-gray-900/35 text-gray-300'
                 : 'border-gray-200 bg-white/80 text-gray-500'
                 }`}
@@ -113,9 +120,30 @@ export default function LyricRow({
               getNormalGroupLines={getNormalGroupLines}
               density={density}
               isActiveSearchMatch={isActiveSearchMatch}
+              tone={isPreview ? 'preview' : isLive && isOutputOn ? 'live' : 'default'}
             />
           </div>
         </div>
+
+        {showTally && (
+          tallyLabel === 'Live' ? (
+            <span
+              className="pointer-events-none absolute right-2.5 top-2.5 z-10 h-1.5 w-1.5 rounded-full bg-red-500"
+              role="img"
+              aria-label="Live"
+              title="Live"
+            />
+          ) : (
+            <span
+              className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-full px-1.5 py-0.5 ${compact ? 'text-[8px]' : 'text-[9px]'} font-bold uppercase tracking-[0.12em] ${isPreview
+                ? darkMode ? 'bg-amber-400/20 text-amber-200' : 'bg-amber-500/15 text-amber-800'
+                : 'bg-red-500/15 text-red-500'
+                }`}
+            >
+              {tallyLabel}
+            </span>
+          )
+        )}
 
         {isDesktopApp && currentLine?.type === 'normal-group' && hoveredLineIndex === index && (
           <Tooltip content="Split this group into two separate lines" side="top" sideOffset={5}>
@@ -123,18 +151,16 @@ export default function LyricRow({
               onClick={(e) => handleSplitGroup(e, index)}
               onMouseEnter={() => setHoveredButtonIndex(index)}
               onMouseLeave={() => setHoveredButtonIndex(null)}
-              className={`absolute top-1.5 right-1.5 rounded-md shadow-sm flex items-center transition-all duration-200 ease-in-out ${hoveredButtonIndex === index ? 'p-1.5 gap-1.5' : 'p-1.5'
-                } ${index === selectedLine
-                  ? 'bg-blue-500 hover:bg-blue-600 text-white border border-blue-400'
-                  : darkMode
-                    ? 'bg-gray-800 hover:bg-gray-900 text-gray-100 border border-gray-600'
-                    : 'bg-white hover:bg-gray-50 text-gray-700 border border-gray-300'
+              className={`absolute right-2 top-1/2 flex h-7 min-w-7 -translate-y-1/2 items-center justify-center rounded-full px-[7.5px] shadow-sm transition-all duration-200 ease-in-out ${hoveredButtonIndex === index ? 'gap-1.5' : 'gap-0'
+                } ${darkMode
+                  ? 'bg-gray-700 hover:bg-gray-600 text-gray-100 border border-gray-500'
+                  : 'bg-white hover:bg-gray-50 text-gray-700 border border-gray-300'
                 }`}
             >
-              <Ungroup className="w-3.5 h-3.5 shrink-0" />
+              <Ungroup className="h-3.25 w-3.25 shrink-0" />
               <span
-                className={`text-xs font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-in-out ${hoveredButtonIndex === index
-                  ? 'max-w-[60px] opacity-100 ml-0'
+                className={`text-[11px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-in-out ${hoveredButtonIndex === index
+                  ? 'max-w-15 opacity-100 ml-0'
                   : 'max-w-0 opacity-0'
                   }`}
               >

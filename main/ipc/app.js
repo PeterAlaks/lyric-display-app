@@ -3,21 +3,24 @@ import { saveDarkModePreference } from '../themePreferences.js';
 import { clearAllFileLogs, getLogPaths } from '../logging.js';
 import { isDev } from '../paths.js';
 import { assertTrustedAppRenderer } from './senderValidation.js';
+import { requestAppDataResetAndRelaunch } from '../appReset.js';
 import {
   getObsDockSetupInfo,
   getObsDockStartupStatus,
   relaunchInObsDockHeadlessMode,
   setObsDockStartupEnabled,
 } from '../obsDockStartup.js';
+import { getBackendPort, getBackendPortStatus } from '../backend.js';
+import { flushRendererPersistentStorage } from '../rendererPersistentStorage.js';
 
 /**
  * Register app-level IPC handlers
  * Handles app version, dark mode, and general app settings
  */
-export function registerAppHandlers({ updateDarkModeMenu }) {
+export function registerAppHandlers({ updateDarkModeMenu, prepareForAppDataReset }) {
   const senderOptions = {
     development: isDev,
-    backendPort: Number(process.env.PORT) || 4000,
+    backendPort: getBackendPort(),
   };
 
   ipcMain.handle('get-dark-mode', () => {
@@ -69,6 +72,7 @@ export function registerAppHandlers({ updateDarkModeMenu }) {
   ipcMain.handle('app:get-runtime-info', () => ({
     success: true,
     isPackaged: app.isPackaged,
+    ...getBackendPortStatus(),
   }));
 
   ipcMain.handle('app:get-log-paths', () => {
@@ -84,6 +88,12 @@ export function registerAppHandlers({ updateDarkModeMenu }) {
     return clearAllFileLogs();
   });
 
+  ipcMain.handle('app:data:reset-and-relaunch', async (event) => {
+    assertTrustedAppRenderer(event, 'app:data:reset-and-relaunch', senderOptions);
+    await prepareForAppDataReset?.();
+    return requestAppDataResetAndRelaunch({ appApi: app });
+  });
+
   ipcMain.handle('app:obs-dock-startup:get', () => getObsDockStartupStatus());
 
   ipcMain.handle('app:obs-dock-startup:set', (_event, { enabled } = {}) => (
@@ -96,6 +106,8 @@ export function registerAppHandlers({ updateDarkModeMenu }) {
 
   ipcMain.handle('app:relaunch', () => {
     try {
+      const storageResult = flushRendererPersistentStorage();
+      if (!storageResult.success) return storageResult;
       app.relaunch();
       app.exit(0);
       return { success: true };

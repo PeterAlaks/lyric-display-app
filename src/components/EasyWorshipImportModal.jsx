@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { FolderOpen, Search, CheckCircle2, AlertCircle, Loader2, ChevronRight, Database } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { FolderOpen, Search, CheckCircle2, AlertCircle, Loader2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -11,6 +11,7 @@ import { REQUEST_MODAL_CLOSE_EVENT } from '@/constants/modalEvents';
 import { ModalActionButton, ModalFooter } from '@/components/modal/modalActions';
 
 export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
+    const dialogRef = useRef(null);
     const [currentStep, setCurrentStep] = useState(STEPS.INTRO);
     const [isVisible, setIsVisible] = useState(isOpen);
     const [isMounted, setIsMounted] = useState(false);
@@ -38,8 +39,8 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
         ? 'bg-gray-700 border-gray-600 text-gray-200'
         : 'bg-white border-gray-300';
     const selectContentClass = darkMode
-        ? 'z-[1450] bg-gray-700 border-gray-600 text-gray-200'
-        : 'z-[1450] bg-white border-gray-300';
+        ? 'z-1450 bg-gray-700 border-gray-600 text-gray-200'
+        : 'z-1450 bg-white border-gray-300';
 
     useEffect(() => {
         if (isOpen) {
@@ -76,7 +77,8 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                         const platform = window.electronAPI.getPlatform();
                         const separator = platform === 'win32' ? '\\' : '/';
                         const documentsPath = result.documentsPath || `${result.homedir}${separator}Documents`;
-                        const docsPath = `${documentsPath}${separator}LyricDisplay${separator}Imported Lyrics from EW`;
+                        // New imports land in the song library so they are indexed and searchable immediately.
+                        const docsPath = `${documentsPath}${separator}LyricDisplay${separator}Lyrics${separator}Imported from EasyWorship`;
                         setDestinationPath(docsPath);
                     }
                 }).catch(err => {
@@ -269,6 +271,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
         if (currentStep === STEPS.PROGRESS && isImporting) {
             return;
         }
+        if (dialogRef.current?.contains(document.activeElement)) document.activeElement.blur();
         resetModal();
         onClose();
     };
@@ -289,20 +292,45 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
         return () => window.removeEventListener(REQUEST_MODAL_CLOSE_EVENT, registerCloseCandidate);
     }, [currentStep, handleClose, isImporting, isOpen, isVisible]);
 
+    useEffect(() => {
+        if (!isOpen || !isVisible || !isMounted) return undefined;
+        const root = dialogRef.current;
+        if (!root?.contains(document.activeElement)) root?.focus({ preventScroll: true });
+        const reclaimFocus = () => {
+            if (!document.activeElement || document.activeElement === document.body) {
+                dialogRef.current?.focus({ preventScroll: true });
+            }
+        };
+        window.addEventListener('keydown', reclaimFocus, true);
+        return () => window.removeEventListener('keydown', reclaimFocus, true);
+    }, [isMounted, isOpen, isVisible]);
+
+    useEffect(() => {
+        if (isOpen && isVisible && isMounted) dialogRef.current?.focus({ preventScroll: true });
+    }, [currentStep, isMounted, isOpen, isVisible]);
+
     if (!isVisible) return null;
 
     const topMenuHeight = typeof document !== 'undefined'
         ? (getComputedStyle(document.body).getPropertyValue('--top-menu-height')?.trim() || '0px')
         : '0px';
+    const availableImportCount = importResults.successful + importResults.skipped;
 
     return (
         <div
-            className="fixed inset-x-0 bottom-0 z-[1400] flex items-center justify-center p-4"
-            style={{ top: topMenuHeight }}>
+            ref={dialogRef}
+            className="fixed inset-x-0 bottom-0 z-1400 flex items-center justify-center p-4 outline-none"
+            style={{ top: topMenuHeight }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="easyworship-import-title"
+            data-modal-root="true"
+            tabIndex={-1}
+        >
             {/* Backdrop */}
             <div
                 className={cn(
-                    "absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-200",
+                    "absolute inset-0 bg-black/50 transition-opacity duration-200",
                     isMounted ? 'opacity-100' : 'opacity-0'
                 )}
                 onClick={currentStep !== STEPS.PROGRESS ? handleClose : undefined}
@@ -311,28 +339,22 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
             {/* Modal */}
             <div
                 className={cn(
-                    'relative w-full max-w-3xl overflow-hidden rounded-2xl border shadow-2xl flex flex-col',
-                    'h-[650px]',
+                    'relative w-full max-w-[clamp(48rem,42vw,56rem)] overflow-hidden rounded-xl border shadow-2xl flex flex-col',
+                    'h-[min(clamp(38rem,78vh,52rem),calc(100vh-6rem))]',
                     'transform transition-all duration-200',
-                    isMounted ? 'translate-y-0 opacity-100 scale-100' : 'translate-y-8 opacity-0 scale-95',
-                    darkMode ? 'bg-gray-900 text-gray-50 border-slate-800/80' : 'bg-white text-gray-900 border-slate-200/80'
+                    isMounted ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.97]',
+                    darkMode ? 'bg-[#1c1c1f] text-gray-50 border-white/10' : 'bg-white text-gray-900 border-black/10'
                 )}
             >
                 {/* Header with Progress */}
                 <div className={cn(
                     'border-b px-6 py-5 shrink-0',
-                    darkMode ? 'border-white/5 bg-slate-950/45' : 'border-slate-900/5 bg-[#f8fafc]'
+                    darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]'
                 )}>
                     <div className="flex items-center gap-3 mb-3">
-                        <div className={cn(
-                            'flex h-11 w-11 items-center justify-center rounded-xl',
-                            darkMode ? 'bg-blue-500/15 text-blue-300' : 'bg-blue-500/10 text-blue-600'
-                        )}>
-                            <Database className="h-6 w-6" />
-                        </div>
                         <div>
-                            <h2 className="text-xl font-semibold">Import Songs from EasyWorship</h2>
-                            <p className={cn('text-sm', darkMode ? 'text-gray-400' : 'text-gray-600')}>
+                            <h2 id="easyworship-import-title" className="text-base font-semibold leading-6">Import Songs from EasyWorship</h2>
+                            <p className={cn('mt-0.5 text-[13px]', darkMode ? 'text-gray-400' : 'text-gray-500')}>
                                 Step {currentStep + 1} of 5
                             </p>
                         </div>
@@ -362,7 +384,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                             <div>
                                 <h3 className="text-lg font-semibold mb-2">Welcome to EasyWorship Song Import</h3>
                                 <p className={cn('text-sm', darkMode ? 'text-gray-400' : 'text-gray-600')}>
-                                    This wizard will help you import songs from your EasyWorship library. We'll convert them to plain text files that work perfectly with LyricDisplay.
+                                    This wizard will help you import songs from your EasyWorship library. Each song is saved as a LyricDisplay Song (.ldsong) with its sections, slides, writers, copyright, and CCLI number, so it shows the same way on every computer.
                                 </p>
                             </div>
 
@@ -425,14 +447,14 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                     </div>
 
                                     {isValid === true && (
-                                        <p className="text-sm text-green-600 dark:text-green-400 mt-2 flex items-center gap-1">
+                                        <p className="text-xs text-green-600 dark:text-green-400 mt-2 flex items-center gap-1">
                                             <CheckCircle2 className="w-4 h-4" />
                                             Found {discoveredSongs.length} song{discoveredSongs.length !== 1 ? 's' : ''} in database
                                         </p>
                                     )}
 
                                     {isValid === false && validationError && (
-                                        <p className="text-sm text-red-600 dark:text-red-400 mt-2 flex items-center gap-1">
+                                        <p className="text-xs text-red-600 dark:text-red-400 mt-2 flex items-center gap-1">
                                             <AlertCircle className="w-4 h-4" />
                                             {validationError}
                                         </p>
@@ -444,7 +466,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                         'p-4 rounded-lg',
                                         darkMode ? 'bg-blue-500/10 border border-blue-500/20' : 'bg-blue-50 border border-blue-100'
                                     )}>
-                                        <p className={cn('text-sm', darkMode ? 'text-blue-300' : 'text-blue-700')}>
+                                        <p className={cn('text-xs', darkMode ? 'text-blue-300' : 'text-blue-700')}>
                                             ✓ Database validated successfully! Click "Next" to select songs to import.
                                         </p>
                                     </div>
@@ -458,7 +480,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                         <div className="space-y-4">
                             <div>
                                 <h3 className="text-lg font-semibold mb-2">Select Songs to Import</h3>
-                                <p className={cn('text-sm', darkMode ? 'text-gray-400' : 'text-gray-600')}>
+                                <p className={cn('text-xs', darkMode ? 'text-gray-400' : 'text-gray-600')}>
                                     Choose which songs you'd like to import. You can search and filter the list below.
                                 </p>
                             </div>
@@ -507,7 +529,7 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                 darkMode ? 'border-gray-700' : 'border-gray-200'
                             )}>
                                 {filteredSongs.length === 0 ? (
-                                    <div className="p-8 text-center text-gray-500">
+                                    <div className="p-8 text-center text-sm text-gray-500">
                                         {searchQuery ? 'No songs match your search' : 'No songs found'}
                                     </div>
                                 ) : (
@@ -525,9 +547,9 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                                     onCheckedChange={() => toggleSong(song.id)}
                                                 />
                                                 <div className="flex-1 min-w-0">
-                                                    <p className="font-medium truncate">{song.title || 'Untitled'}</p>
+                                                    <p className="text-sm font-medium truncate">{song.title || 'Untitled'}</p>
                                                     {song.author && (
-                                                        <p className={cn('text-sm truncate', darkMode ? 'text-gray-400' : 'text-gray-600')}>
+                                                        <p className={cn('text-xs truncate', darkMode ? 'text-gray-400' : 'text-gray-600')}>
                                                             {song.author}
                                                         </p>
                                                     )}
@@ -644,7 +666,9 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                     'w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center',
                                     importResults.failed === 0
                                         ? 'bg-green-500/10 text-green-500'
-                                        : 'bg-yellow-500/10 text-yellow-500'
+                                        : availableImportCount > 0
+                                            ? 'bg-yellow-500/10 text-yellow-500'
+                                            : 'bg-red-500/10 text-red-500'
                                 )}>
                                     {importResults.failed === 0 ? (
                                         <CheckCircle2 className="w-8 h-8" />
@@ -652,9 +676,19 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                         <AlertCircle className="w-8 h-8" />
                                     )}
                                 </div>
-                                <h3 className="text-lg font-semibold mb-2">Import Complete!</h3>
+                                <h3 className="text-lg font-semibold mb-2">
+                                    {importResults.failed === 0
+                                        ? 'Import Complete!'
+                                        : availableImportCount > 0
+                                            ? 'Import Finished with Issues'
+                                            : 'Import Failed'}
+                                </h3>
                                 <p className={cn('text-sm', darkMode ? 'text-gray-400' : 'text-gray-600')}>
-                                    Your songs have been imported and are ready to use.
+                                    {importResults.failed === 0
+                                        ? 'Your selected songs are ready to use in LyricDisplay.'
+                                        : availableImportCount > 0
+                                            ? 'Some songs are ready, but one or more imports failed. Review the errors below.'
+                                            : 'No songs were imported. Review the errors below and try again.'}
                                 </p>
                             </div>
 
@@ -707,13 +741,23 @@ export default function EasyWorshipImportModal({ isOpen, onClose, darkMode }) {
                                 darkMode ? 'bg-blue-500/10 border border-blue-500/20' : 'bg-blue-50 border border-blue-100'
                             )}>
                                 <h4 className={cn('text-sm font-medium mb-2', darkMode ? 'text-blue-300' : 'text-blue-700')}>
-                                    What's Next?
+                                    {availableImportCount > 0 ? 'Next Steps' : 'Try Again'}
                                 </h4>
-                                <ul className={cn('text-sm space-y-1', darkMode ? 'text-blue-300/80' : 'text-blue-600')}>
-                                    <li>• Click "Load Imported Songs" to open the first imported song</li>
-                                    <li>• Or add the import folder in File → Load Lyrics for instant search</li>
-                                    <li>• All files are saved as .txt files compatible with LyricDisplay</li>
-                                </ul>
+                                {availableImportCount > 0 ? (
+                                    <ul className={cn('text-xs space-y-1', darkMode ? 'text-blue-300/80' : 'text-blue-600')}>
+                                        <li>• Open File → Load Lyrics and search by song title; the destination is indexed automatically</li>
+                                        <li>• If the folder is not listed there, use Add folders to index it manually</li>
+                                        <li>• Use "Open Folder" below to view or manage the generated .ldsong files</li>
+                                        {importResults.failed > 0 && (
+                                            <li>• Retry failed songs after resolving the errors shown above</li>
+                                        )}
+                                    </ul>
+                                ) : (
+                                    <ul className={cn('text-xs space-y-1', darkMode ? 'text-blue-300/80' : 'text-blue-600')}>
+                                        <li>• Review each failed import above for the specific conversion error</li>
+                                        <li>• Resolve the lyric-content or file-access issue, then run the import again</li>
+                                    </ul>
+                                )}
                             </div>
                         </div>
                     )}

@@ -6,7 +6,7 @@ import { sanitizeMaxLinesPerGroup } from '../../../shared/lyricsParsing/runtimeC
 export const DEFAULT_ROW_HEIGHT = 48;
 export const ROW_GAP = 8;
 export const VIRTUALIZATION_THRESHOLD = 200;
-export const HORIZONTAL_PADDING_PX = 16;
+export const HORIZONTAL_PADDING_PX = 12;
 
 export default function useLyricsListRows({
   lyrics,
@@ -19,6 +19,7 @@ export default function useLyricsListRows({
   highlightedLineIndex,
   searchQuery,
   darkMode,
+  isOutputOn = true,
   density = 'default',
 }) {
   const compact = density === 'dock' || density === 'compact';
@@ -118,6 +119,10 @@ export default function useLyricsListRows({
       return averageContentHeight + rowGap;
     },
     getRowHeight: (index) => {
+      if (isStructureTagLine(lyrics[index])) {
+        return getInitialRowHeight(index) + rowGap;
+      }
+
       const measured = dynamicRowHeight.getRowHeight?.(index);
       const contentHeight = measured ?? getInitialRowHeight(index);
       return contentHeight + rowGap;
@@ -126,19 +131,21 @@ export default function useLyricsListRows({
       const cleanup = dynamicRowHeight.observeRowElements?.(elements);
       return typeof cleanup === 'function' ? cleanup : () => { };
     },
-  }), [baseRowHeight, dynamicRowHeight, getInitialRowHeight, rowGap]);
+  }), [baseRowHeight, dynamicRowHeight, getInitialRowHeight, isStructureTagLine, lyrics, rowGap]);
 
   const getLineClassName = useCallback(
     (index, isVirtualized = false, isMultiSelected = false) => {
       const padding = compact ? 'px-2.5 py-2' : 'p-3';
-      let base = `${padding} ${compact ? 'rounded-md border text-[13px] leading-snug' : 'rounded'} cursor-pointer transition-colors duration-150 select-none `;
+      let base = `${padding} lyric-line-item-rounded ${compact ? 'border text-[13px] leading-snug' : ''} cursor-pointer transition-colors duration-150 select-none `;
 
       if (compact && darkMode) {
         if (index === previewLine) {
           return `${base}border-amber-300 bg-amber-500/20 text-amber-100 ring-2 ring-amber-300/80 shadow-sm`;
         }
         if (index === selectedLine) {
-          return `${base}border-blue-400 bg-blue-400 text-white shadow-sm`;
+          return isOutputOn
+            ? `${base}border-gray-100 bg-gray-200 text-gray-900 shadow-sm`
+            : `${base}border-red-500/70 bg-gray-900/80 text-gray-100 ring-1 ring-inset ring-red-500/50`;
         }
         if (index === highlightedLineIndex && searchQuery) {
           return `${base}border-amber-400/70 bg-amber-500/15 text-amber-100 ring-1 ring-amber-500/25`;
@@ -154,7 +161,16 @@ export default function useLyricsListRows({
           ? 'bg-amber-500/20 text-amber-100 ring-2 ring-amber-300/90'
           : 'bg-amber-100 text-amber-950 ring-2 ring-amber-500';
       }
-      else if (index === selectedLine) base += 'bg-blue-400 text-white';
+      // Broadcast tally: high-contrast live row while on air, outlined while output is off.
+      else if (index === selectedLine) {
+        base += isOutputOn
+          ? darkMode
+            ? 'bg-gray-200 text-gray-900 shadow-sm shadow-gray-950/30'
+            : 'bg-gray-800 text-white shadow-sm shadow-gray-950/20'
+          : darkMode
+            ? 'bg-gray-800 text-gray-100 ring-2 ring-inset ring-red-500/70'
+            : 'bg-white text-gray-900 ring-2 ring-inset ring-red-500/70';
+      }
       else if (index === highlightedLineIndex && searchQuery)
         base += 'bg-orange-200 text-orange-900 border-2 border-orange-400';
       else if (isMultiSelected)
@@ -167,7 +183,7 @@ export default function useLyricsListRows({
           : 'bg-gray-100 text-gray-700 hover:bg-gray-200';
       return base;
     },
-    [compact, selectedLine, previewLine, highlightedLineIndex, searchQuery, darkMode]
+    [compact, selectedLine, previewLine, highlightedLineIndex, searchQuery, darkMode, isOutputOn]
   );
 
   return {

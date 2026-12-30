@@ -1,203 +1,269 @@
 /**
- * Measures how many lines a text will occupy with given styling
- * Accounts for translation lines (text with \n) by rendering them as separate blocks
- * @param {Object} params - Measurement parameters
- * @param {string} params.text - The text to measure
- * @param {number} params.testFontSize - Font size to test in pixels
- * @param {string} params.fontStyle - Font family name
- * @param {boolean} params.bold - Whether text is bold
- * @param {boolean} params.italic - Whether text is italic
- * @param {number} params.horizontalMarginRem - Horizontal margin in rem units
- * @param {Function} params.processDisplayText - Function to process text (e.g., uppercase)
- * @returns {number} Number of lines the text will occupy
+ * Max-lines fitting: how a lyric output shrinks a line that would wrap past its max lines.
+ *
+ * These rules are DOM-free. useMaxLinesFit drives them with measurements taken from a hidden
+ * copy of the lyric laid out beside the visible one, at the same width and with the same type.
  */
-export const measureLineCount = ({
-  text,
-  testFontSize,
-  fontStyle,
-  bold,
-  italic,
-  horizontalMarginRem,
-  processDisplayText,
-  maxLinesEnabled = false,
-  maxLines = 3,
-  containerWidth = null,
-}) => {
-  const processedText = processDisplayText(text);
 
-  if (processedText.includes('\n')) {
+const DEFAULT_FONT_SIZE = 48;
+const DEFAULT_MAX_LINES = 3;
+const DEFAULT_MIN_FONT_SIZE = 24;
+const DEFAULT_BAND_LINES = 3;
 
-    const segments = processedText.split('\n').filter(s => s.trim());
-    let totalLines = 0;
-    let totalGapHeight = 0;
+export const MAX_LINES_LIMITS = Object.freeze({ min: 1, max: 10 });
+export const MIN_FONT_SIZE_LIMITS = Object.freeze({ min: 12, max: 100 });
 
-    let GAP_PX = 4;
-    let rootFontSize = 16;
-    try {
-      rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      GAP_PX = 0.25 * rootFontSize;
-    } catch { }
+const toFiniteNumber = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
 
-    const viewportWidth = window.innerWidth;
-    const horizontalMarginPx = horizontalMarginRem * rootFontSize;
-    const availableWidth = containerWidth && containerWidth > 0
-      ? containerWidth
-      : Math.max(0, viewportWidth - (2 * horizontalMarginPx));
+const clampWhole = (value, { min, max }, fallback) => {
+  const number = toFiniteNumber(value);
+  if (number === null) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+};
 
-    segments.forEach((segment, index) => {
-      const tempDiv = document.createElement('div');
-      tempDiv.style.position = 'absolute';
-      tempDiv.style.visibility = 'hidden';
-      tempDiv.style.fontFamily = fontStyle;
-      tempDiv.style.fontSize = `${testFontSize}px`;
-      tempDiv.style.fontWeight = bold ? 'bold' : 'normal';
-      tempDiv.style.fontStyle = italic ? 'italic' : 'normal';
-      tempDiv.style.lineHeight = '1';
-      tempDiv.style.textAlign = 'center';
-      tempDiv.style.whiteSpace = 'pre-wrap';
-      tempDiv.style.wordWrap = 'break-word';
-      tempDiv.style.wordBreak = 'break-word';
-      tempDiv.style.overflowWrap = 'break-word';
-      tempDiv.style.width = `${availableWidth}px`;
+export const normalizeMaxLines = (value) => clampWhole(value, MAX_LINES_LIMITS, DEFAULT_MAX_LINES);
 
-      const displayText = index > 0
-        ? segment.replace(/^[\[({<]|[\])}>\s]*$/g, '').trim()
-        : segment;
+/**
+ * Resolves an output's max-lines settings into the limits the fitter works with. The minimum
+ * never exceeds the preferred size, so fitting only ever shrinks text.
+ *
+ * @returns {{ enabled: boolean, maxLines: number, minFontSize: number, preferredFontSize: number }}
+ */
+export const resolveMaxLinesFit = ({ maxLinesEnabled, maxLines, minFontSize, fontSize } = {}) => {
+  const requestedSize = toFiniteNumber(fontSize);
+  const preferredFontSize = requestedSize !== null && requestedSize > 0 ? requestedSize : DEFAULT_FONT_SIZE;
+  const minimum = clampWhole(minFontSize, MIN_FONT_SIZE_LIMITS, DEFAULT_MIN_FONT_SIZE);
 
-      tempDiv.textContent = displayText;
-      document.body.appendChild(tempDiv);
-
-      const computedStyle = window.getComputedStyle(tempDiv);
-      const computedLineHeight = parseFloat(computedStyle.lineHeight);
-      const actualLineHeight = isNaN(computedLineHeight) ? testFontSize * 1 : computedLineHeight;
-
-      const totalHeight = tempDiv.scrollHeight;
-      const rawLines = totalHeight / actualLineHeight;
-      const segmentLines = (rawLines % 1 < 0.15) ? Math.floor(rawLines) : Math.ceil(rawLines);
-
-      document.body.removeChild(tempDiv);
-
-      totalLines += segmentLines;
-      if (index > 0) totalGapHeight += GAP_PX;
-    });
-
-    const lineHeightPx = testFontSize * 1;
-    const totalLineUnits = totalLines + (totalGapHeight / lineHeightPx);
-    const finalLineCount = (totalLineUnits % 1 < 0.15) ? Math.floor(totalLineUnits) : Math.ceil(totalLineUnits);
-    return finalLineCount;
-  } else {
-
-    const tempDiv = document.createElement('div');
-    tempDiv.style.position = 'absolute';
-    tempDiv.style.visibility = 'hidden';
-    tempDiv.style.fontFamily = fontStyle;
-    tempDiv.style.fontSize = `${testFontSize}px`;
-    tempDiv.style.fontWeight = bold ? 'bold' : 'normal';
-    tempDiv.style.fontStyle = italic ? 'italic' : 'normal';
-    tempDiv.style.lineHeight = '1';
-    tempDiv.style.textAlign = 'center';
-    tempDiv.style.whiteSpace = 'pre-wrap';
-    tempDiv.style.wordWrap = 'break-word';
-    tempDiv.style.wordBreak = 'break-word';
-    tempDiv.style.overflowWrap = 'break-word';
-
-    let rootFontSize = 16;
-    try {
-      rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    } catch { }
-    const viewportWidth = window.innerWidth;
-    const horizontalMarginPx = horizontalMarginRem * rootFontSize;
-    const availableWidth = containerWidth && containerWidth > 0
-      ? containerWidth
-      : Math.max(0, viewportWidth - (2 * horizontalMarginPx));
-    tempDiv.style.width = `${availableWidth}px`;
-
-    tempDiv.textContent = processedText;
-    document.body.appendChild(tempDiv);
-
-    const computedStyle = window.getComputedStyle(tempDiv);
-    const computedLineHeight = parseFloat(computedStyle.lineHeight);
-    const actualLineHeight = isNaN(computedLineHeight) ? testFontSize * 1 : computedLineHeight;
-    const totalHeight = tempDiv.scrollHeight;
-    const rawLines = totalHeight / actualLineHeight;
-    const lineCount = (rawLines % 1 < 0.15) ? Math.floor(rawLines) : Math.ceil(rawLines);
-
-    document.body.removeChild(tempDiv);
-    return lineCount;
-  }
+  return {
+    enabled: Boolean(maxLinesEnabled),
+    maxLines: normalizeMaxLines(maxLines),
+    minFontSize: Math.min(minimum, preferredFontSize),
+    preferredFontSize,
+  };
 };
 
 /**
- * Calculates the optimal font size to fit text within max lines constraint
- * @param {Object} params - Calculation parameters
- * @param {string} params.text - The text to fit
- * @param {number} params.fontSize - User's preferred font size
- * @param {number} params.maxLines - Maximum allowed lines
- * @param {number} params.minFontSize - Minimum allowed font size
- * @param {string} params.fontStyle - Font family name
- * @param {boolean} params.bold - Whether text is bold
- * @param {boolean} params.italic - Whether text is italic
- * @param {number} params.horizontalMarginRem - Horizontal margin in rem units
- * @param {Function} params.processDisplayText - Function to process text
- * @param {number|null} params.currentAdjustedSize - Current adjusted font size (for optimization)
- * @returns {Object} Result object with adjustedSize and isTruncated properties
+ * Finds the largest whole font size, up to the preferred size, at which a lyric wraps to at
+ * most `maxLines` lines. `countLinesAt(size)` lays the lyric out at `size` and counts its lines.
+ *
+ * Most lyrics fit at the preferred size, which costs one layout. A longer lyric is first tried
+ * at the size its line count suggests, then bisected, so a fit costs about log2(range) layouts.
+ * Every size returned was measured to fit, except the floor: when even the minimum overflows,
+ * the minimum comes back with `truncated` set and the output clamps the lyric to max lines.
+ *
+ * @param {Object} params
+ * @param {number} params.preferredFontSize
+ * @param {number} params.minFontSize
+ * @param {number} params.maxLines
+ * @param {(fontSize: number) => number} params.countLinesAt
+ * @returns {{ fontSize: number, fitted: boolean, truncated: boolean }}
+ *   `fitted` is set when the lyric was drawn below its preferred size.
  */
-export const calculateOptimalFontSize = ({
-  text,
-  fontSize,
-  maxLines,
-  minFontSize,
-  fontStyle,
-  bold,
-  italic,
-  horizontalMarginRem,
-  processDisplayText,
-  currentAdjustedSize,
+export const searchFittingFontSize = ({ preferredFontSize, minFontSize, maxLines, countLinesAt }) => {
+  const fits = (fontSize) => (Number(countLinesAt(fontSize)) || 0) <= maxLines;
+  const preferredLines = Number(countLinesAt(preferredFontSize)) || 0;
+
+  if (preferredLines <= maxLines) {
+    return { fontSize: preferredFontSize, fitted: false, truncated: false };
+  }
+
+  const floor = Math.ceil(minFontSize);
+  let low = floor;
+  let high = Math.ceil(preferredFontSize) - 1;
+  if (high < low) {
+    return { fontSize: preferredFontSize, fitted: false, truncated: true };
+  }
+
+  // Wrapped text grows about in proportion to its size, which makes a close first guess.
+  let candidate = Math.min(high, Math.max(low, Math.floor((preferredFontSize * maxLines) / preferredLines)));
+  let best = null;
+  while (low <= high) {
+    if (fits(candidate)) {
+      best = candidate;
+      low = candidate + 1;
+    } else {
+      high = candidate - 1;
+    }
+    candidate = low + Math.floor((high - low) / 2);
+  }
+
+  return best === null
+    ? { fontSize: floor, fitted: true, truncated: true }
+    : { fontSize: best, fitted: true, truncated: false };
+};
+
+/**
+ * A computed CSS line height in pixels. Chromium reports number line heights in pixels; a bare
+ * number is a multiple of the font size, and `normal` is close to 1.2 times it.
+ */
+export const resolveLineHeightPx = (lineHeight, fontSize) => {
+  const value = String(lineHeight ?? '').trim();
+  const number = parseFloat(value);
+  if (Number.isFinite(number) && number > 0) {
+    return value.endsWith('px') ? number : number * fontSize;
+  }
+  return fontSize * 1.2;
+};
+
+/**
+ * Lines a stack of lyric blocks wraps to. Each block (a lyric line, or the translation under
+ * it) is a run of line boxes of its own line height, so its height over that line height counts
+ * its lines. Rounding absorbs whole-pixel layout heights; an empty block draws no lines.
+ *
+ * @param {Array<{ height: number, lineHeight: number }>} blocks
+ */
+export const countRenderedLines = (blocks = []) => blocks.reduce((total, { height, lineHeight }) => {
+  if (!(height > 0) || !(lineHeight > 0)) return total;
+  return total + Math.max(1, Math.round(height / lineHeight));
+}, 0);
+
+/**
+ * Lines of text a custom-height lyric band is sized for. A locked band follows max lines, and
+ * no band asks for more lines than max lines lets a lyric wrap to.
+ */
+export const resolveBackgroundBandLines = ({
+  backgroundBandLockedToMaxLines = false,
+  backgroundBandCustomLines,
   maxLinesEnabled = false,
-  containerWidth = null,
-}) => {
-  const targetMaxLines = Math.max(1, Math.min(10, maxLines));
-  const targetMinSize = Math.max(12, Math.min(100, minFontSize));
+  maxLines,
+} = {}) => {
+  const maxLinesValue = normalizeMaxLines(maxLines);
+  if (maxLinesEnabled && backgroundBandLockedToMaxLines) return maxLinesValue;
 
-  let currentLineCount = measureLineCount({
-    text,
-    testFontSize: fontSize,
-    fontStyle,
-    bold,
-    italic,
-    horizontalMarginRem,
-    processDisplayText,
-    maxLinesEnabled,
-    maxLines,
-    containerWidth,
-  });
+  const customLines = toFiniteNumber(backgroundBandCustomLines);
+  const lines = customLines !== null && customLines >= 1
+    ? Math.round(customLines)
+    : (maxLinesEnabled ? maxLinesValue : DEFAULT_BAND_LINES);
+  return maxLinesEnabled ? Math.min(lines, maxLinesValue) : lines;
+};
 
-  if (currentLineCount <= targetMaxLines) {
-    return { adjustedSize: null, isTruncated: false };
+// Truncation: a lyric that overflows max lines even at the minimum size is drawn cut short with
+// an ellipsis. Only the kept text is rendered. Clipping the full lyric at its box edge let the
+// next line show through, because glyphs and shadows extend past their line boxes.
+
+const ELLIPSIS = '…';
+
+const createSegmenter = (granularity) => (
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity })
+    : null
+);
+
+const splitGraphemes = (text) => {
+  const segmenter = createSegmenter('grapheme');
+  return segmenter ? Array.from(segmenter.segment(text), ({ segment }) => segment) : Array.from(text);
+};
+
+/**
+ * The pieces a lyric can be cut between: each word with the spaces and punctuation that follow
+ * it. Word boundaries come from the browser's segmenter, so languages written without spaces
+ * still break between words.
+ */
+export const splitTruncationPieces = (text) => {
+  const value = String(text ?? '');
+  if (!value) return [];
+
+  const segmenter = createSegmenter('word');
+  if (!segmenter) return value.match(/\s*\S+\s*/g) || [value];
+
+  const pieces = [];
+  let leading = '';
+  for (const { segment, isWordLike } of segmenter.segment(value)) {
+    if (isWordLike) {
+      pieces.push(leading + segment);
+      leading = '';
+    } else if (pieces.length === 0) {
+      leading += segment;
+    } else {
+      pieces[pieces.length - 1] += segment;
+    }
+  }
+  if (leading) pieces.push(leading);
+  return pieces;
+};
+
+/** Kept text without trailing spaces or separators, then an ellipsis. */
+export const formatTruncatedText = (text) => (
+  `${String(text ?? '').replace(/[\s,;:.!?\u2013\u2014-]+$/u, '')}${ELLIPSIS}`
+);
+
+const findLongestFittingPrefix = (count, fits) => {
+  let low = 1;
+  let high = count;
+  let best = 0;
+  while (low <= high) {
+    const candidate = low + Math.floor((high - low) / 2);
+    if (fits(candidate)) {
+      best = candidate;
+      low = candidate + 1;
+    } else {
+      high = candidate - 1;
+    }
+  }
+  return best;
+};
+
+/**
+ * Where an overflowing lyric is cut. Blocks (a lyric line, the translation under it) are kept
+ * whole while they fit; the block that crosses max lines keeps the lines that remain. When the
+ * kept blocks fill max lines exactly, the last of them takes the ellipsis instead.
+ *
+ * @param {number[]} blockLineCounts - Lines each block wraps to at the minimum size.
+ * @returns {null | { keepBlocks: number, cutBlock: number, linesLeft: number }}
+ *   null when the blocks already fit.
+ */
+export const planTruncation = (blockLineCounts, maxLines) => {
+  let used = 0;
+  for (let index = 0; index < blockLineCounts.length; index += 1) {
+    const lines = blockLineCounts[index];
+    if (used + lines <= maxLines) {
+      used += lines;
+      continue;
+    }
+
+    const linesLeft = maxLines - used;
+    if (linesLeft > 0) return { keepBlocks: index, cutBlock: index, linesLeft };
+    for (let previous = index - 1; previous >= 0; previous -= 1) {
+      if (blockLineCounts[previous] > 0) {
+        return { keepBlocks: previous, cutBlock: previous, linesLeft: blockLineCounts[previous] };
+      }
+    }
+    return { keepBlocks: index, cutBlock: index, linesLeft: maxLines };
+  }
+  return null;
+};
+
+/**
+ * The text each block draws once an overflowing lyric is cut to max lines, or null when it
+ * fits. The cut block keeps as many whole words as fit with the ellipsis; a single word wider
+ * than its lines is cut inside the word.
+ *
+ * @param {Object} params
+ * @param {string[]} params.texts - Each block's full text.
+ * @param {number[]} params.blockLineCounts - Lines each block wraps to at the minimum size.
+ * @param {number} params.maxLines
+ * @param {(blockIndex: number, text: string) => number} params.countLinesOf - Lines `text`
+ *   wraps to when drawn as that block at the minimum size.
+ * @returns {string[]|null} One entry per drawn block; blocks after the cut are dropped.
+ */
+export const truncateLyricBlocks = ({ texts, blockLineCounts, maxLines, countLinesOf }) => {
+  const plan = planTruncation(blockLineCounts, maxLines);
+  if (!plan) return null;
+
+  const fits = (kept) => countLinesOf(plan.cutBlock, formatTruncatedText(kept)) <= plan.linesLeft;
+  const pieces = splitTruncationPieces(texts[plan.cutBlock]);
+  const keptPieces = findLongestFittingPrefix(pieces.length, (count) => fits(pieces.slice(0, count).join('')));
+  let kept = pieces.slice(0, keptPieces).join('');
+
+  if (keptPieces === 0 && pieces.length > 0) {
+    const graphemes = splitGraphemes(pieces[0]);
+    const keptGraphemes = findLongestFittingPrefix(graphemes.length, (count) => fits(graphemes.slice(0, count).join('')));
+    kept = graphemes.slice(0, keptGraphemes).join('');
   }
 
-  let testSize = fontSize;
-  while (testSize > targetMinSize && currentLineCount > targetMaxLines) {
-    testSize -= 1;
-    currentLineCount = measureLineCount({
-      text,
-      testFontSize: testSize,
-      fontStyle,
-      bold,
-      italic,
-      horizontalMarginRem,
-      processDisplayText,
-      maxLinesEnabled,
-      maxLines,
-      containerWidth,
-    });
-  }
-
-  if (currentLineCount <= targetMaxLines) {
-
-    return { adjustedSize: testSize, isTruncated: false };
-  } else {
-
-    return { adjustedSize: targetMinSize, isTruncated: true };
-  }
+  return [...texts.slice(0, plan.keepBlocks), formatTruncatedText(kept)];
 };

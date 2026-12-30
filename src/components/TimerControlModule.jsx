@@ -1,21 +1,23 @@
 import React from 'react';
-import { CalendarClock, Settings2 } from 'lucide-react';
+import { CalendarClock, CloudDownload, Settings2 } from 'lucide-react';
 import { useControlSocket } from '../context/ControlSocketProvider';
 import useModal from '../hooks/useModal';
 import useSharedTimer from '../hooks/useSharedTimer';
 import useToast from '../hooks/useToast';
+import useScheduleImports from '../hooks/useScheduleImports';
 import {
   DEFAULT_TIMER_CONTROL_SETTINGS,
   DEFAULT_TIMER_DISPLAY,
+  applyScheduleItemDuration,
   formatGlobalClock,
   getRemainingMs,
   getTimerDisplay,
   getTimerIntensity,
   getTimerProgress,
-  getTimerToggleProps,
   minutesToMs,
   normalizeTimerControlSettings,
   secondsToMs,
+  shouldFlashTimerDisplay,
   shouldShowGlobalClockDuringPause,
   splitClockPeriod,
 } from '../utils/timerUtils';
@@ -27,14 +29,19 @@ import {
 } from '../../shared/transitionSettings.js';
 import {
   TIMER_SCHEDULE_STORAGE_KEY,
+  clearTimerScheduleSettings,
   readTimerScheduleSnapshot,
   saveTimerScheduleSnapshot,
 } from '../utils/timerScheduleStorage.js';
 import { useDarkModeState, useTimerControlSettings, useTimerDisplaySettings } from '../hooks/useStoreSelectors';
+import useAutoFitText, { getTextFitShape } from '../hooks/useAutoFitText';
+import { createTimerRenderClock } from '../utils/timerRenderClock.js';
 import TimerControlLayout from './TimerControlLayout';
 import { isCommandFocusProtected } from '../../shared/commandSafetyPolicy.js';
 import {
+  assignScheduleItemDuration,
   calculateScheduleProjection,
+  formatScheduleDurationSummary,
   normalizeScheduleDocument,
   resolveScheduleOccurrence,
   resolveScheduleTime,
@@ -73,30 +80,6 @@ const usePreviewClock = (enabled, intervalMs = 1000) => {
   return now;
 };
 
-const useWindowActive = () => {
-  const getActive = React.useCallback(() => {
-    if (typeof document === 'undefined') return true;
-    return document.visibilityState !== 'hidden' && document.hasFocus();
-  }, []);
-  const [active, setActive] = React.useState(getActive);
-
-  React.useEffect(() => {
-    const updateActive = () => setActive(getActive());
-    window.addEventListener('focus', updateActive);
-    window.addEventListener('blur', updateActive);
-    document.addEventListener('visibilitychange', updateActive);
-    updateActive();
-
-    return () => {
-      window.removeEventListener('focus', updateActive);
-      window.removeEventListener('blur', updateActive);
-      document.removeEventListener('visibilitychange', updateActive);
-    };
-  }, [getActive]);
-
-  return active;
-};
-
 const usePageVisible = () => {
   const getVisible = React.useCallback(() => {
     if (typeof document === 'undefined') return true;
@@ -117,19 +100,43 @@ const usePageVisible = () => {
   return visible;
 };
 
+/**
+ * The preview's clock: it re-renders on the same timer-second boundaries as the projected time
+ * display, so both change digits together every second whether or not this window has focus.
+ * Only this memoized preview re-renders, never the whole module. A minimized window renders
+ * nothing and catches up the moment it is shown again.
+ */
+const useTimerPreviewNow = (timerState, enabled) => {
+  const [now, setNow] = React.useState(Date.now);
+  const pageVisible = usePageVisible();
+  const timerStateRef = React.useRef(timerState);
+
+  React.useEffect(() => {
+    timerStateRef.current = timerState;
+  }, [timerState]);
+
+  React.useEffect(() => {
+    if (!enabled || !pageVisible) return undefined;
+    return createTimerRenderClock({
+      getTimerState: () => timerStateRef.current,
+      activeRenderIntervalMs: 1000,
+      setIntervalFn: window.setInterval.bind(window),
+      clearIntervalFn: window.clearInterval.bind(window),
+      onRender: setNow,
+    });
+  }, [enabled, pageVisible, timerState.paused, timerState.running, timerState.status]);
+
+  return now;
+};
+
 const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = false, scheduleItems = [] }) => {
   const showSecondaryText = displaySettings.showSecondaryText !== false;
   const needsClock = timerState.running || timerState.paused || displaySettings.showGlobalClock;
-  const windowActive = useWindowActive();
-  const pageVisible = usePageVisible();
-  const timerActive = timerState.running || timerState.paused;
-  const previewTickMs = pageVisible
-    ? (timerActive ? (windowActive ? 1000 : 2000) : (windowActive ? 1000 : 5000))
-    : 15000;
-  const now = usePreviewClock(needsClock, previewTickMs);
+  const now = useTimerPreviewNow(timerState, needsClock);
   const displayValue = React.useMemo(() => getTimerDisplay(timerState, now), [timerState, now]);
   const intensity = React.useMemo(() => getTimerIntensity(timerState, now), [timerState, now]);
   const progress = React.useMemo(() => getTimerProgress(timerState, now), [timerState, now]);
+  const flashing = shouldFlashTimerDisplay(timerState, displaySettings, now);
   const accent = intensity === 'critical' ? '#EF4444' : intensity === 'warning' ? '#F59E0B' : displaySettings.accentColor;
   const globalClockValue = React.useMemo(() => formatGlobalClock(now, {
     clockHour12: displaySettings.clockHour12,
@@ -145,43 +152,82 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
     ? timerState.activeSetIndex + 1
     : 0;
   const nextScheduleItem = scheduleItems[nextScheduleIndex] || null;
+  const previewValue = showPausedGlobalClock ? globalClockParts.time : displayValue;
+  const autoFitEnabled = displaySettings.timerFontSizeMode !== 'manual';
+  const previewFitKey = React.useMemo(() => [
+    'timer-control-preview',
+    getTextFitShape(previewValue),
+    showPausedGlobalClock && globalClockParts.period ? 'with-period' : 'without-period',
+    displaySettings.timerFontFamily,
+    displaySettings.timerBold ? '700' : '400',
+    displaySettings.timerItalic ? 'italic' : 'normal',
+    displaySettings.timerUnderline ? 'underline' : 'none',
+  ].join('|'), [
+    displaySettings.timerBold,
+    displaySettings.timerFontFamily,
+    displaySettings.timerItalic,
+    displaySettings.timerUnderline,
+    globalClockParts.period,
+    previewValue,
+    showPausedGlobalClock,
+  ]);
+  const { containerRef, textRef, fontSize: autoFontSize } = useAutoFitText({
+    enabled: autoFitEnabled,
+    fitKey: previewFitKey,
+  });
+  const previewFontSize = autoFitEnabled
+    ? (autoFontSize || 64)
+    : (Number(displaySettings.timerFontSize) || 180);
+  const previewJustifyContent = displaySettings.timerAlign === 'left'
+    ? 'flex-start'
+    : displaySettings.timerAlign === 'right'
+      ? 'flex-end'
+      : 'center';
 
   return (
     <div className="space-y-3">
       <div
-        className="flex min-h-[285px] flex-col items-center justify-center rounded-lg px-6"
+        className="flex aspect-video max-h-[48vh] min-h-64 w-full min-w-0 flex-col items-center overflow-hidden rounded-md px-6"
         style={{ background: paintToCss(displaySettings.backgroundPaint, displaySettings.backgroundColor || '#000000') }}
       >
         {showSecondaryText && (
-          <div className="text-xs font-semibold mb-4" style={{ color: accent }}>
+          <div className="mb-4 mt-6 shrink-0 text-xs font-semibold" style={{ color: accent }}>
             {showPausedGlobalClock ? 'Current Time' : (timerState.phase === 'indicator' ? timerState.indicatorLabel : (timerState.label || displaySettings.label))}
           </div>
         )}
         <div
-          className="leading-none max-w-full"
-          style={{
-            color: intensity === 'critical' ? '#EF4444' : displaySettings.textColor,
-            fontFamily: displaySettings.timerFontFamily,
-            fontSize: displaySettings.timerFontSizeMode === 'manual' ? `${displaySettings.timerFontSize}px` : 'clamp(4rem, 12vw, 10rem)',
-            fontWeight: displaySettings.timerBold ? 700 : 400,
-            fontStyle: displaySettings.timerItalic ? 'italic' : 'normal',
-            textDecoration: displaySettings.timerUnderline ? 'underline' : 'none',
-            textAlign: displaySettings.timerAlign,
-            fontVariantNumeric: 'tabular-nums',
-            fontFeatureSettings: '"tnum" 1, "lnum" 1',
-            whiteSpace: 'nowrap',
-          }}
+          ref={containerRef}
+          className="flex min-h-0 w-full flex-1 items-center overflow-hidden"
+          style={{ justifyContent: previewJustifyContent }}
         >
-          {showPausedGlobalClock ? globalClockParts.time : displayValue}
-          {showPausedGlobalClock && globalClockParts.period && <span style={PERIOD_STYLE}>{globalClockParts.period}</span>}
+          <span
+            ref={textRef}
+            className="inline-block shrink-0 leading-none"
+            style={{
+              color: intensity === 'critical' ? '#EF4444' : displaySettings.textColor,
+              fontFamily: displaySettings.timerFontFamily,
+              fontSize: `${previewFontSize}px`,
+              fontWeight: displaySettings.timerBold ? 700 : 400,
+              fontStyle: displaySettings.timerItalic ? 'italic' : 'normal',
+              textDecoration: displaySettings.timerUnderline ? 'underline' : 'none',
+              textAlign: displaySettings.timerAlign,
+              fontVariantNumeric: 'tabular-nums',
+              fontFeatureSettings: '"tnum" 1, "lnum" 1',
+              whiteSpace: 'nowrap',
+              animation: flashing ? 'timerPulse 1s infinite' : 'none',
+            }}
+          >
+            {previewValue}
+            {showPausedGlobalClock && globalClockParts.period && <span style={PERIOD_STYLE}>{globalClockParts.period}</span>}
+          </span>
         </div>
         {showSecondaryText && !showPausedGlobalClock && timerState.sets?.length > 1 && (
-          <div className="mt-4 text-xs text-white/70">
+          <div className="mt-4 shrink-0 text-xs text-white/70">
             {timerState.activeSetIndex + 1} of {timerState.sets.length}
           </div>
         )}
         {displaySettings.showProgress && !showPausedGlobalClock && (
-          <div className="mt-8 w-full h-2 rounded-full bg-white/15 overflow-hidden">
+          <div className="mb-6 mt-8 h-2 w-full shrink-0 overflow-hidden rounded-full bg-white/15">
             <div className="h-full rounded-full" style={{ width: `${progress * 100}%`, backgroundColor: accent }} />
           </div>
         )}
@@ -189,7 +235,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
 
       {scheduleMode && (
         <div
-          className="flex w-full items-center justify-between gap-6 rounded-lg border px-6 py-4"
+          className="flex w-full items-center justify-between gap-6 rounded-md border px-6 py-4"
           style={{
             background: paintToCss(displaySettings.backgroundPaint, displaySettings.backgroundColor || '#000000'),
             borderColor: 'rgba(255,255,255,0.14)',
@@ -200,8 +246,14 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
             <span className="block truncate text-sm font-semibold text-white/85">
               {nextScheduleItem?.label || (scheduleItems.length > 0 ? 'End of schedule' : 'No schedule loaded')}
             </span>
+            {/* Who leads it, or other operator notes (e.g. sent from a church dashboard); never projected. */}
+            {nextScheduleItem?.notes && (
+              <span className="mt-0.5 block truncate text-xs text-white/65" title={nextScheduleItem.notes}>
+                {nextScheduleItem.notes}
+              </span>
+            )}
             {nextScheduleItem && (
-              <span className="mt-0.5 block text-[10px] text-white/45">
+              <span className="mt-0.5 block text-xs text-white/45">
                 Item {nextScheduleIndex + 1} of {scheduleItems.length}
               </span>
             )}
@@ -211,7 +263,7 @@ const TimerPreview = React.memo(({ timerState, displaySettings, scheduleMode = f
 
       {showSecondaryText && displaySettings.showGlobalClock && !showPausedGlobalClock && (
         <div
-          className="flex w-full items-center justify-between rounded-lg border px-6 py-4"
+          className="flex w-full items-center justify-between rounded-md border px-6 py-4"
           style={{
             background: paintToCss(displaySettings.backgroundPaint, displaySettings.backgroundColor || '#000000'),
             borderColor: 'rgba(255,255,255,0.14)',
@@ -300,6 +352,7 @@ const TimerControlModule = () => {
     scheduleEventDate,
     scheduleScheduledStartAt,
     scheduleIdealEndTime,
+    scheduleReceivedKey,
     scheduleShowGlobalTimeDuringManualItems,
     scheduleNotificationsEnabled,
   } = controlSettings;
@@ -341,24 +394,10 @@ const TimerControlModule = () => {
         scheduleClearedDuringRunRef.current = Boolean(
           (currentTimer?.running || currentTimer?.paused) && currentTimer?.sets?.length > 0
         );
-        const clearedSettings = {
-          ...latestControlSettingsRef.current,
-          useSets: true,
-          sets: [],
-          scheduleTitle: DEFAULT_TIMER_CONTROL_SETTINGS.scheduleTitle,
-          scheduleEventStartTime: '',
-          scheduleEventDate: '',
-          scheduleScheduledStartAt: null,
-          scheduleIdealEndTime: '',
-          scheduleShowGlobalTimeDuringManualItems: DEFAULT_TIMER_CONTROL_SETTINGS.scheduleShowGlobalTimeDuringManualItems,
-          showGlobalClockDuringPause: DEFAULT_TIMER_CONTROL_SETTINGS.showGlobalClockDuringPause,
-          scheduleNotificationsEnabled: DEFAULT_TIMER_CONTROL_SETTINGS.scheduleNotificationsEnabled,
-          autoStartNext: DEFAULT_TIMER_CONTROL_SETTINGS.autoStartNext,
-          indicatorEnabled: DEFAULT_TIMER_CONTROL_SETTINGS.indicatorEnabled,
-          indicatorSeconds: DEFAULT_TIMER_CONTROL_SETTINGS.indicatorSeconds,
-          indicatorLabel: DEFAULT_TIMER_CONTROL_SETTINGS.indicatorLabel,
-          settingsUpdatedAt: Date.now(),
-        };
+        const clearedSettings = clearTimerScheduleSettings(
+          latestControlSettingsRef.current,
+          Date.now(),
+        );
         latestControlSettingsRef.current = clearedSettings;
         updateTimerControlSettings(clearedSettings, { touch: false });
         return;
@@ -816,8 +855,8 @@ const TimerControlModule = () => {
     commitTimerState,
   ]);
 
-  const handleStop = React.useCallback(() => {
-    if (!liveControlReady) return;
+  const stopTimerNow = React.useCallback(() => {
+    if (!liveControlReadyRef.current) return;
     const current = latestTimerStateRef.current;
     const runtimeSchedule = Array.isArray(current.sets) ? current.sets : [];
     if ((current.running || current.paused)
@@ -856,8 +895,42 @@ const TimerControlModule = () => {
     scheduleTitle,
     setTimerControlSettings,
     sets.length,
-    liveControlReady,
   ]);
+
+  // A schedule run is the service's running order, so stopping one is confirmed first; a
+  // one-off timer still stops at once.
+  const handleStop = React.useCallback(async () => {
+    if (!liveControlReady) return;
+    const current = latestTimerStateRef.current;
+    const runningSchedule = (current.running || current.paused)
+      && Array.isArray(current.sets)
+      && current.sets.length > 0;
+    if (!runningSchedule) {
+      stopTimerNow();
+      return;
+    }
+
+    const runId = current.scheduleRunId;
+    const itemIndex = Math.min(current.sets.length - 1, Math.max(0, current.activeSetIndex));
+    const itemLabel = current.sets[itemIndex]?.label;
+    const result = await showModal({
+      title: 'Stop schedule?',
+      description: `${current.scheduleTitle || 'The schedule'} is on item ${itemIndex + 1} of ${current.sets.length}${itemLabel ? ` (${itemLabel})` : ''}. Stopping ends this run and the time display goes back to idle. Starting the schedule again begins a new run.`,
+      variant: 'warn',
+      size: 'xs',
+      dedupeKey: 'stop-running-schedule',
+      // Space is the timer's play/pause key, so the safe choice holds focus.
+      actions: [
+        { label: 'Keep running', value: 'cancel', variant: 'outline', autoFocus: true },
+        { label: 'Stop schedule', value: 'stop', variant: 'destructive' },
+      ],
+    });
+    if (result !== 'stop') return;
+
+    const latest = latestTimerStateRef.current;
+    if (!(latest.running || latest.paused) || latest.scheduleRunId !== runId) return;
+    stopTimerNow();
+  }, [liveControlReady, showModal, stopTimerNow]);
 
   const toggleTimerPlayback = React.useCallback(() => {
     if (!liveControlReady) return;
@@ -900,8 +973,7 @@ const TimerControlModule = () => {
       headerDescription: 'Send the timer and clock display to this monitor or an external display.',
       component: 'ProjectOutput',
       variant: 'info',
-      size: 'lg',
-      className: 'max-w-4xl',
+      size: 'xl',
       actions: [],
       customLayout: true,
       initialOutputKey: 'time',
@@ -920,7 +992,6 @@ const TimerControlModule = () => {
       icon: <Settings2 className="h-5 w-5" />,
       variant: 'info',
       size: 'lg',
-      className: 'max-w-3xl',
       component: 'TimerDisplaySettings',
       actions: [
         { label: 'Cancel', value: 'cancel', variant: 'outline' },
@@ -938,8 +1009,10 @@ const TimerControlModule = () => {
               draftDisplaySettings.stateTransitionDuration,
               DEFAULT_TIMER_DISPLAY.stateTransitionDuration
             );
+            // The quick flash toggle lives on the main screen; saving here never changes it.
+            const { manualFlash: _manualFlash, ...savedDisplaySettings } = draftDisplaySettings;
             applyTimerDisplaySettings({
-              ...draftDisplaySettings,
+              ...savedDisplaySettings,
               stateTransitionAnimation,
               stateTransitionDuration,
             });
@@ -965,6 +1038,41 @@ const TimerControlModule = () => {
     });
   }, [applyTimerDisplaySettings, displaySettings, showModal]);
 
+  const handleToggleManualFlash = React.useCallback(() => {
+    applyTimerDisplaySettings({ manualFlash: !latestDisplaySettingsRef.current?.manualFlash });
+  }, [applyTimerDisplaySettings]);
+
+  const handleSetScheduleItemDuration = React.useCallback((itemId, minutes) => {
+    const durationMs = minutesToMs(minutes);
+    if (durationMs <= 0) return false;
+
+    const current = latestTimerStateRef.current;
+    const liveSchedule = (current.running || current.paused)
+      && Array.isArray(current.sets)
+      && current.sets.length > 0;
+    if (liveSchedule && !liveControlReady) return false;
+
+    const liveState = liveSchedule ? applyScheduleItemDuration(current, itemId, durationMs) : null;
+    const savedItems = scheduleClearedDuringRunRef.current
+      ? null
+      : assignScheduleItemDuration(latestControlSettingsRef.current?.sets, itemId, durationMs);
+    if (!liveState && !savedItems) return false;
+
+    if (liveState) commitTimerState(liveState);
+    if (savedItems) setTimerControlSettings({ sets: savedItems });
+
+    const item = (liveState?.sets || savedItems).find((entry) => entry.id === itemId);
+    const startedCountdown = Boolean(liveState && liveState.mode !== current.mode);
+    showToast({
+      title: `${item?.label || 'Item'} set to ${formatScheduleDurationSummary(item?.durationMs)}`,
+      message: startedCountdown
+        ? (current.paused ? 'Its countdown starts when you resume.' : 'Its countdown starts now.')
+        : undefined,
+      variant: 'success',
+    });
+    return true;
+  }, [commitTimerState, liveControlReady, setTimerControlSettings, showToast]);
+
   const handleControlViewChange = React.useCallback((nextView) => {
     setTimerControlSettings({ useSets: nextView === 'schedule' });
   }, [setTimerControlSettings]);
@@ -986,22 +1094,7 @@ const TimerControlModule = () => {
     if (result !== 'clear') return;
 
     scheduleClearedDuringRunRef.current = activeTimerUsesSets;
-    setTimerControlSettings({
-      useSets: true,
-      sets: [],
-      scheduleTitle: DEFAULT_TIMER_CONTROL_SETTINGS.scheduleTitle,
-      scheduleEventStartTime: '',
-      scheduleEventDate: '',
-      scheduleScheduledStartAt: null,
-      scheduleIdealEndTime: '',
-      scheduleShowGlobalTimeDuringManualItems: DEFAULT_TIMER_CONTROL_SETTINGS.scheduleShowGlobalTimeDuringManualItems,
-      showGlobalClockDuringPause: DEFAULT_TIMER_CONTROL_SETTINGS.showGlobalClockDuringPause,
-      scheduleNotificationsEnabled: DEFAULT_TIMER_CONTROL_SETTINGS.scheduleNotificationsEnabled,
-      autoStartNext: DEFAULT_TIMER_CONTROL_SETTINGS.autoStartNext,
-      indicatorEnabled: DEFAULT_TIMER_CONTROL_SETTINGS.indicatorEnabled,
-      indicatorSeconds: DEFAULT_TIMER_CONTROL_SETTINGS.indicatorSeconds,
-      indicatorLabel: DEFAULT_TIMER_CONTROL_SETTINGS.indicatorLabel,
-    });
+    setTimerControlSettings(clearTimerScheduleSettings(latestControlSettingsRef.current));
     showToast({
       title: 'Schedule cleared',
       message: activeTimerUsesSets
@@ -1046,7 +1139,8 @@ const TimerControlModule = () => {
     visibleScheduleTitle,
   ]);
 
-  const handleApplySchedule = React.useCallback((scheduleInput) => {
+  // `receivedKey` identifies a schedule sent from another app; edits to the loaded one keep its key.
+  const handleApplySchedule = React.useCallback((scheduleInput, { receivedKey = '' } = {}) => {
     const schedule = normalizeScheduleDocument(scheduleInput);
     const scheduledStartAt = resolveScheduleOccurrence({
       eventStartTime: schedule.eventStartTime,
@@ -1064,6 +1158,7 @@ const TimerControlModule = () => {
       scheduleEventDate: schedule.eventDate,
       scheduleScheduledStartAt: scheduledStartAt,
       scheduleIdealEndTime: schedule.idealEndTime,
+      ...(receivedKey ? { scheduleReceivedKey: receivedKey } : {}),
       scheduleShowGlobalTimeDuringManualItems: schedule.showGlobalTimeDuringManualItems,
       showGlobalClockDuringPause: schedule.showGlobalClockDuringPause,
       scheduleNotificationsEnabled: schedule.notificationsEnabled,
@@ -1126,11 +1221,12 @@ const TimerControlModule = () => {
     });
   }, [commitTimerState, liveControlReady, setTimerControlSettings, showToast]);
 
-  const handleOpenScheduleCreator = React.useCallback(() => {
-    const isEditingSchedule = scheduleItems.length > 0;
+  const openScheduleCreator = React.useCallback(({ initialSchedule = null, initialStep = 0, receivedKey = '' } = {}) => {
+    const reviewing = Boolean(initialSchedule);
+    const isEditingSchedule = reviewing || scheduleItems.length > 0;
     showModal({
-      title: isEditingSchedule ? 'Edit Schedule' : 'Schedule Creator',
-      headerDescription: isEditingSchedule ? 'Update this timer schedule.' : 'Create a timer schedule.',
+      title: reviewing ? 'Review Schedule' : (isEditingSchedule ? 'Edit Schedule' : 'Schedule Creator'),
+      headerDescription: reviewing ? 'Check the schedule, then apply it.' : (isEditingSchedule ? 'Update this timer schedule.' : 'Create a timer schedule.'),
       icon: <CalendarClock className="h-5 w-5" />,
       variant: 'info',
       size: 'lg',
@@ -1138,36 +1234,78 @@ const TimerControlModule = () => {
       component: 'ScheduleCreator',
       customLayout: true,
       actions: [],
-      initialSchedule: editableSchedule,
+      initialSchedule: initialSchedule || editableSchedule,
+      initialStep,
       isEditingSchedule,
-      onApplySchedule: handleApplySchedule,
+      onApplySchedule: (schedule) => handleApplySchedule(schedule, { receivedKey }),
     });
   }, [editableSchedule, handleApplySchedule, scheduleItems.length, showModal]);
 
+  const handleOpenScheduleCreator = React.useCallback(() => openScheduleCreator(), [openScheduleCreator]);
+
+  const handleScheduleReceived = React.useCallback((receivedKey) => {
+    const saved = latestControlSettingsRef.current;
+    // A schedule cleared during its run stays cleared, so its source can offer it again.
+    if (!saved?.sets?.length || saved.scheduleReceivedKey === receivedKey) return;
+    setTimerControlSettings({ scheduleReceivedKey: receivedKey });
+  }, [setTimerControlSettings]);
+
+  const { checkScheduleSource, sourceStatus, refreshSourceStatus } = useScheduleImports({
+    currentSchedule: editableSchedule,
+    receivedKey: scheduleReceivedKey,
+    onScheduleReceived: handleScheduleReceived,
+    scheduleRunning: activeTimerUsesSets,
+    applySchedule: handleApplySchedule,
+    openScheduleCreator,
+  });
+
+  const handleOpenScheduleSource = React.useCallback(() => {
+    showModal({
+      title: 'Schedule Source',
+      headerDescription: 'Load today’s schedule from another app.',
+      icon: <CloudDownload className="h-5 w-5" />,
+      variant: 'info',
+      size: 'sm',
+      component: 'ScheduleSource',
+      customLayout: true,
+      actions: [],
+      onSourceSaved: ({ reachable } = {}) => {
+        if (!reachable) {
+          showToast({ title: 'Schedule source saved', message: 'It couldn’t be reached just now. Timer Control will keep trying.', variant: 'warning', duration: 8000 });
+          void refreshSourceStatus();
+          return;
+        }
+        showToast({ title: 'Schedule source saved', variant: 'success' });
+        // Checked straight away, so the operator sees the outcome: today's schedule, "Already loaded" or "Nothing published".
+        void refreshSourceStatus().then(() => checkScheduleSource({ manual: true }));
+      },
+      onSourceRemoved: () => {
+        showToast({ title: 'Schedule source removed', variant: 'info' });
+        void refreshSourceStatus();
+      },
+      onSourceCheckNow: () => { void checkScheduleSource({ manual: true }); },
+    });
+  }, [checkScheduleSource, refreshSourceStatus, showModal, showToast]);
+
   const theme = {
-    columnBorderClass: darkMode ? 'border-gray-800' : 'border-gray-200/80',
-    dividerClass: darkMode ? 'border-gray-800' : 'border-gray-200/80',
+    dividerClass: darkMode ? 'border-white/[0.07]' : 'border-black/[0.07]',
     mutedText: darkMode ? 'text-gray-400' : 'text-gray-500',
     inputClass: darkMode
-      ? 'bg-gray-700 border-gray-600 text-gray-100 text-xs md:text-xs'
-      : 'bg-white border-gray-300 text-xs md:text-xs',
+      ? 'bg-white/[0.04] border-white/10 text-gray-100 text-[13px] md:text-[13px]'
+      : 'bg-white border-black/15 text-[13px] md:text-[13px]',
     selectTriggerClass: darkMode
-      ? 'bg-gray-700 border-gray-600 text-gray-200 text-xs md:text-xs'
-      : 'bg-white border-gray-300 text-xs md:text-xs',
+      ? 'bg-white/[0.04] border-white/10 text-gray-100 text-[13px] md:text-[13px]'
+      : 'bg-white border-black/15 text-[13px] md:text-[13px]',
     selectContentClass: darkMode
-      ? 'bg-gray-700 border-gray-600 text-gray-200'
-      : 'bg-white border-gray-300',
+      ? 'bg-[#232327] border-white/10 text-gray-100'
+      : 'bg-white border-black/10',
     outlineButtonClass: darkMode
-      ? 'bg-gray-800 border-gray-600 text-gray-100 hover:bg-gray-700 hover:text-white'
+      ? 'bg-white/[0.04] border-white/12 text-gray-100 hover:bg-white/10 hover:text-white'
       : '',
-    headerIconButtonClass: 'text-gray-500 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-blue-500/10 dark:hover:text-blue-300',
+    headerIconButtonClass: 'text-gray-500 hover:bg-black/5 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white',
     subtleButtonClass: darkMode
-      ? 'bg-gray-700 hover:bg-gray-600 text-gray-100 disabled:bg-gray-700 disabled:text-gray-500'
-      : 'bg-gray-100 hover:bg-gray-200 text-gray-800 disabled:text-gray-400',
-    surfaceClass: darkMode
-      ? 'border-gray-800 bg-gray-800/35'
-      : 'border-gray-200 bg-white',
-    getSwitchProps: (disabled = false) => getTimerToggleProps(darkMode, disabled),
+      ? 'bg-white/[0.06] hover:bg-white/[0.12] text-gray-100 disabled:bg-white/[0.04] disabled:text-gray-500'
+      : 'bg-black/[0.04] hover:bg-black/[0.08] text-gray-800 disabled:text-gray-400',
   };
 
   return (
@@ -1189,8 +1327,12 @@ const TimerControlModule = () => {
       handleOpenTimeDisplay={handleOpenTimeDisplay}
       handleOpenDisplaySettings={handleOpenDisplaySettings}
       handleOpenScheduleCreator={handleOpenScheduleCreator}
+      handleOpenScheduleSource={handleOpenScheduleSource}
+      scheduleSourceStatus={sourceStatus}
       handleClearSchedule={handleClearSchedule}
       handleTimingAlertsChange={handleTimingAlertsChange}
+      handleSetScheduleItemDuration={handleSetScheduleItemDuration}
+      handleToggleManualFlash={handleToggleManualFlash}
       mode={mode}
       durationMinutes={durationMinutes}
       targetTime={targetTime}

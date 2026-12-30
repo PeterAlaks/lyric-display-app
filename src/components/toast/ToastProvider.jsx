@@ -7,7 +7,7 @@ export const globalToastRef = { current: null };
 
 let idSeq = 1;
 
-export function ToastProvider({ children, position = 'bottom-right', offset = 20, max = 3, isDark = false, density = 'default' }) {
+export function ToastProvider({ children, position = 'bottom-right', offset = 20, max = 3, isDark = false, density = 'default', sounds = true }) {
   const muted = useLyricsStore((state) => state.toastSoundsMuted);
   const compact = density === 'dock' || density === 'compact';
 
@@ -41,7 +41,7 @@ export function ToastProvider({ children, position = 'bottom-right', offset = 20
     exitTimer.current.set(id, ex);
   }, []);
 
-  const show = useCallback(({ title, message, variant = 'info', duration = 4000, actions = [], playTone, dedupeKey }) => {
+  const show = useCallback(({ title, message, variant = 'info', duration = 4000, actions = [], playSound, dedupeKey }) => {
     const id = idSeq++;
     const toast = { id, title, message, variant, actions, createdAt: Date.now(), entering: true, exiting: false, dedupeKey: dedupeKey || null };
     setToasts((prev) => {
@@ -64,8 +64,8 @@ export function ToastProvider({ children, position = 'bottom-right', offset = 20
     });
 
     const now = Date.now();
-    if (typeof playTone === 'function' && !muted && (now - lastToneAt.current > TONE_GAP_MS)) {
-      try { playTone(variant); } catch { }
+    if (sounds && typeof playSound === 'function' && !muted && (now - lastToneAt.current > TONE_GAP_MS)) {
+      try { playSound(variant); } catch { }
       lastToneAt.current = now;
     }
 
@@ -78,7 +78,7 @@ export function ToastProvider({ children, position = 'bottom-right', offset = 20
       removeTimer.current.set(id, t);
     }
     return id;
-  }, [remove, muted]);
+  }, [remove, muted, sounds]);
 
   useEffect(() => () => {
     removeTimer.current.forEach((t) => clearTimeout(t));
@@ -134,8 +134,8 @@ export function ToastProvider({ children, position = 'bottom-right', offset = 20
             };
             const tone = palette[normalizedVariant] || palette.info;
             const bg = isDark ? 'rgba(31, 41, 55, 0.96)' : 'rgba(248, 250, 252, 0.97)';
-            const textColor = isDark ? '#e5e7eb' : '#111827';
-            const mutedTextColor = isDark ? '#9ca3af' : '#4b5563';
+            const textColor = isDark ? '#e4e4e7' : '#18181b';
+            const mutedTextColor = isDark ? '#a1a1aa' : '#52525b';
             const borderColor = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.12)';
             const shadow = isDark ? '0 18px 42px rgba(0,0,0,0.36)' : '0 18px 42px rgba(15,23,42,0.16)';
             const Icon = normalizedVariant === 'success' ? CheckCircle2 : normalizedVariant === 'error' ? XCircle : normalizedVariant === 'warn' ? AlertTriangle : Info;
@@ -148,8 +148,8 @@ export function ToastProvider({ children, position = 'bottom-right', offset = 20
                   pointerEvents: 'auto',
                   position: 'relative',
                   overflow: 'hidden',
-                  minWidth: compact ? 220 : 320,
-                  maxWidth: compact ? 300 : 440,
+                  minWidth: compact ? 'min(220px, calc(100vw - 16px))' : 320,
+                  maxWidth: compact ? 'min(300px, calc(100vw - 16px))' : 440,
                   padding: compact ? '11px 12px' : '16px 16px',
                   borderRadius: compact ? 12 : 14,
                   boxShadow: shadow,

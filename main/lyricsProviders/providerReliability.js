@@ -1,15 +1,17 @@
+// Results show as each provider answers, so a slow provider's budget does not hold up the others.
+// Lyrics.ovh regularly takes several seconds, and LRCLIB more than ten when it is busy.
 export const SEARCH_TIMEOUTS_MS = {
   suggestions: {
     default: 2500,
     openHymnal: 1500,
-    lrclib: 12000,
-    lyricsOvh: 2500,
+    lrclib: 15000,
+    lyricsOvh: 6000,
   },
   full: {
     default: 6000,
     openHymnal: 2000,
     lrclib: 15000,
-    lyricsOvh: 5000,
+    lyricsOvh: 9000,
   },
 };
 
@@ -29,6 +31,19 @@ export function createTimeoutError(message) {
   return error;
 }
 
+const LYRICS_NOT_FOUND = 'LYRICS_NOT_FOUND';
+
+// The provider answered, but it has no lyrics for this song.
+export function createLyricsNotFoundError(message) {
+  const error = new Error(message);
+  error.code = LYRICS_NOT_FOUND;
+  return error;
+}
+
+export function isLyricsNotFoundError(error) {
+  return error?.code === LYRICS_NOT_FOUND;
+}
+
 export function normalizeSearchMode({ mode, limit } = {}) {
   if (mode === 'suggestions' || mode === 'full') return mode;
   return Number(limit) > 10 ? 'full' : 'suggestions';
@@ -42,6 +57,7 @@ export function getProviderSearchTimeout(providerId, mode = 'suggestions') {
 export function createTimedAbortController(parentSignal, timeoutMs) {
   const controller = new AbortController();
   let timeoutId = null;
+  let deadline = 0;
 
   const abortFromParent = () => {
     controller.abort(parentSignal?.reason || createAbortError());
@@ -53,16 +69,24 @@ export function createTimedAbortController(parentSignal, timeoutMs) {
     parentSignal.addEventListener('abort', abortFromParent, { once: true });
   }
 
-  if (timeoutMs > 0) {
+  // Allows at least this much time from now. An earlier, longer allowance still stands.
+  const extend = (durationMs) => {
+    const nextDeadline = Date.now() + durationMs;
+    if (!(durationMs > 0) || nextDeadline <= deadline) return;
+    deadline = nextDeadline;
+    clearTimeout(timeoutId);
     timeoutId = setTimeout(() => {
-      controller.abort(createTimeoutError(`Provider timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-  }
+      controller.abort(createTimeoutError(`Provider timed out after ${durationMs}ms`));
+    }, durationMs);
+  };
+  extend(timeoutMs);
 
   return {
     signal: controller.signal,
+    extend,
+    abort: (reason = createAbortError()) => controller.abort(reason),
     cancel: () => {
-      if (timeoutId) clearTimeout(timeoutId);
+      clearTimeout(timeoutId);
       if (parentSignal) {
         parentSignal.removeEventListener('abort', abortFromParent);
       }

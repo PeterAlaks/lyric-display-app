@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useRef, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { io } from 'socket.io-client';
 import useAuth from '../hooks/useAuth';
 import { resolveBackendOrigin } from '../utils/network';
@@ -6,10 +6,14 @@ import useSocketEvents from '../hooks/useSocketEvents';
 import { connectionManager } from '../utils/connectionManager';
 import { logDebug, logError, logWarn } from '../utils/logger';
 import { getRequestedControllerClientType } from '../utils/clientType';
+import { readDockRuntime, shouldReconnectDock } from '../utils/lyricDisplayDock';
 import {
     CONTROL_COMMAND_INTENTS,
     shouldNotifyRejectedControlCommand,
 } from '../../shared/commandSafetyPolicy.js';
+import useLyricsStore from './LyricsStore';
+import { writePersistentStorageItem } from '../utils/persistentStorage';
+import { recordSocketEvent } from '../utils/runtimeDiagnostics';
 
 const ControlSocketContext = createContext(null);
 
@@ -26,7 +30,11 @@ export const useOptionalControlSocket = () => useContext(ControlSocketContext);
 const LONG_BACKOFF_WARNING_MS = 4000;
 const OBS_DOCK_RECOVERY_POLL_MS = 2500;
 const CURRENT_STATE_READY_TIMEOUT_MS = 15000;
+const DOCK_SONG_SAVE_TIMEOUT_MS = 12000;
 const getStartupClock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const clearCachedOutputPresence = () => {
+    useLyricsStore.getState().resetOutputConnectionState?.();
+};
 
 export const ControlSocketProvider = ({ children, role = 'control' }) => {
     const socketRef = useRef(null);
@@ -44,6 +52,8 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
     const [lastSyncTime, setLastSyncTime] = useState(null);
     const [liveSafety, setLiveSafety] = useState({ enabled: false, updatedAt: null, updatedBy: null });
     const [actionLog, setActionLog] = useState([]);
+    const [dockRuntime, setDockRuntime] = useState(null);
+    const dockRuntimeRef = useRef(null);
 
     const {
         authStatus,
@@ -111,6 +121,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
     const cleanupSocket = useCallback(() => {
         return new Promise((resolve) => {
             clearCurrentStateTimeout();
+            clearCachedOutputPresence();
             if (!socketRef.current) {
                 resolve();
                 return;
@@ -155,6 +166,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         readyRef.current = false;
         setReady(false);
         stopHeartbeat();
+        clearCachedOutputPresence();
 
         try {
             socket.removeAllListeners();
@@ -201,8 +213,13 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
         clearBackoffWarning();
 
+        // StrictMode cleanup, forceReconnect, or a retry can supersede this attempt while it awaits.
+        // A stale attempt must not open a socket: it would finish the initial sync, then be torn
+        // down or orphaned by the current attempt, rejecting operator commands in between.
+        const attempt = connectionManager.startConnectionAttempt(clientId.current);
+        const isStaleAttempt = () => !connectionManager.isCurrentAttempt(clientId.current, attempt);
+
         try {
-            connectionManager.startConnectionAttempt(clientId.current);
             const attemptStartedAt = getStartupClock();
             startupTimingsRef.current = { attemptStartedAt };
             setAuthStatus('authenticating');
@@ -210,6 +227,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
             const clientType = getClientType();
             const token = await ensureValidToken(clientType);
+            if (isStaleAttempt()) return;
             const tokenResolvedAt = getStartupClock();
             startupTimingsRef.current.tokenMs = tokenResolvedAt - attemptStartedAt;
 
@@ -219,6 +237,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
             const socketUrl = resolveBackendOrigin();
             await cleanupSocket();
+            if (isStaleAttempt()) return;
             const socketStartedAt = getStartupClock();
             startupTimingsRef.current.socketStartedAt = socketStartedAt;
 
@@ -233,6 +252,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
             if (socketRef.current) {
                 const socket = socketRef.current;
                 const isDesktopApp = clientType === 'desktop';
+                socket.onAny(recordSocketEvent);
 
                 const handleConnect = () => {
                     const socketConnectedAt = getStartupClock();
@@ -245,7 +265,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
                     const syncTime = Date.now();
                     setLastSyncTime(syncTime);
                     try {
-                        localStorage.setItem('lastSyncTime', syncTime.toString());
+                        writePersistentStorageItem('lastSyncTime', syncTime.toString());
                     } catch (err) {
                         console.warn('Failed to store lastSyncTime:', err);
                     }
@@ -323,7 +343,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
                         setLiveSafety(state.liveSafety);
                     }
                     try {
-                        localStorage.setItem('lastSyncTime', syncTime.toString());
+                        writePersistentStorageItem('lastSyncTime', syncTime.toString());
                     } catch (err) {
                         console.warn('Failed to store lastSyncTime:', err);
                     }
@@ -374,6 +394,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
                 });
             }
         } catch (error) {
+            if (isStaleAttempt()) return;
             logError(`Control socket connection failed:`, error);
             connectionManager.recordConnectionFailure(clientId.current, error);
             setAuthStatus('failed');
@@ -489,6 +510,19 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
 
         socket.emit('setlistItemUpdate', { fileId, file }, finish);
         logDebug(`Emitted setlistItemUpdate for ${fileId}`);
+    }), [authStatus]);
+
+    const saveDockSong = useCallback((song) => new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!socket?.connected || !readyRef.current || authStatus !== 'authenticated') {
+            resolve({ success: false, error: 'LyricDisplay is not connected' });
+            return;
+        }
+        socket.timeout(DOCK_SONG_SAVE_TIMEOUT_MS).emit('dockSongSave', song, (error, result) => {
+            resolve(error
+                ? { success: false, error: 'LyricDisplay did not confirm the save' }
+                : result || { success: false });
+        });
     }), [authStatus]);
 
     const emitLineUpdate = useCallback((value) => {
@@ -668,51 +702,36 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
         if (getClientType() !== 'obsDock') return undefined;
-        if (connectionStatus === 'connected' || connectionStatus === 'connecting' || authStatus === 'authenticating') {
-            return undefined;
-        }
+        if (connectionStatus === 'connecting') return undefined;
 
         let cancelled = false;
-        let recoveryPending = false;
-        const backendReadyUrl = `${resolveBackendOrigin()}/api/health/ready`;
+        let checking = false;
+        const connected = connectionStatus === 'connected';
 
-        const tryRecoverDockConnection = async () => {
-            if (cancelled || recoveryPending) return;
-            recoveryPending = true;
+        const checkDockRuntime = async () => {
+            if (cancelled || checking) return;
+            checking = true;
+            const runtime = await readDockRuntime(resolveBackendOrigin());
+            checking = false;
+            if (cancelled) return;
 
-            try {
-                const response = await fetch(backendReadyUrl, { cache: 'no-store' });
-                if (!response.ok) return;
-                const payload = await response.json();
-                if (cancelled || payload?.status !== 'ready' || !payload?.serverListening) return;
+            const previous = dockRuntimeRef.current;
+            dockRuntimeRef.current = runtime;
+            setDockRuntime(runtime);
+            if (connected || !shouldReconnectDock(previous, runtime)) return;
 
-                logDebug('OBS dock backend is ready after restart; resetting connection backoff');
-                connectionManager.cleanup(clientId.current);
-                if (reconnectTimeoutRef.current) {
-                    clearTimeout(reconnectTimeoutRef.current);
-                    reconnectTimeoutRef.current = null;
-                }
-                setConnectionStatus('disconnected');
-                setAuthStatus('pending');
-                readyRef.current = false;
-                setReady(false);
-                clearBackoffWarning();
-                connectSocketInternal();
-            } catch {
-                // The backend is expected to be unreachable while Dock Mode is restarting.
-            } finally {
-                recoveryPending = false;
-            }
+            logDebug('LyricDisplay is available to the dock again; reconnecting now');
+            forceReconnect();
         };
 
-        tryRecoverDockConnection();
-        const interval = window.setInterval(tryRecoverDockConnection, OBS_DOCK_RECOVERY_POLL_MS);
+        checkDockRuntime();
+        const interval = connected ? null : window.setInterval(checkDockRuntime, OBS_DOCK_RECOVERY_POLL_MS);
 
         return () => {
             cancelled = true;
-            window.clearInterval(interval);
+            if (interval) window.clearInterval(interval);
         };
-    }, [authStatus, clearBackoffWarning, connectSocketInternal, connectionStatus, getClientType, setAuthStatus, setConnectionStatus]);
+    }, [connectionStatus, forceReconnect, getClientType]);
 
     // Connection diagnostics
     const getConnectionDiagnostics = useCallback(() => {
@@ -741,7 +760,7 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
             const syncTime = Date.now();
             setLastSyncTime(syncTime);
             try {
-                localStorage.setItem('lastSyncTime', syncTime.toString());
+                writePersistentStorageItem('lastSyncTime', syncTime.toString());
             } catch (err) {
                 console.warn('Failed to store lastSyncTime:', err);
             }
@@ -779,8 +798,14 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         return () => window.removeEventListener('request-connection-diagnostics', handleDiagnosticsRequest);
     }, [getConnectionDiagnostics]);
 
-    const value = {
-        socket: socketRef.current,
+    // The provider wraps the whole control panel, so a fresh value object re-rendered every
+    // consumer on each action-log entry and sync tick. The action log reaches its modal through
+    // the window bridge above and is deliberately not part of this value.
+    const socket = socketRef.current;
+    const value = useMemo(() => ({
+        dockRuntime,
+        saveDockSong,
+        socket,
         emitLineUpdate,
         emitLyricsLoad,
         emitStyleUpdate,
@@ -815,10 +840,47 @@ export const ControlSocketProvider = ({ children, role = 'control' }) => {
         ready,
         lastSyncTime,
         liveSafety,
-        actionLog,
         getConnectionDiagnostics,
         getStartupTimings,
-    };
+    }), [
+        dockRuntime,
+        saveDockSong,
+        socket,
+        emitLineUpdate,
+        emitLyricsLoad,
+        emitStyleUpdate,
+        emitOutputToggle,
+        emitIndividualOutputToggle,
+        emitSetlistAdd,
+        emitSetlistRemove,
+        emitSetlistLoad,
+        emitRequestSetlist,
+        emitSetlistClear,
+        emitSetlistReorder,
+        replaceSetlist,
+        updateSetlistItem,
+        emitLyricsDraftSubmit,
+        emitLyricsDraftApprove,
+        emitLyricsDraftReject,
+        emitStageTimerUpdate,
+        emitStageMessagesUpdate,
+        emitSplitNormalGroup,
+        emitAutoplayStateUpdate,
+        emitOutputRemove,
+        emitOutputsRegister,
+        emitLiveSafetySet,
+        emitRequestActionLog,
+        emitActionLogClear,
+        connectionStatus,
+        authStatus,
+        forceReconnect,
+        refreshAuthToken,
+        ready,
+        lastSyncTime,
+        liveSafety,
+        getConnectionDiagnostics,
+        getStartupTimings,
+    ]);
 
     return (
         <ControlSocketContext.Provider value={value}>

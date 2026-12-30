@@ -2,8 +2,14 @@
 // File: src/utils/parseLyrics.js
 
 import { isStructureTag } from '../../shared/lyricsParsing/structureTags.js';
+import {
+  isStageOnlyLine,
+  STAGE_ONLY_PREFIX_REGEX,
+  stripStageOnlyPrefix,
+} from '../../shared/lyricsParsing/lineClassification.js';
 import { parseTxtContent } from '../../shared/lyricsParsing/txtParser.js';
 import { processRawTextToLines } from '../../shared/lyricsParsing/txtProcessor.js';
+import { readLyricFileText } from '../../shared/lyricImportRegistry.js';
 
 /**
  * Parses a .txt file and extracts the raw text and processed lyric lines.
@@ -11,41 +17,11 @@ import { processRawTextToLines } from '../../shared/lyricsParsing/txtProcessor.j
  * @param {object} options - Parsing options including enableSplitting
  * @returns {Promise<{rawText: string, processedLines: Array}>} - Resolves to an object
  */
-export const parseLyrics = (file, options = {}) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = (event) => {
-      try {
-        const rawText = event.target.result;
-        const parsed = parseTxtContent(rawText, options);
-        resolve(parsed);
-      } catch (error) {
-        reject(error);
-      }
-    };
-
-    reader.onerror = (error) => {
-      reject(error);
-    };
-
-    reader.readAsText(file);
-  });
-};
+export const parseLyrics = async (file, options = {}) => parseTxtContent(await readLyricFileText(file), options);
 
 export { processRawTextToLines, parseTxtContent };
 
-const STAGE_ONLY_LINE_REGEX = /^\s*\/\//;
-const STAGE_ONLY_PREFIX_REGEX = /^(\s*)\/\/\s*/;
-
-export const isStageOnlyLine = (lineText) => (
-  typeof lineText === 'string' && STAGE_ONLY_LINE_REGEX.test(lineText)
-);
-
-export const stripStageOnlyPrefix = (lineText) => {
-  if (typeof lineText !== 'string') return '';
-  return lineText.replace(STAGE_ONLY_PREFIX_REGEX, '');
-};
+export { isStageOnlyLine, stripStageOnlyPrefix };
 
 export const toggleStageOnlyPrefix = (lineText) => {
   if (typeof lineText !== 'string') return '';
@@ -153,7 +129,9 @@ export const findNavigableLyricLineIndex = (
   if (!Array.isArray(lyrics) || lyrics.length === 0) return null;
 
   const step = direction < 0 ? -1 : 1;
-  let index = Math.min(lyrics.length - 1, Math.max(0, Number(startIndex) || 0));
+  // A start past either end has no line to find. Clamping it would return the boundary line
+  // itself, which the stage would then draw twice as its previous or next line.
+  let index = Math.trunc(Number(startIndex) || 0);
 
   while (index >= 0 && index < lyrics.length) {
     if (!skipSectionTitles || !isStructureTagLyricLine(lyrics[index], sectionTagPhrases)) {
@@ -163,4 +141,25 @@ export const findNavigableLyricLineIndex = (
   }
 
   return null;
+};
+
+const isCreditBearingLine = (line, sectionTagPhrases) => (
+  !isStructureTagLyricLine(line, sectionTagPhrases) && Boolean(getLineOutputText(line).trim())
+);
+
+/**
+ * Whether an output's song-credit footer should accompany the selected line.
+ * @param {{ mode: 'off'|'first'|'last'|'first-last'|'always', lyrics: Array, selectedLine: number|null }} options
+ */
+export const shouldShowSongCredits = ({ mode = 'off', lyrics, selectedLine, sectionTagPhrases } = {}) => {
+  if (!mode || mode === 'off' || !Array.isArray(lyrics) || !Number.isInteger(selectedLine)) return false;
+  if (!isCreditBearingLine(lyrics[selectedLine], sectionTagPhrases)) return false;
+  if (mode === 'always') return true;
+
+  const firstLine = lyrics.findIndex((line) => isCreditBearingLine(line, sectionTagPhrases));
+  const lastLine = lyrics.findLastIndex((line) => isCreditBearingLine(line, sectionTagPhrases));
+  if (mode === 'first') return selectedLine === firstLine;
+  if (mode === 'last') return selectedLine === lastLine;
+  if (mode === 'first-last') return selectedLine === firstLine || selectedLine === lastLine;
+  return false;
 };

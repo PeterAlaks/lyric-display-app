@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import useLyricsStore from '../../context/LyricsStore';
 import useToast from '../../hooks/useToast';
 import { saveTimerScheduleSnapshot } from '../../utils/timerScheduleStorage.js';
-import { normalizeScheduleDocument, resolveScheduleOccurrence } from '../../../shared/scheduleUtils.js';
+import { normalizeScheduleDocument, resolveScheduleOccurrence, scheduleContentKey } from '../../../shared/scheduleUtils.js';
 
 export default function ScheduleFileOpenBridge() {
   const navigate = useNavigate();
@@ -29,6 +29,7 @@ export default function ScheduleFileOpenBridge() {
             eventDate: schedule.eventDate,
           }),
           scheduleIdealEndTime: schedule.idealEndTime,
+          scheduleReceivedKey: scheduleContentKey(schedule),
           scheduleShowGlobalTimeDuringManualItems: schedule.showGlobalTimeDuringManualItems,
           scheduleNotificationsEnabled: schedule.notificationsEnabled,
           autoStartNext: schedule.autoStartNext,

@@ -50,10 +50,30 @@ export const logInfo = (...args) => {
   }
 };
 
+const MAX_LOGGED_ARGUMENT_LENGTH = 2000;
+
+const describeLogArgument = (value) => {
+  if (typeof value === 'string') return value;
+  if (value instanceof Error) return value.stack || `${value.name}: ${value.message}`;
+  if (value === null || typeof value !== 'object') return String(value);
+  try {
+    const text = JSON.stringify(value);
+    return text.length > MAX_LOGGED_ARGUMENT_LENGTH
+      ? `${text.slice(0, MAX_LOGGED_ARGUMENT_LENGTH)}…`
+      : text;
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
+};
+
+// Warnings and errors are copied into the session log as text, where an object argument would
+// otherwise be recorded only as "[object Object]". Development keeps the inspectable objects.
+const toLoggedArguments = (args) => (isVerbose ? args : [args.map(describeLogArgument).join(' ')]);
+
 export const logWarn = (...args) => {
-  console.warn(...args);
+  console.warn(...toLoggedArguments(args));
 };
 
 export const logError = (...args) => {
-  console.error(...args);
+  console.error(...toLoggedArguments(args));
 };

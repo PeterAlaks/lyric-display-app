@@ -152,10 +152,7 @@ export default function AppProviders({ children, effectiveDarkMode, isDockRuntim
   useEffect(() => {
     if (!window.electronAPI) return;
 
-    const reloadPreferences = () => loadPreferencesIntoStore(useLyricsStore).catch((error) => {
-      console.warn('[AppProviders] Failed to load app preferences:', error);
-    });
-
+    const reloadPreferences = () => loadPreferencesIntoStore(useLyricsStore);
     reloadPreferences();
     loadAdvancedSettings();
     loadDebugLoggingPreference();
@@ -220,6 +217,9 @@ export default function AppProviders({ children, effectiveDarkMode, isDockRuntim
         density={isDockRuntime ? 'dock' : 'default'}
         position={isDockRuntime ? 'top-right' : 'bottom-right'}
         offset={isDockRuntime ? 8 : 32}
+        max={isDockRuntime ? 2 : 3}
+        // The dock runs inside OBS, where its audio is mixed into the stream.
+        sounds={!isDockRuntime}
       >
         <React.Suspense fallback={null}>
           <ScheduleFileOpenBridge />
